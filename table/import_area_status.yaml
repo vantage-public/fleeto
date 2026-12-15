@@ -40,7 +40,13 @@ surreal:
       area.call("issue_priorities", "Issue priorities", 14, "issue_priority"),
       area.call("faults", "Faults", 15, "fault"),
       area.call("issues", "Issues", 16, "issue"),
-      area.call("comments", "Comments", 17, "comment"),
+      area.call("vmrs_codes", "VMRS codes", 17, "vmrs_code"),
+      area.call("service_tasks", "Service tasks", 18, "service_task"),
+      area.call("work_order_statuses", "Work order statuses", 19, "work_order_status"),
+      area.call("service_reminders", "Service reminders", 20, "service_reminder"),
+      area.call("work_orders", "Work orders", 21, "work_order"),
+      area.call("service_entries", "Service entries", 22, "service_entry"),
+      area.call("comments", "Comments", 23, "comment"),
     ];
     surreal::select()
       .from(surreal::expr("[" + rows.reduce(|acc, r| if acc == () { r } else { acc + ", " + r }) + "]"))

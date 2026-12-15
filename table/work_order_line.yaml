@@ -1,0 +1,50 @@
+# yaml-language-server: $schema=./table-schema-1.json
+# One service task done on a work order; its labour and parts are the items below it (amounts
+# come only from items). Written by save_work_order. agents/chunks/06-service/notes/work-orders.md
+datasource: fleeto
+title: Work order line
+columns:
+  id: { type: string, flags: [id] }
+  work_order: { type: string, label: Work order, flags: [mandatory], references: { table: work_order, kind: has_one, name: work_order } }
+  work_order.number: { type: int, label: Work order }
+  service_task: { type: string, label: Service task, flags: [mandatory], references: { table: service_task, kind: has_one, name: service_task } }
+  service_task.name: { type: string, label: Service task, flags: [title] }
+  description: { type: string, label: Notes }
+  position: { type: int, label: Order, default: 0 }
+  vmrs_system: { type: string, label: VMRS system, references: { table: vmrs_code, kind: has_one, name: vmrs_system } }
+  vmrs_system.name: { type: string, label: System / assembly / component }
+  vmrs_reason: { type: string, label: Reason for repair, references: { table: vmrs_code, kind: has_one, name: vmrs_reason } }
+  vmrs_reason.name: { type: string, label: Reason for repair }
+  service_reminder: { type: string, label: Service reminder, references: { table: service_reminder, kind: has_one, name: service_reminder } }
+  labor_cost: { type: float, label: Labour, unit: { currency: "€" }, rollup: { relation: items, op: sum, column: amount, where: { kind: labor } } }
+  parts_cost: { type: float, label: Parts, unit: { currency: "€" }, rollup: { relation: items, op: sum, column: amount, where: { kind: part } } }
+  subtotal:
+    type: float
+    label: Subtotal
+    unit: { currency: "€" }
+    expr: 'surreal::expr("math::sum((SELECT VALUE amount FROM work_order_item WHERE line = $parent.id))")'
+  source: { type: string, enum: [fleeto, fleetio], default: fleeto }
+  fleetio_id: { type: int, label: Fleetio ID }
+  fleetio_synced_at: { type: timestamp, label: Synced from Fleetio, time_precision: minutes }
+  created_at: { type: timestamp, label: Created, time_precision: minutes }
+  updated_at: { type: timestamp, label: Updated, time_precision: minutes }
+references:
+  items: { table: work_order_item, kind: has_many, foreign_key: line }
+hook:
+  normalise: |
+    import "stamp" as s;
+    s::stamp(record, op, now())
+  validate: |
+    import "service" as sv;
+    if record.source != "fleetio" {
+      let wo = sv::find(table("work_order"), record.work_order);
+      if wo != () && sv::is_completed(#{ statuses: table("work_order_status") }, wo) {
+        throw `Work order #${wo.number} is completed. Change its service entry instead.`;
+      }
+    }
+  before_delete: |
+    import "service" as sv;
+    let wo = sv::find(table("work_order"), row.work_order);
+    if wo != () && sv::is_completed(#{ statuses: table("work_order_status") }, wo) {
+      throw `Work order #${wo.number} is completed. Change its service entry instead.`;
+    }

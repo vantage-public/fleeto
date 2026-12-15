@@ -1,0 +1,29 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# Deletes a service program: its reminders are switched off (kept for their history), its
+# schedules and vehicle links go. Admin and manager.
+kind: script
+table: service_program
+label: Delete
+icon: Trash2
+# atomic: the program goes with its rows, and its reminders stop, together
+atomic: true
+params:
+  id: { type: string, required: false }
+returns:
+  switched_off: { type: int }
+body: |
+  import "service" as sv;
+  if !(session.is_desktop() || ["admin", "manager"].contains(session.role)) {
+    fail(`Your role (${session.role}) can't change service programs`);
+  }
+  let p = if is_def_var("row") { row } else { sv::find(table("service_program"), args.id) };
+  if p == () { fail("That program doesn't exist"); }
+  let off = 0;
+  for r in table("service_reminder").where("program", p.id).list() {
+    table("service_reminder").patch(r.id, #{ active: false, program: (), program_task: () });
+    if r.active != false { off += 1; }
+  }
+  for x in table("service_program_task").where("program", p.id).list() { table("service_program_task").delete(x.id); }
+  for x in table("service_program_vehicle").where("program", p.id).list() { table("service_program_vehicle").delete(x.id); }
+  table("service_program").delete(p.id);
+  #{ switched_off: off }

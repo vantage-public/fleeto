@@ -1,0 +1,48 @@
+# yaml-language-server: $schema=./page-schema-1.json
+# Service History (admin). Read-only grid: writes go through save_service_entry and
+# delete_service_entry (the meter reading, resolved issues and reminders follow).
+title: Service History
+body:
+  - kind: binder
+    name: service_entries
+    observe: service_entry
+    params:
+      allow_add: false
+      allow_edit: false
+      allow_delete: false
+      default_sort: { column: completed_at, direction: desc }
+      filter: [vehicle, vendor, repair_priority, source, ">=completed_at", "<=completed_at"]
+      columns:
+        completed_at: { label: Completed, pin: true }
+        vehicle.name: { label: Vehicle }
+        task_names: { label: Service tasks, width: 260 }
+        meter: { label: Odometer }
+        work_order.number: { label: Work order }
+        vendor.name: { label: Vendor }
+        repair_priority:
+          label: Repair priority
+          labels: { scheduled: Scheduled, non_scheduled: Non-scheduled, emergency: Emergency }
+          color: { success: [scheduled], warning: [non_scheduled], danger: [emergency] }
+        issue_count: { label: Issues }
+        labor_subtotal: { label: Labour }
+        parts_subtotal: { label: Parts }
+        total: { label: Total }
+        reference: { label: Reference }
+      toolbar:
+        - label: Add service entry
+          icon: Plus
+          action: |
+            let f = actions.service_entry_form();
+            actions.save_service_entry(#{ vehicle: f.vehicle, completed_at: f.completed_at, meter: f.meter, vendor: f.vendor,
+              reference: f.reference, general_notes: f.general_notes,
+              lines: [#{ service_task: f.service_task, labor_cost: f.labor_cost ?? 0.0, parts_cost: f.parts_cost ?? 0.0 }] });
+            toast("Service entry saved");
+        - import_work_orders
+      row_actions:
+        - label: Delete
+          icon: Trash2
+          action: |
+            if actions.confirm_delete(row) {
+              actions.delete_service_entry(#{ id: row.id });
+              toast("Service entry deleted");
+            }

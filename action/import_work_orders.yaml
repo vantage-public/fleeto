@@ -1,0 +1,17 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# Imports Fleetio's work orders with their lines, labour and parts and issue links, then the
+# service entries they made (and those typed in directly), after the statuses and the service
+# tasks. Completion effects are not re-run. See action/import_area.yaml.
+kind: script
+label: Import work orders and service history
+icon: Download
+params:
+  full: { type: bool, required: false, label: Full re-import }
+body: |
+  if !(session.is_desktop() || session.role == "admin") { fail("Only an admin can import from Fleetio"); }
+  let full = args.full == true;
+  let before = [actions.import_area(#{ area: "work_order_statuses" })];
+  let r = actions.import_area(#{ area: "work_orders", full: full });
+  r.before = before;
+  r.after = [actions.import_area(#{ area: "service_entries", full: full })];
+  r

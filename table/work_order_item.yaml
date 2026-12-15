@@ -1,0 +1,64 @@
+# yaml-language-server: $schema=./table-schema-1.json
+# Labour (a technician's hours at a rate) or a part (free text until chunk 10 adds the part
+# link) under a work order line. `work_order` is copied from the line so the work order rolls up
+# in one hop; amount = hours or quantity × rate, rounded to cents. Written by save_work_order.
+# agents/chunks/06-service/notes/work-orders.md
+datasource: fleeto
+title: Work order item
+columns:
+  id: { type: string, flags: [id] }
+  work_order: { type: string, label: Work order, flags: [mandatory], references: { table: work_order, kind: has_one, name: work_order } }
+  line: { type: string, flags: [mandatory], references: { table: work_order_line, kind: has_one, name: line } }
+  kind: { type: string, flags: [mandatory], enum: [labor, part], default: labor }
+  contact: { type: string, label: Technician, references: { table: contact, kind: has_one, name: contact } }
+  contact_name:
+    type: string
+    label: Technician
+    expr: 'surreal::expr("array::join(array::filter([contact.first_name, contact.last_name], |$v| $v != NONE AND $v != NULL), '' '')")'
+  description: { type: string, flags: [title] }
+  quantity: { type: float, label: Hours or quantity, flags: [mandatory] }
+  unit_cost: { type: float, label: Rate or unit cost, unit: { currency: "€" } }
+  amount: { type: float, label: Amount, unit: { currency: "€" } }
+  source: { type: string, enum: [fleeto, fleetio], default: fleeto }
+  fleetio_id: { type: int, label: Fleetio ID }
+  fleetio_synced_at: { type: timestamp, label: Synced from Fleetio, time_precision: minutes }
+  created_at: { type: timestamp, label: Created, time_precision: minutes }
+  updated_at: { type: timestamp, label: Updated, time_precision: minutes }
+hook:
+  normalise: |
+    import "stamp" as s;
+    import "service" as sv;
+    if record.kind == () { record.kind = "labor"; }
+    // Fleetio's own amounts (fractions of an hour at a rate) are kept unrounded on import, so
+    // the line adds up as Fleetio added it
+    if record.quantity != () && record.unit_cost != () && (record.source != "fleetio" || record.amount == ()) {
+      record.amount = sv::cents(record.quantity.to_float() * record.unit_cost.to_float());
+    }
+    s::stamp(record, op, now())
+  before_insert: |
+    // the work order from the line; a technician's rate when none is given
+    import "service" as sv;
+    let l = sv::find(table("work_order_line"), record.line);
+    if l != () { record.work_order = l.work_order; }
+    if record.unit_cost == () && record.kind == "labor" && record.contact != () {
+      let c = sv::find(table("contact"), record.contact);
+      if c != () && c.hourly_labor_rate != () { record.unit_cost = c.hourly_labor_rate; }
+      if record.quantity != () && record.unit_cost != () { record.amount = sv::cents(record.quantity.to_float() * record.unit_cost.to_float()); }
+    }
+    record
+  validate: |
+    import "service" as sv;
+    if record.quantity == () || record.quantity <= 0.0 { throw if record.kind == "labor" { "Enter hours above 0" } else { "Enter a quantity above 0" }; }
+    if record.unit_cost != () && record.unit_cost < 0.0 { throw "The rate can't be negative"; }
+    if record.source != "fleetio" {
+      let wo = sv::find(table("work_order"), record.work_order);
+      if wo != () && sv::is_completed(#{ statuses: table("work_order_status") }, wo) {
+        throw `Work order #${wo.number} is completed. Change its service entry instead.`;
+      }
+    }
+  before_delete: |
+    import "service" as sv;
+    let wo = sv::find(table("work_order"), row.work_order);
+    if wo != () && sv::is_completed(#{ statuses: table("work_order_status") }, wo) {
+      throw `Work order #${wo.number} is completed. Change its service entry instead.`;
+    }

@@ -1,0 +1,39 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# Adds a service task (admin, manager, technician: a technician may add one while writing a work
+# order), or edits one (admin, manager); `archived` true archives it, false restores it.
+# agents/chunks/06-service/notes/service-tasks.md
+kind: script
+label: Save service task
+icon: Plus
+params:
+  id: { type: string, required: false }
+  name: { type: string, required: false, label: Name }
+  description: { type: string, required: false, label: Description }
+  category: { type: string, required: false, label: Category }
+  vmrs_system: { type: string, required: false, label: VMRS system }
+  vmrs_reason: { type: string, required: false, label: Reason for repair }
+  archived: { type: bool, required: false, label: Archived }
+returns:
+  service_task: { type: string }
+body: |
+  import "service" as sv;
+  let editing = !sv::blank(args.id);
+  let allowed = if editing { ["admin", "manager"] } else { ["admin", "manager", "technician"] };
+  if !(session.is_desktop() || allowed.contains(session.role)) {
+    fail(`Your role (${session.role}) can't ${if editing { "change" } else { "add" }} service tasks`);
+  }
+  let tasks = table("service_task");
+  let row = #{};
+  for k in ["name", "description", "category", "vmrs_system", "vmrs_reason"] {
+    if args.contains(k) && (editing || !sv::blank(args[k])) { row[k] = if sv::blank(args[k]) { () } else { args[k] }; }
+  }
+  if args.archived == true { row.archived_at = now(); }
+  if args.archived == false { row.archived_at = (); }
+  if editing {
+    let old = sv::find(tasks, args.id);
+    if old == () { fail("That service task doesn't exist"); }
+    tasks.patch(old.id, row);
+    return #{ service_task: old.id.to_string() };
+  }
+  if sv::blank(row.name) { fail("Enter a name for the service task"); }
+  #{ service_task: tasks.insert(sv::compact(row)).to_string() }

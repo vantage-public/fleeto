@@ -1,0 +1,24 @@
+# yaml-language-server: $schema=./table-schema-1.json
+# Settings > Service Task Categories: imported from the categories embedded in Fleetio's
+# service tasks; editable on the desktop. agents/chunks/06-service/notes/service-tasks.md
+datasource: fleeto
+title: Service task category
+columns:
+  id: { type: string, flags: [id] }
+  name: { type: string, flags: [mandatory, title, searchable] }
+  parent: { type: string, references: { table: service_task_category, kind: has_one, name: parent } }
+  parent.name: { type: string, label: Parent }
+  source: { type: string, enum: [fleeto, fleetio], default: fleeto }
+  fleetio_id: { type: int, label: Fleetio ID }
+  fleetio_synced_at: { type: timestamp, label: Synced from Fleetio, time_precision: minutes }
+  created_at: { type: timestamp, label: Created, time_precision: minutes }
+  updated_at: { type: timestamp, label: Updated, time_precision: minutes }
+references:
+  tasks: { table: service_task, kind: has_many, foreign_key: category }
+hook:
+  normalise: |
+    import "stamp" as s;
+    s::stamp(record, op, now())
+  before_delete: |
+    let n = table("service_task").where("category", id).count();
+    if n > 0 { throw `${row.name} is used by ${n} service tasks`; }

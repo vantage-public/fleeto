@@ -92,7 +92,9 @@ def request(path, params):
 # path (`vehicles`, `vehicles/123`, `vehicles/archived`) and known parameter shapes reach the
 # credentialed request; values are URL-encoded, never spliced into the path.
 PATH_RE = re.compile(r"^[a-z_]+(/([0-9]+|[a-z_]+)){0,2}$")
-PARAM_RE = re.compile(r"^([a-z_]+|(filter|sort)\[[a-z_]+\](\[(eq|gt|gte|lt|lte|like|in)\])?)$")
+# `filter[..]` / `sort[..]` on cursor endpoints; `q[<field>_<predicate>]` on the older,
+# page-numbered ones (work orders, service entries, reminders).
+PARAM_RE = re.compile(r"^([a-z_]+|(filter|sort)\[[a-z_]+\](\[(eq|gt|gte|lt|lte|like|in)\])?|q\[[a-z_]+\])$")
 
 
 def check_path(path):
@@ -118,15 +120,22 @@ def parse_params(args):
 
 
 def list_all(path, params, limit):
-    rows, cursor = [], None
+    rows, cursor, page_no = [], None, 1
     while True:
         page = dict(params, per_page=PER_PAGE)
         if cursor:
             page["start_cursor"] = cursor
+        if page_no > 1:
+            page["page"] = page_no
         body = request(path, page)
-        if isinstance(body, list):  # endpoints without cursor paging return a bare array
+        if isinstance(body, list):
+            # Older endpoints (work orders, service entries, reminders) return a bare array
+            # and page by number: keep asking until a page comes back short.
             rows.extend(body)
-            break
+            if len(body) < PER_PAGE or (limit and len(rows) >= limit):
+                break
+            page_no += 1
+            continue
         rows.extend(body.get("records", []))
         cursor = body.get("next_cursor")
         if not cursor or (limit and len(rows) >= limit):
@@ -149,7 +158,8 @@ def main(argv):
         # (estimated_remaining_count, which proved to include the page's own records)
         body = request(path, dict(params, per_page=PER_PAGE))
         if isinstance(body, list):
-            out = {"count": len(body)}
+            # page-numbered endpoint: a full first page means there are more pages
+            out = {"count": len(body) if len(body) < PER_PAGE else len(list_all(path, params, None))}
         elif not body.get("next_cursor"):
             out = {"count": len(body.get("records", []))}
         else:

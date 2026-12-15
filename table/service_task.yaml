@@ -1,0 +1,49 @@
+# yaml-language-server: $schema=./table-schema-1.json
+# Service tasks: Fleetio's standard catalogue (imported) plus the company's own. Archived tasks
+# stay on old lines and leave the pickers. No task groups or merging (Q-06-2).
+# agents/chunks/06-service/notes/service-tasks.md
+datasource: fleeto
+title: Service task
+columns:
+  id: { type: string, flags: [id] }
+  name: { type: string, flags: [mandatory, title, searchable] }
+  description: { type: string }
+  category: { type: string, references: { table: service_task_category, kind: has_one, name: category } }
+  category.name: { type: string, label: Category }
+  vmrs_system: { type: string, label: VMRS system, references: { table: vmrs_code, kind: has_one, name: vmrs_system } }
+  vmrs_system.name: { type: string, label: System / assembly / component }
+  vmrs_reason: { type: string, label: Reason for repair, references: { table: vmrs_code, kind: has_one, name: vmrs_reason } }
+  vmrs_reason.name: { type: string, label: Reason for repair }
+  is_standard: { type: bool, label: Standard, default: false }
+  archived_at: { type: timestamp, label: Archived, time_precision: minutes }
+  is_archived:
+    type: bool
+    label: Archived
+    expr: 'surreal::expr("(archived_at != NONE AND archived_at != NULL)")'
+  search_text:
+    type: string
+    label: Name
+    expr: 'surreal::expr("string::lowercase(name)")'
+  source: { type: string, enum: [fleeto, fleetio], default: fleeto }
+  fleetio_id: { type: int, label: Fleetio ID }
+  fleetio_synced_at: { type: timestamp, label: Synced from Fleetio, time_precision: minutes }
+  created_at: { type: timestamp, label: Created, time_precision: minutes }
+  updated_at: { type: timestamp, label: Updated, time_precision: minutes }
+hook:
+  normalise: |
+    import "stamp" as s;
+    if record.name != () { let n = record.name; n.trim(); record.name = n; }
+    if record.is_standard == () { record.is_standard = false; }
+    s::stamp(record, op, now())
+  validate: |
+    import "stamp" as s;
+    if record.name == () || record.name == "" { throw "Enter a name for the service task"; }
+    let me = if op == "insert" { "" } else { s::bare(stored.id) };
+    for x in table("service_task").where("name", record.name).list() {
+      if s::bare(x.id) != me { throw `${x.name} is already a service task`; }
+    }
+  before_delete: |
+    let n = table("work_order_line").where("service_task", id).count()
+          + table("service_entry_line").where("service_task", id).count()
+          + table("service_reminder").where("service_task", id).count();
+    if n > 0 { throw `${row.name} is used by ${n} work order lines, service entry lines or reminders; archive it instead`; }

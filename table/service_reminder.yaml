@@ -1,0 +1,119 @@
+# yaml-language-server: $schema=./table-schema-1.json
+# A service schedule for one vehicle and task: every N days / weeks / months / years and/or
+# every N km (or hours), counted from the last completion (base_date, base_meter). The hook
+# stores the four due points (lib/reminder.rhai schedule()); the status is an expression over
+# them, the vehicle's current meter and now, so it is always current. A completion resets the
+# base (lib/service.rhai apply_service_entry). The daily scan notifies (needs_notification).
+# agents/chunks/07-reminders/notes/service-reminders.md, notifications.md
+datasource: fleeto
+title: Service reminder
+columns:
+  id: { type: string, flags: [id] }
+  vehicle: { type: string, flags: [mandatory], references: { table: vehicle, kind: has_one, name: vehicle } }
+  vehicle.name: { type: string, label: Vehicle }
+  vehicle.meter_unit: { type: string, label: Unit }
+  vehicle.group: { type: string, label: Group id }
+  service_task: { type: string, label: Service task, flags: [mandatory], references: { table: service_task, kind: has_one, name: service_task } }
+  service_task.name: { type: string, label: Service task, flags: [title] }
+  active: { type: bool, default: true }
+  time_interval: { type: int, label: Every (time) }
+  time_unit: { type: string, label: Time unit, enum: [days, weeks, months, years] }
+  time_due_soon: { type: int, label: Due soon (time) }
+  time_due_soon_unit: { type: string, label: Due soon unit, enum: [days, weeks, months, years] }
+  meter_interval: { type: float, label: Every (meter) }
+  meter_due_soon: { type: float, label: Due soon (meter) }
+  base_date: { type: date, label: Counting from }
+  base_meter: { type: float, label: Counting from meter }
+  last_service_entry: { type: string, label: Last completed, references: { table: service_entry, kind: has_one, name: last_service_entry } }
+  last_service_entry.completed_at: { type: timestamp, label: Last completed, time_precision: minutes }
+  last_service_entry.meter: { type: float, label: Last completed at }
+  next_due_date_override: { type: date, label: Next due date (manual) }
+  next_due_meter_override: { type: float, label: Next due meter (manual) }
+  next_due_date: { type: date, label: Next due }
+  due_soon_date: { type: date, label: Due soon from }
+  next_due_meter: { type: float, label: Next due meter }
+  due_soon_meter: { type: float, label: Due soon from meter }
+  snooze_until: { type: timestamp, label: Snoozed until, time_precision: minutes }
+  notify: { type: bool, label: Notifications, default: true }
+  notified_status: { type: string, label: Last notice }
+  notified_at: { type: timestamp, label: Last notice at, time_precision: minutes }
+  program: { type: string, label: Service program, references: { table: service_program, kind: has_one, name: program } }
+  program.name: { type: string, label: Program }
+  program_task: { type: string, label: Program schedule, references: { table: service_program_task, kind: has_one, name: program_task } }
+  vehicle_meter:
+    type: float
+    label: Vehicle meter
+    expr: 'surreal::expr("(SELECT VALUE ⟨value⟩ FROM meter_entry WHERE vehicle = $parent.vehicle AND void = false AND is_secondary = false ORDER BY date DESC, ⟨value⟩ DESC LIMIT 1)[0]")'
+  status:
+    type: string
+    enum: [overdue, due_soon, ok, snoozed, inactive]
+    expr: |
+      {
+        let m = "((SELECT VALUE ⟨value⟩ FROM meter_entry WHERE vehicle = $parent.vehicle AND void = false AND is_secondary = false ORDER BY date DESC, ⟨value⟩ DESC LIMIT 1)[0] ?? -1)";
+        surreal::expr(`IF active = false THEN 'inactive' ELSE IF snooze_until != NONE AND snooze_until != NULL AND snooze_until > time::now() THEN 'snoozed' ELSE IF (next_due_date != NONE AND next_due_date != NULL AND time::now() >= next_due_date) OR (next_due_meter != NONE AND next_due_meter != NULL AND ${m} >= next_due_meter) THEN 'overdue' ELSE IF (due_soon_date != NONE AND due_soon_date != NULL AND time::now() >= due_soon_date) OR (due_soon_meter != NONE AND due_soon_meter != NULL AND ${m} >= due_soon_meter) THEN 'due_soon' ELSE 'ok' END`)
+      }
+  needs_notification:
+    type: bool
+    label: Notice due
+    expr: |
+      {
+        let m = "((SELECT VALUE ⟨value⟩ FROM meter_entry WHERE vehicle = $parent.vehicle AND void = false AND is_secondary = false ORDER BY date DESC, ⟨value⟩ DESC LIMIT 1)[0] ?? -1)";
+        let st = `(IF snooze_until != NONE AND snooze_until != NULL AND snooze_until > time::now() THEN 'snoozed' ELSE IF (next_due_date != NONE AND next_due_date != NULL AND time::now() >= next_due_date) OR (next_due_meter != NONE AND next_due_meter != NULL AND ${m} >= next_due_meter) THEN 'overdue' ELSE IF (due_soon_date != NONE AND due_soon_date != NULL AND time::now() >= due_soon_date) OR (due_soon_meter != NONE AND due_soon_meter != NULL AND ${m} >= due_soon_meter) THEN 'due_soon' ELSE 'ok' END)`;
+        surreal::expr(`active != false AND notify != false AND ${st} IN ['due_soon', 'overdue'] AND (notified_status = NONE OR notified_status = NULL OR notified_status != ${st} OR notified_at = NONE OR notified_at = NULL OR notified_at < time::now() - 7d)`)
+      }
+  open_work_order:
+    type: string
+    label: Open work order id
+    expr: 'surreal::expr("<string> ((SELECT VALUE id FROM work_order WHERE vehicle = $parent.vehicle AND (service_entry = NONE OR service_entry = NULL) AND $parent.service_task INSIDE (SELECT VALUE service_task FROM work_order_line WHERE work_order = $parent.id) LIMIT 1)[0] ?? '''')")'
+  open_work_order_number:
+    type: int
+    label: Incomplete work order
+    expr: 'surreal::expr("(SELECT VALUE ⟨number⟩ FROM work_order WHERE vehicle = $parent.vehicle AND (service_entry = NONE OR service_entry = NULL) AND $parent.service_task INSIDE (SELECT VALUE service_task FROM work_order_line WHERE work_order = $parent.id) LIMIT 1)[0]")'
+  occurrences: { type: int, label: Completed, rollup: { relation: lines, op: count } }
+  on_time_count: { type: int, label: On time, rollup: { relation: lines, op: count, where: { on_time: true } } }
+  late_count: { type: int, label: Late, rollup: { relation: lines, op: count, where: { on_time: false } } }
+  # over the completions that answered a known due point (imported history has none)
+  compliance:
+    type: int
+    label: Compliance %
+    lazy: 'if (row.on_time_count ?? 0) + (row.late_count ?? 0) > 0 { (row.on_time_count * 100) / (row.on_time_count + row.late_count) } else { () }'
+  source: { type: string, enum: [fleeto, fleetio], default: fleeto }
+  fleetio_id: { type: int, label: Fleetio ID }
+  fleetio_synced_at: { type: timestamp, label: Synced from Fleetio, time_precision: minutes }
+  created_at: { type: timestamp, label: Created, time_precision: minutes }
+  updated_at: { type: timestamp, label: Updated, time_precision: minutes }
+references:
+  lines: { table: service_entry_line, kind: has_many, foreign_key: service_reminder }
+  comments: { table: comment, kind: has_many, foreign_key: service_reminder }
+hook:
+  normalise: |
+    import "stamp" as s;
+    import "reminder" as rm;
+    if op == "insert" {
+      if record.base_date == () { record.base_date = today(); }
+      if record.active == () { record.active = true; }
+      if record.notify == () { record.notify = true; }
+    }
+    if record.time_interval != () && record.time_unit == () { record.time_unit = "months"; }
+    if record.time_due_soon_unit == () { record.time_due_soon_unit = "weeks"; }
+    let d = rm::schedule(record);
+    record.next_due_date = d.next_due_date;
+    record.due_soon_date = d.due_soon_date;
+    record.next_due_meter = d.next_due_meter;
+    record.due_soon_meter = d.due_soon_meter;
+    s::stamp(record, op, now())
+  before_insert: |
+    // a new reminder counts from the vehicle's current meter (normalise can't read tables)
+    import "reminder" as rm;
+    if record.base_meter == () {
+      record.base_meter = rm::current_meter(table("meter_entry"), record.vehicle);
+      let d = rm::schedule(record);
+      record.next_due_meter = d.next_due_meter;
+      record.due_soon_meter = d.due_soon_meter;
+    }
+    record
+  validate: |
+    import "reminder" as rm;
+    let p = rm::problem(#{ reminders: table("service_reminder"), vehicles: table("vehicle"), tasks: table("service_task") },
+                        record, if op == "insert" { () } else { stored.id });
+    if p != "" { throw p; }

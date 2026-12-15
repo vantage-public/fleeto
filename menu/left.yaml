@@ -16,6 +16,17 @@ items:
       - { page: issues, label: Issues, icon: CircleAlert }
       - { page: faults, label: Faults, icon: TriangleAlert }
       - { page: recalls, label: Recalls, icon: Shield }
+  - section: Reminders
+    icon: Bell
+    children:
+      - { page: service_reminders, label: Service Reminders, icon: Calendar }
+  - section: Service
+    icon: Wrench
+    children:
+      - { page: service_entries, label: Service History, icon: ClipboardCheck }
+      - { page: work_orders, label: Work Orders, icon: Wrench }
+      - { page: service_tasks, label: Service Tasks, icon: ListChecks }
+      - { page: service_programs, label: Service Programs, icon: ClipboardList }
   - section: Vendors
     icon: Store
     children:
@@ -43,6 +54,10 @@ items:
       - { page: expense_types, label: Expense Types, icon: Receipt }
       - { page: issue_priorities, label: Issue Priorities, icon: ListOrdered }
       - { page: labels, label: Labels, icon: Tags }
+      - { page: work_order_statuses, label: Work Order Statuses, icon: Palette }
+      - { page: vmrs_codes, label: VMRS Codes, icon: Code }
+      - { page: service_task_categories, label: Service Task Categories, icon: Folder }
+      - { page: notifications, label: Notifications, icon: Bell }
       - { page: users, label: Users, icon: Users }
   - section: Migration
     icon: Database

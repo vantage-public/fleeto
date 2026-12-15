@@ -1,0 +1,50 @@
+# yaml-language-server: $schema=./table-schema-1.json
+# One service task on a service entry with its labour and parts amounts (frozen numbers). When
+# it answered a reminder, the due point it answered and whether it was on time
+# (written by lib/service.rhai apply_service_entry; the reminder's history and compliance).
+# agents/chunks/06-service/notes/service-entries.md
+datasource: fleeto
+title: Service entry line
+columns:
+  id: { type: string, flags: [id] }
+  service_entry: { type: string, label: Service entry, flags: [mandatory], references: { table: service_entry, kind: has_one, name: service_entry } }
+  service_entry.completed_at: { type: timestamp, label: Completed, time_precision: minutes }
+  service_entry.meter: { type: float, label: Odometer }
+  service_entry.vehicle: { type: string, label: Vehicle id }
+  service_task: { type: string, label: Service task, flags: [mandatory], references: { table: service_task, kind: has_one, name: service_task } }
+  service_task.name: { type: string, label: Service task, flags: [title] }
+  description: { type: string, label: Notes }
+  vmrs_system: { type: string, label: VMRS system, references: { table: vmrs_code, kind: has_one, name: vmrs_system } }
+  vmrs_reason: { type: string, label: Reason for repair, references: { table: vmrs_code, kind: has_one, name: vmrs_reason } }
+  labor_cost: { type: float, label: Labour, unit: { currency: "€" }, default: 0 }
+  parts_cost: { type: float, label: Parts, unit: { currency: "€" }, default: 0 }
+  subtotal:
+    type: float
+    label: Subtotal
+    unit: { currency: "€" }
+    expr: 'surreal::expr("(labor_cost ?? 0) + (parts_cost ?? 0)")'
+  service_reminder: { type: string, label: Service reminder, references: { table: service_reminder, kind: has_one, name: service_reminder } }
+  reminder_due_date: { type: date, label: Was due }
+  reminder_due_meter: { type: float, label: Was due at }
+  on_time: { type: bool, label: On time }
+  source: { type: string, enum: [fleeto, fleetio], default: fleeto }
+  fleetio_id: { type: int, label: Fleetio ID }
+  fleetio_synced_at: { type: timestamp, label: Synced from Fleetio, time_precision: minutes }
+  created_at: { type: timestamp, label: Created, time_precision: minutes }
+  updated_at: { type: timestamp, label: Updated, time_precision: minutes }
+hook:
+  normalise: |
+    import "stamp" as s;
+    if record.labor_cost == () { record.labor_cost = 0.0; }
+    if record.parts_cost == () { record.parts_cost = 0.0; }
+    s::stamp(record, op, now())
+  validate: |
+    import "service" as sv;
+    if record.labor_cost < 0.0 || record.parts_cost < 0.0 { throw "Labour and parts can't be negative"; }
+    let me = if op == "insert" { "" } else { sv::bare(stored.id) };
+    for o in table("service_entry_line").where("service_entry", record.service_entry).where("service_task", record.service_task).list() {
+      if sv::bare(o.id) != me {
+        let k = sv::find(table("service_task"), record.service_task);
+        throw `${if k == () { "This task" } else { k.name }} is on this service entry twice`;
+      }
+    }

@@ -32,6 +32,14 @@ body: |
     issue_label: table("issue_label"), label: table("label"), fault: table("fault"), comment: table("comment"),
     f_issue_priority: table("fleetio_issue_priority"), f_issue: table("fleetio_issue"),
     f_fault: table("fleetio_fault"), f_comment: table("fleetio_comment"),
+    service_task: table("service_task"), service_task_category: table("service_task_category"), vmrs_code: table("vmrs_code"),
+    work_order_status: table("work_order_status"), work_order: table("work_order"), work_order_line: table("work_order_line"),
+    work_order_item: table("work_order_item"), work_order_issue: table("work_order_issue"), service_entry: table("service_entry"),
+    service_entry_line: table("service_entry_line"), service_entry_issue: table("service_entry_issue"),
+    service_reminder: table("service_reminder"), f_service_task: table("fleetio_service_task"),
+    f_vmrs_reason: table("fleetio_vmrs_reason"), f_work_order_status: table("fleetio_work_order_status"),
+    f_work_order: table("fleetio_work_order"), f_service_entry: table("fleetio_service_entry"),
+    f_service_reminder: table("fleetio_service_reminder"),
   };
   if !fi::areas().contains(args.area) { fail(`Unknown import area "${args.area}"`); }
   let full = args.full == true;

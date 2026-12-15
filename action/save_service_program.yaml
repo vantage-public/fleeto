@@ -1,0 +1,129 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# Saves a service program (its schedules and vehicles) and applies it in the same step: each
+# vehicle's active reminder for a scheduled task becomes the program's (intervals copied; its
+# base, history and snooze kept), a missing one is added, and reminders of this program whose
+# vehicle or task left it are switched off. Admin and manager.
+# agents/chunks/07-reminders/notes/service-programs.md
+kind: script
+label: Save service program
+icon: ClipboardList
+# atomic: the program, its schedules and vehicles and every reminder it touches change together;
+# half of it would leave vehicles on a program without their reminders.
+atomic: true
+params:
+  id: { type: string, required: false }
+  name: { type: string, label: Name }
+  description: { type: string, required: false, label: Description }
+  meter_unit: { type: string, required: false, label: Meter }
+  # [{ service_task, time_interval, time_unit, time_due_soon, time_due_soon_unit, meter_interval, meter_due_soon }]
+  tasks: { type: array, required: false, label: Schedules }
+  vehicles: { type: array, required: false, label: Vehicles }
+returns:
+  program: { type: string }
+  added: { type: int }
+  changed: { type: int }
+  switched_off: { type: int }
+body: |
+  import "reminder" as rm;
+  import "service" as sv;
+  if !(session.is_desktop() || ["admin", "manager"].contains(session.role)) {
+    fail(`Your role (${session.role}) can't change service programs`);
+  }
+  let programs = table("service_program");
+  let ptasks = table("service_program_task");
+  let pvehicles = table("service_program_vehicle");
+  let reminders = table("service_reminder");
+  let editing = !sv::blank(args.id);
+  let old = if editing { sv::find(programs, args.id) } else { () };
+  if editing && old == () { fail("That program doesn't exist"); }
+  if sv::blank(args.name) { fail("Enter a name for the program"); }
+  let unit = if sv::blank(args.meter_unit) { "km" } else { args.meter_unit };
+  let keys = ["time_interval", "time_unit", "time_due_soon", "time_due_soon_unit", "meter_interval", "meter_due_soon"];
+  // the schedules
+  let tasks = [];
+  let seen = #{};
+  for x in (args.tasks ?? []) {
+    let k = sv::find(table("service_task"), x.service_task);
+    if k == () { fail("Pick a service task for each schedule"); }
+    if seen.contains(sv::bare(k.id)) { fail(`${k.name} is in this program already`); }
+    seen[sv::bare(k.id)] = true;
+    let s = #{};
+    for c in keys { s[c] = x[c]; }
+    if s.time_interval != () && s.time_unit == () { s.time_unit = "months"; }
+    if s.time_due_soon != () && s.time_due_soon_unit == () { s.time_due_soon_unit = "weeks"; }
+    let p = rm::interval_problem(s);
+    if p != "" { fail(`${k.name}: ${p}`); }
+    tasks.push(#{ task: k, s: s });
+  }
+  // the vehicles
+  let vehicles = [];
+  for vid in sv::id_list(args.vehicles) {
+    let v = sv::find(table("vehicle"), vid);
+    if v == () { fail("That vehicle doesn't exist"); }
+    if v.archived_at != () { fail(`${v.name} is archived`); }
+    let vu = v.meter_unit ?? "km";
+    if vu != unit { fail(`${v.name} counts ${if vu == "hr" { "hours" } else { "km" }}; this program counts ${if unit == "hr" { "hours" } else { "km" }}`); }
+    vehicles.push(v);
+  }
+  // another program already gives a vehicle one of these tasks
+  for v in vehicles {
+    for x in tasks {
+      for r in reminders.where("vehicle", v.id).where("service_task", x.task.id).where("active", true).list() {
+        if r.program == () || r.program == "" || (editing && sv::same(r.program, old.id)) { continue; }
+        let other = sv::find(programs, r.program);
+        fail(`${v.name} gets ${x.task.name} from program ${if other == () { "another program" } else { other.name }} already`);
+      }
+    }
+  }
+  // the program, its schedules (kept by task, so reminders keep their link) and vehicles
+  let row = #{ name: args.name, description: if sv::blank(args.description) { () } else { args.description }, meter_unit: unit };
+  let pid = if editing { programs.patch(old.id, row); old.id } else { programs.insert(sv::compact(row)) };
+  let by_task = #{};
+  for pt in ptasks.where("program", pid).list() { by_task[sv::bare(pt.service_task)] = pt; }
+  let ptid = #{};
+  for x in tasks {
+    let k = sv::bare(x.task.id);
+    let s = x.s;
+    if by_task.contains(k) { ptasks.patch(by_task[k].id, s); ptid[k] = by_task[k].id; }
+    else { let n = s; n.program = pid; n.service_task = x.task.id; ptid[k] = ptasks.insert(sv::compact(n)); }
+  }
+  let want_v = #{};
+  for v in vehicles { want_v[sv::bare(v.id)] = v; }
+  for l in pvehicles.where("program", pid).list() {
+    if !want_v.contains(sv::bare(l.vehicle)) { pvehicles.delete(l.id); }
+  }
+  let have_v = #{};
+  for l in pvehicles.where("program", pid).list() { have_v[sv::bare(l.vehicle)] = true; }
+  for k in want_v.keys() { if !have_v.contains(k) { pvehicles.insert(#{ program: pid, vehicle: want_v[k].id }); } }
+  // apply: take over or add, then switch off what left
+  let added = 0;
+  let changed = 0;
+  let off = 0;
+  for v in vehicles {
+    for x in tasks {
+      let p = x.s;
+      p.program = pid;
+      p.program_task = ptid[sv::bare(x.task.id)];
+      let r = reminders.where("vehicle", v.id).where("service_task", x.task.id).where("active", true).first();
+      if r != () { reminders.patch(r.id, p); changed += 1; }
+      else {
+        let n = sv::compact(p);
+        n.vehicle = v.id;
+        n.service_task = x.task.id;
+        reminders.insert(n);
+        added += 1;
+      }
+    }
+  }
+  for r in reminders.where("program", pid).where("active", true).list() {
+    if want_v.contains(sv::bare(r.vehicle)) && seen.contains(sv::bare(r.service_task)) { continue; }
+    reminders.patch(r.id, #{ active: false });
+    off += 1;
+  }
+  for k in by_task.keys() {
+    if !seen.contains(k) {
+      for r in reminders.where("program_task", by_task[k].id).list() { reminders.patch(r.id, #{ program_task: () }); }
+      ptasks.delete(by_task[k].id);
+    }
+  }
+  #{ program: pid.to_string(), added: added, changed: changed, switched_off: off }

@@ -1,0 +1,12 @@
+# yaml-language-server: $schema=./page-schema-1.json
+# Settings > Service Task Categories (imported with the tasks).
+title: Service Task Categories
+body:
+  - kind: binder
+    name: service_task_categories
+    observe: service_task_category
+    params:
+      default_sort: { column: name, direction: asc }
+      columns:
+        name: { label: Name }
+        parent.name: { label: Parent }

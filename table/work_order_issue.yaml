@@ -1,0 +1,20 @@
+# yaml-language-server: $schema=./table-schema-1.json
+# Link: an issue resolved by a work order (open issues of the same vehicle; completion resolves
+# them). save_work_order replaces the set; the pair is unique in the database.
+datasource: fleeto
+title: Work order issue
+deny: { actions: [delete_all] }
+columns:
+  id: { type: string, flags: [id] }
+  work_order: { type: string, label: Work order, flags: [mandatory], references: { table: work_order, kind: has_one, name: work_order } }
+  work_order.number: { type: int, label: Work order }
+  work_order.status: { type: string, label: Work order status id }
+  issue: { type: string, flags: [mandatory], references: { table: issue, kind: has_one, name: issue } }
+  issue.number: { type: int, label: Issue }
+  issue.summary: { type: string, label: Summary, flags: [title] }
+  issue.status: { type: string, label: Issue status }
+  created_at: { type: timestamp, label: Linked, time_precision: minutes }
+hook:
+  normalise: |
+    if record.created_at == () { record.created_at = now(); }
+    record

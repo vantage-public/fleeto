@@ -10,6 +10,7 @@ import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 import { GalleryPeople } from "./GalleryPeople";
 import { GalleryVendors } from "./GalleryVendors";
 import { GalleryFuelIssues } from "./GalleryFuelIssues";
+import { GalleryService } from "./GalleryService";
 
 const STATUSES = [
   ["Active", "green"],
@@ -171,6 +172,7 @@ export function Gallery() {
       <GalleryPeople />
       <GalleryVendors />
       <GalleryFuelIssues />
+      <GalleryService />
 
     </div>
   );

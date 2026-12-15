@@ -1,0 +1,41 @@
+# yaml-language-server: $schema=./table-schema-1.json
+# Settings > Work Order Statuses, seeded like Fleetio (tests/seed.surql): Open (default),
+# Pending, Completed (reaching it completes the work order). Exactly one default; at least one
+# completed status. agents/chunks/06-service/notes/work-orders.md
+datasource: fleeto
+title: Work order status
+columns:
+  id: { type: string, flags: [id] }
+  name: { type: string, flags: [mandatory, title, searchable] }
+  description: { type: string }
+  color: { type: string, label: Colour, enum: [teal, orange, olive, grey, blue, yellow, red, green, purple], default: grey }
+  position: { type: int, label: Order, default: 0 }
+  is_default: { type: bool, label: Default, default: false }
+  is_completed: { type: bool, label: Completes the work order, default: false }
+  source: { type: string, enum: [fleeto, fleetio], default: fleeto }
+  fleetio_id: { type: int, label: Fleetio ID }
+  fleetio_synced_at: { type: timestamp, label: Synced from Fleetio, time_precision: minutes }
+  created_at: { type: timestamp, label: Created, time_precision: minutes }
+  updated_at: { type: timestamp, label: Updated, time_precision: minutes }
+hook:
+  normalise: |
+    import "stamp" as s;
+    if record.is_default == () { record.is_default = false; }
+    if record.is_completed == () { record.is_completed = false; }
+    s::stamp(record, op, now())
+  validate: |
+    import "stamp" as s;
+    let me = if op == "insert" { "" } else { s::bare(stored.id) };
+    if record.is_default == true {
+      for p in table("work_order_status").where("is_default", true).list() {
+        if s::bare(p.id) != me { throw `${p.name} is already the default`; }
+      }
+    }
+    if op != "insert" && stored.is_completed == true && record.is_completed != true {
+      let others = table("work_order_status").where("is_completed", true).list().filter(|p| s::bare(p.id) != me);
+      if others.len() == 0 { throw "Keep one completed status"; }
+    }
+  before_delete: |
+    let n = table("work_order").where("status", id).count();
+    if n > 0 { throw `${row.name} is used by ${n} work orders`; }
+    if row.is_completed == true && table("work_order_status").where("is_completed", true).count() <= 1 { throw "Keep one completed status"; }

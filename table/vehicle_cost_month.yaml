@@ -59,15 +59,21 @@ surreal:
       .expression(surreal::expr("math::sum((SELECT VALUE total FROM fuel_entry WHERE vehicle = $parent.vehicle AND date >= $parent.month AND date < $parent.until)) ?? 0").alias("fuel_cost"))
       .expression(surreal::expr("math::sum((SELECT VALUE total FROM charging_entry WHERE vehicle = $parent.vehicle AND started_at >= $parent.month AND started_at < $parent.until)) ?? 0").alias("charging_cost"))
       .expression(surreal::expr("math::sum((SELECT VALUE amount FROM expense_entry WHERE vehicle = $parent.vehicle AND date >= $parent.month AND date < $parent.until)) ?? 0").alias("expense_cost"))
+      // chunk 06: each service entry's total (lib/service.rhai totals(), as service_entry.total)
+      .expression(surreal::expr({
+        let s = "math::sum((SELECT VALUE (labor_cost ?? 0) + (parts_cost ?? 0) FROM service_entry_line WHERE service_entry = $parent.id))";
+        let d = `(IF discount_type = 'fixed' THEN discount_value ?? 0 ELSE math::round(${s} * (discount_value ?? 0)) / 100 END)`;
+        let x = `(IF tax_type = 'fixed' THEN tax_value ?? 0 ELSE math::round((${s} - ${d}) * (tax_value ?? 0)) / 100 END)`;
+        `math::sum((SELECT VALUE ${s} - ${d} + ${x} FROM service_entry WHERE vehicle = $parent.vehicle AND completed_at >= $parent.month AND completed_at < $parent.until)) ?? 0`
+      }).alias("service_cost"))
       .expression(surreal::expr(`(${reading} AND date >= $parent.month AND date < $parent.until ORDER BY date DESC, ⟨value⟩ DESC LIMIT 1)[0]`).alias("d_end"))
       .expression(surreal::expr(`(${reading} AND date < $parent.month ORDER BY date DESC, ⟨value⟩ DESC LIMIT 1)[0] ?? (${reading} AND date >= $parent.month AND date < $parent.until ORDER BY date ASC, ⟨value⟩ ASC LIMIT 1)[0]`).alias("d_start"));
     surreal::select()
       .from(grid.subquery())
       .expression(surreal::fx("type::record", [surreal::expr("'vehicle_cost_month'"), surreal::expr("string::concat(<string> vehicle, '|', time::format(month, '%Y-%m'))")]).alias("id"))
       .field("vehicle").field("vehicle_name").field("month")
-      .field("fuel_cost").field("charging_cost").field("expense_cost")
-      .expression(surreal::expr("0.0").alias("service_cost"))
-      .expression(surreal::expr("fuel_cost + charging_cost + expense_cost").alias("total_cost"))
+      .field("fuel_cost").field("charging_cost").field("expense_cost").field("service_cost")
+      .expression(surreal::expr("fuel_cost + charging_cost + expense_cost + service_cost").alias("total_cost"))
       .expression(surreal::expr("IF d_end != NONE AND d_start != NONE THEN d_end - d_start ELSE 0 END").alias("distance"))
-      .expression(surreal::expr("IF d_end != NONE AND d_start != NONE AND d_end - d_start >= 1 THEN (fuel_cost + charging_cost + expense_cost) / (d_end - d_start) END").alias("cost_per_km"))
+      .expression(surreal::expr("IF d_end != NONE AND d_start != NONE AND d_end - d_start >= 1 THEN (fuel_cost + charging_cost + expense_cost + service_cost) / (d_end - d_start) END").alias("cost_per_km"))
       .order_by(surreal::ident("vehicle_name"), "asc")

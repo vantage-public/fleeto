@@ -1,0 +1,40 @@
+# Notifications (chunk 07): each person reads and marks only their own; an admin reads all (the
+# outbox); nobody but the app writes them. The reminder scan has told the demo admin and the
+# Tennessee manager about BSA100TRNS's overdue DEF fill.
+app: fleeto
+table: notification
+cases:
+  - name: the manager reads their own notifications
+    as: office.manager
+    list: { count: { min: 1 } }
+
+  - name: a technician reads none of the manager's notifications
+    as: field.technician
+    list: { count: 0, where: { recipient_key: demo_manager } }
+
+  - name: drivers read none of the office's notifications
+    as: field.driver
+    list: { count: 0, where: { recipient_key: demo_admin } }
+
+  - name: nobody writes a notification directly
+    as: office.manager
+    insert: { recipient: "contact:demo_manager", kind: issue_assigned, title: Fake, dedup_key: "fake:1" }
+    expect: { refused: "Only the app writes notifications" }
+
+  - name: the manager marks their own as read
+    as: office.manager
+    record: { title: Diesel Emissions Fluid Fill overdue on BSA100TRNS, recipient_key: demo_manager }
+    patch: { read_at: "2026-12-15T12:00:00.000000Z" }
+    expect: allowed
+
+  - name: the manager can't change a notification's text
+    as: office.manager
+    record: { title: Diesel Emissions Fluid Fill overdue on BSA100TRNS, recipient_key: demo_manager }
+    patch: { title: Something else }
+    expect: { refused: "Only the read mark" }
+
+  - name: only an admin deletes notifications
+    as: office.manager
+    record: { title: Diesel Emissions Fluid Fill overdue on BSA100TRNS, recipient_key: demo_manager }
+    delete: true
+    expect: { refused: "Only an admin deletes notifications" }

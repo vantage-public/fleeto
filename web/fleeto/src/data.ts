@@ -8,10 +8,16 @@ import type {
   ImportAreas,
   Issues,
   MeterEntries,
+  Notifications,
   Schema,
+  ServiceEntries,
+  ServiceReminders,
   VehicleAssignments,
   Vehicles,
+  WorkOrders,
 } from "./vantage.gen";
+import type { ServiceEntryRow, WorkOrderRow } from "./components/Service";
+import type { NotificationRow, ReminderRow } from "./components/Reminders";
 import type { FuelRow } from "./components/FuelTable";
 import type { VehicleOption } from "./components/FuelEntryForm";
 import type { ExpenseRow } from "./components/Expenses";
@@ -176,6 +182,80 @@ export function timelineItem(c: Comments): TimelineItem {
     author: c.author_name || null,
     at: c.created_at,
     edited: c.edited_at != null,
+  };
+}
+
+// ---------- chunks 06 / 07 ----------
+export function workOrderRow(w: WorkOrders): WorkOrderRow {
+  return {
+    id: w.id,
+    number: w.number,
+    vehicleId: w.vehicle.id ?? null,
+    vehicleName: w["vehicle.name"],
+    statusName: w["status.name"],
+    statusColor: w["status.color"],
+    completed: w.is_completed === true,
+    priority: w.repair_priority,
+    issuedAt: w.issued_at,
+    startedAt: w.started_at,
+    completedAt: w.completed_at,
+    vendorName: w["vendor.name"],
+    assignedTo: w.assigned_to_name || null,
+    tasks: w.task_names || null,
+    total: w.total,
+  };
+}
+
+export function serviceEntryRow(e: ServiceEntries): ServiceEntryRow {
+  return {
+    id: e.id,
+    vehicleId: e.vehicle.id ?? null,
+    vehicleName: e["vehicle.name"],
+    completedAt: e.completed_at,
+    meter: e.meter,
+    unit: e["vehicle.meter_unit"],
+    tasks: e.task_names || null,
+    issues: e.issue_count,
+    vendorName: e["vendor.name"],
+    woId: e.work_order.id ?? null,
+    woNumber: e["work_order.number"],
+    total: e.total,
+  };
+}
+
+export function reminderRow(r: ServiceReminders): ReminderRow {
+  return {
+    id: r.id,
+    vehicleId: r.vehicle.id ?? null,
+    vehicleName: r["vehicle.name"],
+    unit: r["vehicle.meter_unit"],
+    task: r["service_task.name"],
+    status: r.status,
+    time_interval: r.time_interval,
+    time_unit: r.time_unit,
+    meter_interval: r.meter_interval,
+    nextDate: r.next_due_date,
+    nextMeter: r.next_due_meter,
+    vehicleMeter: r.vehicle_meter,
+    woId: r.open_work_order || null,
+    woNumber: r.open_work_order_number,
+    lastDate: r["last_service_entry.completed_at"],
+    lastMeter: r["last_service_entry.meter"],
+    compliance: r.compliance,
+    program: r["program.name"],
+    snoozedUntil: r.snooze_until,
+  };
+}
+
+export function notificationRow(n: Notifications): NotificationRow {
+  return {
+    id: n.id,
+    kind: n.kind,
+    title: n.title,
+    message: n.message,
+    link: n.link,
+    at: n.created_at,
+    unread: n.read_at == null,
   };
 }
 

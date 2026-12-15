@@ -1,0 +1,17 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# The delivery workflow's step for one notification (workflow/deliver_notifications.yaml): hands
+# it to the channel (send_notification) and records when and how it was delivered, which takes
+# it out of the outbox. A failure throws; the workflow counts the attempt and retries.
+kind: script
+table: notification
+label: Deliver
+icon: Send
+when: 'row.delivered_at == ()'
+returns:
+  channel: { type: string }
+body: |
+  if !(session.is_desktop() || session.role == "admin") { fail("Only the app delivers notifications"); }
+  if row.delivered_at != () { return #{ channel: row.channel ?? "app" }; }
+  let sent = actions.send_notification(#{ id: row.id.to_string() });
+  table("notification").patch(row.id, #{ delivered_at: now(), channel: sent.channel, last_error: () });
+  #{ channel: sent.channel }

@@ -17,4 +17,11 @@ UPSERT issue_priority:none SET name = "No Priority", description = "No priority 
 UPSERT issue_priority:low SET name = "Low", description = "Minor impact", color = "blue", position = 1, is_default = false, source = "fleeto", created_at = created_at ?? time::now(), updated_at = time::now();
 UPSERT issue_priority:medium SET name = "Medium", description = "Does not impair function", color = "yellow", position = 2, is_default = false, source = "fleeto", created_at = created_at ?? time::now(), updated_at = time::now();
 UPSERT issue_priority:high SET name = "High", description = "Major functionality impaired", color = "orange", position = 3, is_default = false, source = "fleeto", created_at = created_at ?? time::now(), updated_at = time::now();
+-- chunk 06: work order statuses as Fleetio seeds them (the import matches them by name).
+UPSERT work_order_status:open SET name = "Open", description = "Active and in progress", color = "teal", position = 1, is_default = true, is_completed = false, source = "fleeto", created_at = created_at ?? time::now(), updated_at = time::now();
+UPSERT work_order_status:pending SET name = "Pending", description = "Active but waiting on parts or something else preventing completion", color = "orange", position = 2, is_default = false, is_completed = false, source = "fleeto", created_at = created_at ?? time::now(), updated_at = time::now();
+UPSERT work_order_status:completed SET name = "Completed", description = "Finished - corresponding service reminders updated and issues resolved", color = "olive", position = 3, is_default = false, is_completed = true, source = "fleeto", created_at = created_at ?? time::now(), updated_at = time::now();
+-- chunk 07: the service account the notification workflows run as (role admin, no password,
+-- no contact: it can't sign in; vantage-server run-workflow uses it by login).
+UPSERT app_user:worker SET email = "worker@fleeto.local", name = "Fleeto worker", role = "admin", status = "active", created_at = created_at ?? time::now(), updated_at = time::now();
 UPSERT issue_priority:critical SET name = "Critical", description = "Out of service or safety issue", color = "red", position = 4, is_default = false, source = "fleeto", created_at = created_at ?? time::now(), updated_at = time::now();

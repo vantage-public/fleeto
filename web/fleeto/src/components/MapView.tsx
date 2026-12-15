@@ -79,8 +79,9 @@ export function MapView({
     if (point) {
       L.circleMarker([point.lat, point.lng], { radius: 7, color: "white", weight: 2, fillColor: brand, fillOpacity: 1 }).addTo(g);
       if (radius && !polygon) {
-        const c = L.circle([point.lat, point.lng], { radius, color: brand, weight: 2, fillOpacity: 0.12 }).addTo(g);
-        m.fitBounds(c.getBounds(), { maxZoom: 17 });
+        L.circle([point.lat, point.lng], { radius, color: brand, weight: 2, fillOpacity: 0.12 }).addTo(g);
+        // bounds from the centre and radius: a circle's own getBounds needs a map with a view
+        m.fitBounds(L.latLng(point.lat, point.lng).toBounds(radius * 2), { maxZoom: 17 });
       } else if (!polygon) m.setView([point.lat, point.lng], 15);
     } else if (!polygon) m.setView([EUROPE.lat, EUROPE.lng], 4);
   }, [point?.lat, point?.lng, radius, polygon]);

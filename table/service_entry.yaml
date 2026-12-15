@@ -1,0 +1,95 @@
+# yaml-language-server: $schema=./table-schema-1.json
+# Service history: a completed service on a vehicle, made by completing a work order or typed in
+# directly. Its lines keep frozen labour and parts amounts; totals use the formula of
+# lib/service.rhai totals(). Written through save_service_entry, complete_work_order and
+# delete_service_entry. agents/chunks/06-service/notes/service-entries.md
+datasource: fleeto
+title: Service entry
+columns:
+  id: { type: string, flags: [id] }
+  vehicle: { type: string, flags: [mandatory], references: { table: vehicle, kind: has_one, name: vehicle } }
+  vehicle.name: { type: string, label: Vehicle }
+  vehicle.meter_unit: { type: string, label: Unit }
+  vehicle.group: { type: string, label: Group id }
+  work_order: { type: string, label: Work order, references: { table: work_order, kind: has_one, name: work_order } }
+  work_order.number: { type: int, label: Work order }
+  completed_at: { type: timestamp, label: Completed, flags: [mandatory, title], time_precision: minutes }
+  started_at: { type: timestamp, label: Started, time_precision: minutes }
+  meter: { type: float, label: Odometer }
+  vendor: { type: string, references: { table: vendor, kind: has_one, name: vendor } }
+  vendor.name: { type: string, label: Vendor }
+  reference: { type: string, flags: [searchable] }
+  repair_priority: { type: string, label: Repair priority, enum: [scheduled, non_scheduled, emergency] }
+  general_notes: { type: string, label: General notes }
+  discount_type: { type: string, label: Discount as, enum: [percent, fixed], default: percent }
+  discount_value: { type: float, label: Discount, default: 0 }
+  tax_type: { type: string, label: Tax as, enum: [percent, fixed], default: percent }
+  tax_value: { type: float, label: Tax, default: 0 }
+  labor_subtotal: { type: float, label: Labour, unit: { currency: "€" }, rollup: { relation: lines, op: sum, column: labor_cost } }
+  parts_subtotal: { type: float, label: Parts, unit: { currency: "€" }, rollup: { relation: lines, op: sum, column: parts_cost } }
+  subtotal:
+    type: float
+    label: Subtotal
+    unit: { currency: "€" }
+    expr: 'surreal::expr("math::sum((SELECT VALUE (labor_cost ?? 0) + (parts_cost ?? 0) FROM service_entry_line WHERE service_entry = $parent.id))")'
+  discount_amount:
+    type: float
+    label: Discount amount
+    unit: { currency: "€" }
+    expr: |
+      {
+        let s = "math::sum((SELECT VALUE (labor_cost ?? 0) + (parts_cost ?? 0) FROM service_entry_line WHERE service_entry = $parent.id))";
+        surreal::expr(`IF discount_type = 'fixed' THEN discount_value ?? 0 ELSE math::round(${s} * (discount_value ?? 0)) / 100 END`)
+      }
+  tax_amount:
+    type: float
+    label: Tax amount
+    unit: { currency: "€" }
+    expr: |
+      {
+        let s = "math::sum((SELECT VALUE (labor_cost ?? 0) + (parts_cost ?? 0) FROM service_entry_line WHERE service_entry = $parent.id))";
+        let d = `(IF discount_type = 'fixed' THEN discount_value ?? 0 ELSE math::round(${s} * (discount_value ?? 0)) / 100 END)`;
+        surreal::expr(`IF tax_type = 'fixed' THEN tax_value ?? 0 ELSE math::round((${s} - ${d}) * (tax_value ?? 0)) / 100 END`)
+      }
+  total:
+    type: float
+    label: Total
+    unit: { currency: "€" }
+    expr: |
+      {
+        let s = "math::sum((SELECT VALUE (labor_cost ?? 0) + (parts_cost ?? 0) FROM service_entry_line WHERE service_entry = $parent.id))";
+        let d = `(IF discount_type = 'fixed' THEN discount_value ?? 0 ELSE math::round(${s} * (discount_value ?? 0)) / 100 END)`;
+        let x = `(IF tax_type = 'fixed' THEN tax_value ?? 0 ELSE math::round((${s} - ${d}) * (tax_value ?? 0)) / 100 END)`;
+        surreal::expr(`${s} - ${d} + ${x}`)
+      }
+  task_names:
+    type: string
+    label: Service tasks
+    expr: 'surreal::expr("array::join((SELECT VALUE service_task.name FROM service_entry_line WHERE service_entry = $parent.id), '', '')")'
+  issue_count:
+    type: int
+    label: Issues
+    expr: 'surreal::expr("count((SELECT VALUE id FROM service_entry_issue WHERE service_entry = $parent.id))")'
+  task_ids:
+    type: string
+    label: Service task ids
+    expr: 'surreal::expr("array::join((SELECT VALUE <string> service_task FROM service_entry_line WHERE service_entry = $parent.id), '','')")'
+  source: { type: string, enum: [fleeto, fleetio], default: fleeto }
+  fleetio_id: { type: int, label: Fleetio ID }
+  fleetio_synced_at: { type: timestamp, label: Synced from Fleetio, time_precision: minutes }
+  created_at: { type: timestamp, label: Created, time_precision: minutes }
+  updated_at: { type: timestamp, label: Updated, time_precision: minutes }
+references:
+  lines: { table: service_entry_line, kind: has_many, foreign_key: service_entry }
+  issues: { table: service_entry_issue, kind: has_many, foreign_key: service_entry }
+  comments: { table: comment, kind: has_many, foreign_key: service_entry }
+hook:
+  normalise: |
+    import "stamp" as s;
+    if record.discount_type == () { record.discount_type = "percent"; }
+    if record.tax_type == () { record.tax_type = "percent"; }
+    s::stamp(record, op, now())
+  validate: |
+    import "service" as sv;
+    let p = sv::money_problem(record);
+    if p != "" { throw p; }

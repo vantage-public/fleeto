@@ -71,6 +71,8 @@ columns:
   updated_at: { type: timestamp, label: Updated, time_precision: minutes }
 references:
   assignments: { table: vehicle_assignment, kind: has_many, foreign_key: contact }
+  # chunk 06: work orders assigned to this person
+  work_orders: { table: work_order, kind: has_many, foreign_key: assigned_to }
 hook:
   normalise: |
     import "stamp" as s;

@@ -1,0 +1,15 @@
+# yaml-language-server: $schema=./table-schema-1.json
+# Read-only, straight from the Fleetio API (import source only): reason-for-repair codes.
+datasource: fleetio
+title: Fleetio VMRS reason for repair
+columns:
+  id: { type: int, flags: [id] }
+  code: { type: string }
+  name: { type: string, flags: [title] }
+  repair_type: { type: string }
+  enabled: { type: bool }
+cmd:
+  rhai: |
+    let out = run(["list", "vmrs_reason_for_repairs"]);
+    if out.exit_code != 0 { throw out.stderr; }
+    parse_json(out.stdout)

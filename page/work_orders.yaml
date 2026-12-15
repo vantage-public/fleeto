@@ -1,0 +1,74 @@
+# yaml-language-server: $schema=./page-schema-1.json
+# Work Orders (admin). Read-only grid: writes go through save_work_order, set_work_order_status,
+# complete_work_order and delete_work_order, so numbers, totals, readings, the service entry,
+# resolved issues and reminders stay right. Relation tabs: lines, items, issues, comments.
+title: Work Orders
+body:
+  - kind: binder
+    name: work_orders
+    observe: work_order
+    params:
+      allow_add: false
+      allow_edit: false
+      allow_delete: false
+      default_sort: { column: number, direction: desc }
+      filter: [status, vehicle, repair_priority, assigned_to, vendor, source, ">=issued_at"]
+      columns:
+        number: { label: "#", pin: true, width: 60 }
+        vehicle.name: { label: Vehicle }
+        status.name:
+          label: Status
+          color: { teal: [Open], warning: [Pending], success: [Completed] }
+        repair_priority:
+          label: Repair priority
+          labels: { scheduled: Scheduled, non_scheduled: Non-scheduled, emergency: Emergency }
+          color: { success: [scheduled], warning: [non_scheduled], danger: [emergency] }
+        task_names: { label: Service tasks, width: 240 }
+        issued_at: { label: Issued }
+        started_at: { label: Started }
+        completed_at: { label: Completed }
+        vendor.name: { label: Vendor }
+        assigned_to_name: { label: Assigned to }
+        labor_subtotal: { label: Labour }
+        parts_subtotal: { label: Parts }
+        total: { label: Total }
+      toolbar:
+        - label: Add work order
+          icon: Plus
+          action: |
+            let f = actions.work_order_form();
+            let a = #{ vehicle: f.vehicle, repair_priority: f.repair_priority, assigned_to: f.assigned_to,
+                       vendor: f.vendor, started_at: f.started_at, start_meter: f.start_meter,
+                       description: f.description, discount_value: f.discount_value, tax_value: f.tax_value };
+            if f.service_task != () && f.service_task != "" {
+              let items = [];
+              if f.hours != () { items.push(#{ kind: "labor", contact: f.technician, quantity: f.hours, unit_cost: f.rate }); }
+              if f.part != () && f.part != "" { items.push(#{ kind: "part", description: f.part, quantity: 1.0, unit_cost: f.part_cost ?? 0.0 }); }
+              a.lines = [#{ service_task: f.service_task, items: items }];
+            }
+            let r = actions.save_work_order(a);
+            toast(`Work order #${r.number} created`);
+        - import_work_orders
+      row_actions:
+        - label: Change status
+          icon: ListChecks
+          when: 'row.is_completed != true'
+          action: |
+            let f = actions.status_form(row);
+            actions.set_work_order_status(#{ id: row.id, status: f.status });
+            toast("Status changed");
+        - label: Complete
+          icon: CircleCheck
+          when: 'row.is_completed != true'
+          action: |
+            let f = actions.complete_form(row);
+            actions.complete_work_order(#{ id: row.id, completed_at: f.completed_at, completion_meter: f.completion_meter });
+            toast(`Work order #${row.number} completed`);
+        - label: Delete
+          icon: Trash2
+          when: 'row.is_completed != true'
+          action: |
+            if actions.confirm_delete(row) {
+              actions.delete_work_order(#{ id: row.id });
+              toast("Work order deleted");
+            }

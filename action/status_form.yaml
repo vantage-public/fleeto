@@ -1,0 +1,10 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# The desktop "Change status" dialog for a work order; a completed status completes it.
+kind: form
+dialog:
+  title: "Work order #${row.number}"
+  description: Choosing a completed status completes the work order (now, at the start odometer).
+  confirm_label: Change status
+form:
+  fields:
+    - { name: status, widget: dropdown, references: work_order_status, label: Status }

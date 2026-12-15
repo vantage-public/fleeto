@@ -1,0 +1,10 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# The desktop "Snooze" dialog for a service reminder.
+kind: form
+dialog:
+  title: "Snooze ${row.service_task.name}"
+  description: The reminder returns to its normal state after the snooze. Empty means a week from now.
+  confirm_label: Snooze
+form:
+  fields:
+    - { name: until, type: string, label: "Snooze until (YYYY-MM-DD HH:MM)", required: false }

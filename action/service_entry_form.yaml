@@ -1,0 +1,20 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# The desktop "Add service entry" dialog: one service task with labour and parts amounts; its
+# values go to save_service_entry.
+kind: form
+dialog:
+  title: Service entry
+  description: Recording a task resets that task's reminder on the vehicle.
+  confirm_label: Save service entry
+form:
+  table: service_entry
+  fields:
+    - { name: vehicle, widget: dropdown, references: vehicle }
+    - { name: completed_at, type: string, label: "Completed (YYYY-MM-DD HH:MM)" }
+    - { name: meter, type: float, label: Odometer, required: false }
+    - { name: vendor, widget: dropdown, references: vendor, required: false }
+    - { name: reference, type: string, required: false }
+    - { name: service_task, widget: dropdown, references: service_task, label: Service task }
+    - { name: labor_cost, type: float, label: Labour, required: false }
+    - { name: parts_cost, type: float, label: Parts, required: false }
+    - { name: general_notes, type: string, multiline: true, label: General notes, required: false }

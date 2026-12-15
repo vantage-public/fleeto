@@ -97,6 +97,10 @@ references:
   faults: { table: fault, kind: has_many, foreign_key: vehicle }
   recalls: { table: recall, kind: has_many, foreign_key: vehicle }
   comments: { table: comment, kind: has_many, foreign_key: vehicle }
+  # chunks 06/07
+  work_orders: { table: work_order, kind: has_many, foreign_key: vehicle }
+  service_entries: { table: service_entry, kind: has_many, foreign_key: vehicle }
+  service_reminders: { table: service_reminder, kind: has_many, foreign_key: vehicle }
 hook:
   normalise: |
     import "stamp" as s;

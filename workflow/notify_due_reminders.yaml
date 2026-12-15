@@ -1,0 +1,15 @@
+# yaml-language-server: $schema=./workflow-schema-1.json
+# The reminder scan: every active reminder that is due soon or overdue and wasn't announced for
+# that status in the last 7 days gets notify_reminder, which writes the notices and records them
+# (taking the reminder out of this set). Time passing and new readings don't write the reminder,
+# so on the server run it once a day at 07:00:
+#   vantage-server run-workflow notify_due_reminders --once
+# On the desktop: Services sheet > Workflows > Run once. It writes rows only; nothing leaves the
+# app. agents/chunks/07-reminders/notes/notifications.md
+source: service_reminder
+where: 'table.where("needs_notification", true)'
+action: notify_reminder
+run_as: { login: worker@fleeto.local }
+order_by: next_due_date
+poll: 1h
+start: auto
