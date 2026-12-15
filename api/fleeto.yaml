@@ -653,3 +653,6 @@ auth:
   local:
     session:
       sign_in: [sign_in]
+  prod:
+    session:
+      sign_in: [sign_in]

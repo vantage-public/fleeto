@@ -11,6 +11,9 @@ profiles:
   # local: true starts the `start: auto` workflows (chunk 07's notifications) when the desktop
   # opens the project on this machine
   local: { env_file: .env, local: true }
+  # the hosted demo: every value comes from the container's environment (the Dockerfile, and the
+  # Secrets vantage-terraform makes for the app)
+  prod: {}
 # chunk 09: signed upload URLs for inspection photos and signatures (start_answer_upload). The
 # web app keeps only the path of the URL, so base_url matters only for other clients. The key is
 # a profile secret: SECRET_FILES_ROUTE_KEY (32+ random bytes) in the profile's env file.

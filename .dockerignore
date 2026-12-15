@@ -8,5 +8,8 @@ refs/
 .agents/
 .claude/
 .playwright-mcp/
-node_modules/
+**/node_modules
+**/dist
+web/*/e2e
+web/*/test
 web/fleeto/public/config/

@@ -4,9 +4,11 @@
 # table. To change what a role may do, edit this script. The desktop is the unlimited admin
 # (Vantage's default `app = vantage` exception); everything here guards the API and web app.
 type: surreal-db
-description: Fleeto's own database (SurrealDB, run by composer.yaml on this machine).
-url: cbor://root:root@surrealdb:8000
-namespace: main
+description: Fleeto's own database (SurrealDB; locally the one composer.yaml runs).
+# The profile picks the server: local = composer.yaml's SurrealDB (.env), prod = the hosted one,
+# whose login owns only the app's namespace (both values come from the container's environment).
+url: ${secret.surreal_url}
+namespace: ${profile.surreal_ns}
 database: main
 invariants:
   id:
