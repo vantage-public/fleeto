@@ -30,6 +30,47 @@ body {
   @apply outline-2 outline-offset-1 outline-brand;
 }
 
+/* Lists that load as you scroll (DataTable): the header stays on top while the rows scroll
+   under it (the shell's <main> is the scroller, so the table's own sideways wrapper must not
+   become one), and the selected row shows, more strongly while the list has the keys. */
+[data-vlist] .overflow-x-auto {
+  overflow-x: visible;
+}
+[data-vlist] thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--color-muted);
+  box-shadow: inset 0 -1px 0 var(--color-border);
+}
+[data-vlist] [data-selected] {
+  background: color-mix(in srgb, var(--color-brand) 6%, transparent);
+}
+[data-vlist] tr[data-selected] > td:first-child,
+[data-vlist] li[data-selected] {
+  box-shadow: inset 3px 0 0 color-mix(in srgb, var(--color-brand) 45%, transparent);
+}
+[data-vlist]:focus-within [data-selected] {
+  background: color-mix(in srgb, var(--color-brand) 11%, transparent);
+}
+[data-vlist]:focus-within tr[data-selected] > td:first-child,
+[data-vlist]:focus-within li[data-selected] {
+  box-shadow: inset 3px 0 0 var(--color-brand);
+}
+@keyframes vlist-load {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(300%);
+  }
+}
+@media print {
+  [data-vlist] thead th {
+    position: static;
+  }
+}
+
 /* chunk 09: an inspection prints as a report (browser print / save as PDF): no shell, no
    buttons, the page's own content at full height. */
 @media print {

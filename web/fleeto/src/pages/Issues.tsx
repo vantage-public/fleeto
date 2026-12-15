@@ -5,7 +5,7 @@
 import { useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { observer, useAction, useCollection, useRecord } from "@vantage-ui/client/react";
-import { DataTable, useListKeys, useServerList } from "@/components/DataTable";
+import { DataTable, useServerList } from "@/components/DataTable";
 import { ArrowLeft, CircleCheck, CircleX, Pencil, Plus, RotateCcw, Search, Trash2 } from "lucide-react";
 import { canResolve, useUser } from "@/auth";
 import { issueRow, timelineItem, useDb } from "@/data";
@@ -37,14 +37,12 @@ export const IssueList = observer(() => {
   const label = params.get("label") ?? "";
   const origin = params.get("origin") ?? "";
   const [q, setQ] = useState("");
-  const [selected, setSelected] = useState(0);
   const searchBox = useRef<HTMLInputElement>(null);
   const set = (k: string, v: string) => {
     const next = new URLSearchParams(params);
     if (v) next.set(k, v);
     else next.delete(k);
     setParams(next, { replace: true });
-    setSelected(0);
   };
   const where: Record<string, unknown> = {};
   if (tab === "overdue") where.is_overdue = true;
@@ -64,8 +62,6 @@ export const IssueList = observer(() => {
   const priorities = useCollection(db.issue_priorities.all).items;
   const labels = useCollection(db.labels.all).items;
   const people = useCollection(db.contacts.where({ is_archived: false }).sort("first_name", "asc")).items;
-
-  useListKeys({ list, count: rows.length, selected, setSelected, search: searchBox, onOpen: (i) => navigate(`/issues/${encodeURIComponent(rows[i]!.id)}`) });
 
   return (
     <div>
@@ -93,7 +89,7 @@ export const IssueList = observer(() => {
               aria-label="Search number or summary"
               placeholder="Search # or summary  ( / )"
               value={q}
-              onChange={(e) => (setQ(e.target.value), setSelected(0))}
+              onChange={(e) => setQ(e.target.value)}
               className="h-8 w-full rounded-md border border-border bg-card pr-2 pl-8 text-[13px]"
             />
           </div>
@@ -114,18 +110,16 @@ export const IssueList = observer(() => {
         </div>
       </div>
       <div className="border-y border-border bg-card md:mx-6 md:rounded-lg md:border">
-        <DataTable list={list} noun="issues">
+        <DataTable list={list} noun="issues" search={searchBox} onOpen={(i) => navigate(`/issues/${encodeURIComponent(i.id)}`)}>
           <IssueTable
             rows={rows}
             loading={!list.settled}
             error={list.error}
-            selected={selected}
             onOpen={(r) => navigate(`/issues/${encodeURIComponent(r.id)}`)}
             emptyText={tab === "overdue" ? "Nothing overdue." : "No issues match these filters."}
           />
         </DataTable>
       </div>
-      <p className="hidden px-6 py-3 text-xs text-muted-foreground md:block">↑ ↓ to move, Enter to open, / to search, PgUp / PgDn to turn the page</p>
     </div>
   );
 });

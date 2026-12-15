@@ -80,6 +80,86 @@ per list: the window's own total is only exact once the whole set is sent, so it
 "of N" for page 1. The work order page's service-task picker still loads its 400 tasks in one
 window (a dropdown, not a list).
 
+## Web lists load as you scroll (2026-12-15)
+
+The user's decision (agents/README.md): no Previous / Next, every list loads on demand, fast on
+very long tables, the same keys everywhere. `components/DataTable.tsx` now virtualises every list:
+
+- The page scrolls as before (the shell's `<main>`); the list renders only the rows in view plus
+  8 above and below, and pads the rest, so the scrollbar covers the whole set. No virtualiser
+  package: the rows are the presentational tables' own (`tbody > tr`, or the phone `ul > li`
+  cards), measured after each render, so tables and cards need no code of their own.
+- One server window of 150 rows (`useWindow`) follows the scroll in steps of 50 rows, moved 90 ms
+  after the scroll stops: one `viewport` per stop, none while the scroll stays inside the window.
+  One `count` (`useCount`) sizes the scrollbar; the count shows as "100,580 readings" only when
+  exact, else "150+ readings". A thin striped "Loading rows 501–540…" strip marks rows not back
+  yet; the last rows stay rendered meanwhile, so the header never flashes away.
+- The header row sticks under the app bar; the count line sticks to the bottom of the screen.
+- Sorting and filters reset the list to the top. Small sets (150 rows or fewer) are held whole.
+- Sums (Fuel, Expense and Service History, and the vehicle tabs): shown only when the whole
+  matching set is loaded (150 rows or fewer, `list.all`), so they are exact. Over that the sum row
+  is left out and a line says "Sums show when the filters match 150 entries or fewer (1,234
+  entries now)". No partial sums.
+- Converted from fixed windows: purchase order receipts, unfinished inspections (a list above
+  Inspection History that takes the keys only once clicked), My Vehicles. My Vehicles' due
+  inspections now ask the server for the due schedules of those vehicles instead of loading all
+  schedules and filtering in the browser.
+- Pickers: the "Service task" quick filters on Service History and Service Reminders are a
+  search box that asks the server as you type (first 20 matches, 200 ms after typing stops). The
+  renewal form's duplicate check asks for the chosen subject's renewals only (was 2,000 rows).
+  Not converted: the task pickers inside the work order, service entry, reminder and program
+  forms (400 tasks, one window each). Those forms are presentational (the gallery renders them
+  with no server) and name the chosen lines from the same list; a server-searched picker there
+  means passing a picker component into each form. Left for the forms pass.
+- Server workaround: below an entity's `collection_limit` (500) vantage-server answers a window
+  only once its copy of the list has grown that far, one page per request, else after 15 s. The
+  list asks again every 600 ms (4 times), which covers any jump in the first 500 rows (0.8 s for
+  row 250). Far jumps past that come back empty (FEEDBACK.md); the strip then says "The server
+  hasn't sent rows …".
+
+### Keys, tried on every list screen (admin, 1420 × 1029, and Fuel at 390 × 844)
+
+↑ ↓ move one row, PgUp / PgDn a screenful, Home / End the first / last row (End loads the last
+window), Enter opens, `/` focuses the search, Esc returns to the list. The selected row has a
+brand bar and tint (stronger while the list has focus). Tables get `role="grid"`,
+`aria-rowcount` and `aria-rowindex`; phone cards get `aria-setsize` / `aria-posinset`; a polite
+live region reads "Row 12 of 58 fuel entries".
+
+| screen | keys tried | result |
+|---|---|---|
+| Vehicle List | ↓ ↑ PgDn PgUp End Home / Esc Enter (real key presses) | all work; Enter opens the vehicle |
+| Vehicle Assignments (list view) | ↓ End | work; the timeline view is a chart, not a list |
+| Meter History | ↓ ↑ PgDn PgUp End Home Enter | work; End at row 581; no search box, so / does nothing |
+| Inspection History, Item Failures, Schedules, Forms | ↓ ↑ PgDn PgUp End Home Enter | work; Enter opens the inspection / form |
+| Issues, Work Orders, Vendors, Contacts, Places, Documents, Parts, Purchase Orders | ↓ ↑ PgDn PgUp End Home / Esc Enter | all work; Documents' Enter opens the file viewer |
+| Faults, Service History, Service Reminders, Notifications, Vehicle / Contact Renewals, Fuel, Expenses | ↓ ↑ PgDn PgUp End Home Enter | work; no search box on these |
+| Service Tasks | ↓ PgDn End Home / Esc (e2e) | work; rows have no page, so Enter does nothing |
+| Parts: Low stock, a location tab | ↓ End Enter | work; Enter opens the part |
+| Recalls, Service Programs | — | empty lists (0 rows): keys do nothing |
+| Vehicle profile tabs: Meter, Fuel, Issues, Service, Work Orders, Expenses | ↓ End | work in each tab |
+| Fuel at phone width (cards) | End Home PgDn ↓ | work; the selected card stays above the count line |
+
+### Load test: 100,000 meter entries (removed again)
+
+100,000 rows `note: "LOADTEST"` on BSA100–102TRNS, written with SurrealDB's SQL endpoint in 10
+batches of 10,000 (about 0.8 s each), dated 1920–2011 so no vehicle's current meter changed.
+Meter History, admin, 1420 × 1029:
+
+| measure | result |
+|---|---|
+| first settle (cold, while the desktop recomputed after the insert) | rows 2–32 and "100,580 readings" in 30 s; the API's `count` took 1.8–12 s while the datasource was congested, 85–143 ms once calm |
+| smooth scroll, 60 px a frame for 3 s (rows 1–530) | one window per 50 rows (`START 50`, `100`, … `500`), answered in 1–180 ms; frame p50 8.3 ms, p95 9.8 ms, max 11.5 ms; no long tasks |
+| scroll to row 450 in jumps of 2,000 px | settled; no repeated windows |
+| scroll to the middle (row 50,250) | **fails**: vantage-server answers the window with 0 rows after 15 s and never queries the database |
+| End (row 100,500) | **fails** the same way |
+| sort by Reading | one `open_table` sorted by value, 171 ms to rows 2–32, scroll back to the top |
+| window queries in SurrealDB itself (`ORDER BY date DESC LIMIT 150 START n`) | 18 ms at 0, 91 ms at 50,250, 85 ms at 100,430: under 100 ms with the existing `(vehicle, date)` index; a `date` index may help the sort |
+| desktop `perf_stats` during the test | 0 stalls, frame median 15 ms |
+| side effects | while the rows existed, every vehicle's `current_meter` subquery (`ORDER BY date DESC, value DESC LIMIT 1`) slowed the desktop's queries to 7–19 s: it needs an index on `(vehicle, void, is_secondary, date)` |
+
+All 100,000 rows deleted afterwards: `meter_entry` is back to 580 rows, 0 with `LOADTEST`.
+Screenshot with the rows present: `docs/screenshots/15-lists-scrolling.png` (row 642 of 100,580).
+
 ## Web screens (phase 7, admin, warm, settled = last DOM change)
 
 Sign-in (admin demo button → home): 74 ms.

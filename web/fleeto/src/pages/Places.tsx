@@ -1,7 +1,7 @@
 // Places (chunk 03): list (name, address, radius; search), profile with the map and the
 // geofence circle or Fleetio's polygon, new and edit through save_place. Location entries
 // come with telematics.
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { observer, useRecord } from "@vantage-ui/client/react";
 import { ArrowLeft, MapPin, Pencil, Plus, Search } from "lucide-react";
@@ -23,6 +23,7 @@ export const PlaceList = observer(() => {
   const user = useUser();
   const navigate = useNavigate();
   const [q, setQ] = useState("");
+  const searchBox = useRef<HTMLInputElement>(null);
   const term = q.trim().toLowerCase();
   const list = useServerList(db.places.where(term ? { search_text: { like: term } } : {}), { column: "name", direction: "asc" });
   const rows = list.rows;
@@ -42,9 +43,10 @@ export const PlaceList = observer(() => {
         <div className="relative w-full sm:w-64">
           <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
           <input
+            ref={searchBox}
             type="search"
             aria-label="Search name or address"
-            placeholder="Search name or address"
+            placeholder="Search name or address  ( / )"
             value={q}
             onChange={(e) => setQ(e.target.value)}
             className="h-8 w-full rounded-md border border-border bg-card pr-2 pl-8 text-[13px]"
@@ -52,7 +54,7 @@ export const PlaceList = observer(() => {
         </div>
       </div>
       <div className="border-y border-border bg-card md:mx-6 md:rounded-lg md:border">
-        <DataTable list={list} noun="places">
+        <DataTable list={list} noun="places" search={searchBox} onOpen={open}>
         {list.error ? (
           <ErrorNote message={list.error} />
         ) : !list.settled && rows.length === 0 ? (

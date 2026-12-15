@@ -382,10 +382,37 @@ for: classify the SurrealDB set error as a refusal, and let rule write checks fo
   desktop stats read as `<table>#<name>`.
 - **Happened:** the API serves `count` but no sum or average over a filtered collection, and a
   table's `aggregates:` can't be named by a web client.
-- **Workaround:** the count covers every match (`useCount`); the sums cover the page on
-  screen, and the sum row says so once a list has more than one page ("580 entries; sum of
-  51–100 on this page"). A read-only action per list that sums the same filters would work,
-  but repeats each list's filters in Rhai.
+- **Workaround:** the count covers every match (`useCount`). Since the lists load as they scroll
+  (no pages), a sum is shown only when the list holds every matching row (150 or fewer); over
+  that the sum row is left out and a line says when sums show. A read-only action per list that
+  sums the same filters would work, but repeats each list's filters in Rhai.
+
+## Windows below `collection_limit` wait for the collection to grow
+- **Wanted:** a list that loads as it scrolls jumps from row 0 to row 250 (a drag of the
+  scrollbar) and gets rows 250–400 back in one window.
+- **Tried:** `viewport {start: 250, count: 150}` on a 580-row `meter_entries` collection opened
+  with `limit: 150` (vantage-server, `collection_limit` default 500).
+- **Happened:** the server answers at once with an empty `members` (`total: 150`), grows its copy
+  by one page, and sends the rows only when the next request arrives, or after 15 s with 50 rows
+  (`window range=[250,400] rows=50 ms=15002`). Sorting by any column behaves the same.
+- **Workaround:** the web list asks again every 600 ms, moving the window by one row (4 times).
+  Setting `api: { collection_limit: 150 }` on long entities in `api/fleeto.yaml` may avoid it;
+  not tried, as the API file wasn't ours to change in this pass.
+
+## Far windows come back empty
+- **Wanted:** in a 100,580-row list, End or a jump to the middle loads those 150 rows.
+- **Tried:** `viewport {start: 50250, count: 150}` and `{start: 100500, …}` on `meter_entries`.
+- **Happened:** each answers 0 rows after 15 s (`window range=[50250,50400] rows=0 ms=15003`), and
+  the query log shows no database query for them; the same query run in SurrealDB takes 91 ms.
+  Scrolling row by row works (each step grows the server's copy by a page), so the first few
+  hundred rows load as you scroll; a jump past them never does.
+- **Workaround:** none in the page. The list stops asking after 4 retries and says "The server
+  hasn't sent rows …" instead of loading for ever.
+
+## `run_data_script` "no project is open yet" again
+From about 20:19 to past 21:05 `run_data_script` and `list_models` answered "no project is open
+yet" while `ui_tree` showed the project window open. The load test went through SurrealDB's SQL
+endpoint instead (composer.yaml's local login).
 
 ## A null can't be named in an API filter
 - **Wanted:** the Inspection Forms tabs Active / Archived filter on `archived_at` being empty

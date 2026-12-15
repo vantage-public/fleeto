@@ -5,7 +5,7 @@
 import { useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { observer, useCollection, useRecord } from "@vantage-ui/client/react";
-import { DataTable, useListKeys, useServerList } from "@/components/DataTable";
+import { DataTable, useServerList } from "@/components/DataTable";
 import { Archive, ArchiveRestore, ArrowLeft, Pencil, Plus, Search, ShoppingCart } from "lucide-react";
 import { canManage, canService, useUser } from "@/auth";
 import { entryRow, partRow, partUseRow, poRow, stockRow, useDb } from "@/data";
@@ -125,9 +125,11 @@ const LowStockTab = observer(() => {
   const user = useUser();
   const list = useServerList(db.part_stocks.where({ needs_reorder: true, active: true }), { column: "part.number", direction: "asc" });
   const rows = list.rows.map(stockRow);
-  const [checked, setChecked] = useState<string[]>([]);
+  // The ticked rows are kept whole: a ticked row may have scrolled out of the rendered window.
+  const [ticked, setTicked] = useState<Record<string, (typeof rows)[number]>>({});
+  const checked = Object.keys(ticked);
   const [creating, setCreating] = useState(false);
-  const picked = rows.filter((r) => checked.includes(r.id));
+  const picked = Object.values(ticked);
   return (
     <>
       {canManage(user) && (
@@ -138,13 +140,21 @@ const LowStockTab = observer(() => {
           </Button>
         </div>
       )}
-      <DataTable list={list} noun="stock rows to reorder">
+      <DataTable list={list} noun="stock rows to reorder" onOpen={(s) => s.part.id && navigate(partPath(s.part.id))}>
         <LowStockTable
           rows={rows}
           loading={!list.settled}
           error={list.error}
           checked={checked}
-          onToggle={canManage(user) ? (r) => setChecked((c) => (c.includes(r.id) ? c.filter((x) => x !== r.id) : [...c, r.id])) : undefined}
+          onToggle={
+            canManage(user)
+              ? (r) =>
+                  setTicked((c) => {
+                    const { [r.id]: had, ...rest } = c;
+                    return had ? rest : { ...c, [r.id]: r };
+                  })
+              : undefined
+          }
           onOpen={(r) => r.partId && navigate(partPath(r.partId))}
         />
       </DataTable>
@@ -158,7 +168,7 @@ const LocationTab = observer(({ location }: { location: string }) => {
   const navigate = useNavigate();
   const list = useServerList(db.part_stocks.where({ location, active: true }), { column: "part.number", direction: "asc" });
   return (
-    <DataTable list={list} noun="parts here">
+    <DataTable list={list} noun="parts here" onOpen={(s) => s.part.id && navigate(partPath(s.part.id))}>
       <LocationStockTable rows={list.rows.map(stockRow)} loading={!list.settled} error={list.error} onOpen={(r) => r.partId && navigate(partPath(r.partId))} />
     </DataTable>
   );
@@ -173,14 +183,12 @@ export const PartList = observer(() => {
   const category = params.get("category") ?? "";
   const manufacturer = params.get("manufacturer") ?? "";
   const [q, setQ] = useState("");
-  const [selected, setSelected] = useState(0);
   const searchBox = useRef<HTMLInputElement>(null);
   const set = (k: string, v: string) => {
     const next = new URLSearchParams(params);
     if (v) next.set(k, v);
     else next.delete(k);
     setParams(next, { replace: true });
-    setSelected(0);
   };
   const locations = usePartLocations();
   const categories = useCollection(db.part_categories.all).items;
@@ -194,15 +202,6 @@ export const PartList = observer(() => {
   // On a location or Low stock tab the parts window asks for no rows.
   const list = useServerList(db.parts.where(where), { column: "number", direction: "asc" }, partsTab ? undefined : 0);
   const rows = list.rows.map(partRow);
-
-  useListKeys({
-    list: partsTab ? list : undefined,
-    count: partsTab ? rows.length : 0,
-    selected,
-    setSelected,
-    search: partsTab ? searchBox : undefined,
-    onOpen: (i) => navigate(partPath(rows[i]!.id)),
-  });
 
   return (
     <div>
@@ -236,7 +235,7 @@ export const PartList = observer(() => {
                 aria-label="Search part number, description or manufacturer number"
                 placeholder="Search number, description  ( / )"
                 value={q}
-                onChange={(e) => (setQ(e.target.value), setSelected(0))}
+                onChange={(e) => setQ(e.target.value)}
                 className="h-8 w-full rounded-md border border-border bg-card pr-2 pl-8 text-[13px]"
               />
             </div>
@@ -248,12 +247,11 @@ export const PartList = observer(() => {
       </div>
       <div className="border-y border-border bg-card md:mx-6 md:rounded-lg md:border">
         {partsTab ? (
-          <DataTable list={list} noun="parts">
+          <DataTable list={list} noun="parts" search={searchBox} onOpen={(p) => navigate(partPath(p.id))}>
             <PartTable
               rows={rows}
               loading={!list.settled}
               error={list.error}
-              selected={selected}
               onOpen={(r) => navigate(partPath(r.id))}
               emptyText={tab === "archived" ? "No archived parts." : term || category || manufacturer ? "No parts match these filters." : "No parts yet."}
             />
@@ -264,7 +262,6 @@ export const PartList = observer(() => {
           <LocationTab key={tab} location={tab.slice(4)} />
         )}
       </div>
-      {partsTab && <p className="hidden px-6 py-3 text-xs text-muted-foreground md:block">↑ ↓ to move, Enter to open, / to search, PgUp / PgDn to turn the page</p>}
     </div>
   );
 });

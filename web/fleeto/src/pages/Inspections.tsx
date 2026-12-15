@@ -6,8 +6,9 @@
 // Writes go through the inspection actions; the server checks every role and whose draft it is.
 import { useEffect, useMemo, useState } from "react";
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-router";
-import { observer, useCollection, useCount, useRecord, useWindow } from "@vantage-ui/client/react";
+import { observer, useCollection, useCount, useRecord } from "@vantage-ui/client/react";
 import { DataTable, useServerList } from "@/components/DataTable";
+import { cn } from "@/lib/utils";
 import { ArrowLeft, ClipboardCheck, Copy, Archive, Plus, Printer, RotateCcw, Send, Trash2, CircleAlert } from "lucide-react";
 import { canManage, canResolve, isAdmin, useUser } from "@/auth";
 import { failureRow, inspectionRow, scheduleRow, timelineItem, useDb } from "@/data";
@@ -69,7 +70,6 @@ export const InspectionHistory = observer(() => {
   if (group) where["vehicle.group"] = group;
   const list = useServerList(db.inspections.where(where), { column: "submitted_at", direction: "desc" });
   const rows = list.rows.map(inspectionRow);
-  const drafts = useWindow(db.inspections.where({ status: "draft" }).sort("started_at", "desc"), 0, 20).items.flatMap((i) => (i ? [inspectionRow(i)] : []));
   const vehicles = useVehicleOptions();
   const forms = useCollection(db.inspection_forms.all.sort("title", "asc")).items;
   const groups = useCollection(db.vehicle_groups.all).items;
@@ -80,16 +80,7 @@ export const InspectionHistory = observer(() => {
           <ClipboardCheck /> Start inspection
         </Button>
       </PageHeader>
-      {drafts.length > 0 && (
-        <div className="mx-4 mb-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-[13px] md:mx-6">
-          <div className="mb-1 font-medium">Your unfinished inspections</div>
-          {drafts.map((d) => (
-            <Link key={d.id} to={`/inspections/${encodeURIComponent(d.id)}/run`} className="block text-brand hover:underline">
-              {d.vehicleName} · {d.form} · started {dateTime(d.startedAt)}
-            </Link>
-          ))}
-        </div>
-      )}
+      <Drafts />
       <div className="px-4 md:px-6">
         <Tabs value={tab} onValueChange={(v) => set("tab", v === "all" ? "" : v)}>
           <TabsList>
@@ -107,10 +98,38 @@ export const InspectionHistory = observer(() => {
         </div>
       </div>
       <div className="border-y border-border bg-card md:mx-6 md:rounded-lg md:border">
-        <DataTable list={list} noun="inspections">
+        <DataTable list={list} noun="inspections" onOpen={(i) => navigate(`/inspections/${encodeURIComponent(i.id)}`)}>
           <InspectionTable rows={rows} loading={!list.settled} error={list.error} onOpen={(r) => navigate(`/inspections/${encodeURIComponent(r.id)}`)} emptyText="No inspections in this period." />
         </DataTable>
       </div>
+    </div>
+  );
+});
+
+/**
+ * The person's unfinished inspections, above the history, loaded as they scroll like any list.
+ * The box stays mounted (hidden while there are none), and the keys stay with the history below
+ * until the person clicks in here.
+ */
+const Drafts = observer(() => {
+  const db = useDb();
+  const navigate = useNavigate();
+  const list = useServerList(db.inspections.where({ status: "draft" }), { column: "started_at", direction: "desc" });
+  const rows = list.rows.map(inspectionRow);
+  return (
+    <div className={cn("mx-4 mb-3 rounded-lg border border-amber-200 bg-amber-50 text-[13px] md:mx-6", list.total === 0 && "hidden")}>
+      <div className="px-3 pt-3 pb-1 font-medium">Your unfinished inspections</div>
+      <DataTable list={list} noun="unfinished inspections" secondary footer={list.total > 10} onOpen={(d) => navigate(`/inspections/${encodeURIComponent(d.id)}/run`)}>
+        <ul className="pb-2">
+          {rows.map((d) => (
+            <li key={d.id} className="px-3 py-0.5">
+              <Link to={`/inspections/${encodeURIComponent(d.id)}/run`} className="block text-brand hover:underline">
+                {d.vehicleName} · {d.form} · started {dateTime(d.startedAt)}
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </DataTable>
     </div>
   );
 });
@@ -874,9 +893,10 @@ export const StartInspection = observer(() => {
 export const DueInspections = observer(({ vehicles }: { vehicles: string[] }) => {
   const db = useDb();
   const navigate = useNavigate();
-  const sch = useCollection(db.inspection_schedules.where({ active: true }).sort("next_due_date", "asc")).items.filter(
-    (s) => vehicles.includes(s.vehicle.id ?? "") && (s.status === "due_soon" || s.status === "overdue"),
-  );
+  // The server picks the due schedules of these vehicles; nothing is filtered here.
+  const sch = useCollection(
+    db.inspection_schedules.where({ active: true, status: ["due_soon", "overdue"], vehicle: vehicles.length ? vehicles : ["-"] }).sort("next_due_date", "asc"),
+  ).items;
   return (
     <div className="mx-4 mb-4 grid gap-2 md:mx-6">
       <Button size="lg" className="h-12 text-[15px]" onClick={() => navigate("/inspections/start")}>

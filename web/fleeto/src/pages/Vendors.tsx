@@ -3,7 +3,7 @@
 import { useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { observer, useAction, useRecord } from "@vantage-ui/client/react";
-import { DataTable, useListKeys, useServerList } from "@/components/DataTable";
+import { DataTable, useServerList } from "@/components/DataTable";
 import { Archive, ArrowLeft, Pencil, Plus, RotateCcw, Search } from "lucide-react";
 import { canAddVendor, canManage, canService, useUser } from "@/auth";
 import { dateTime } from "@/lib/format";
@@ -54,7 +54,6 @@ export const VendorList = observer(() => {
   const [params, setParams] = useSearchParams();
   const tab = TABS.find(([k]) => k === params.get("tab"))?.[0] ?? "all";
   const [q, setQ] = useState(params.get("q") ?? "");
-  const [selected, setSelected] = useState(0);
   const searchBox = useRef<HTMLInputElement>(null);
 
   const where: Record<string, unknown> = { is_archived: tab === "archived" };
@@ -64,12 +63,9 @@ export const VendorList = observer(() => {
   const list = useServerList(db.vendors.where(where), { column: "name", direction: "asc" });
   const rows = list.rows.map(vendorRow);
 
-  useListKeys({ list, count: rows.length, selected, setSelected, search: searchBox, onOpen: (i) => navigate(`/vendors/${encodeURIComponent(rows[i]!.id)}`) });
-
   return (
     <div>
       <PageHeader title="Vendors">
-        <span className="text-xs text-muted-foreground">{list.exact ? `${list.total} vendors` : ""}</span>
         {canAddVendor(user) && (
           <Button size="sm" asChild>
             <Link to="/vendors/new">
@@ -86,7 +82,6 @@ export const VendorList = observer(() => {
             if (v === "all") next.delete("tab");
             else next.set("tab", v);
             setParams(next, { replace: true });
-            setSelected(0);
           }}
         >
           <TabsList className="overflow-x-auto overflow-y-hidden">
@@ -108,7 +103,6 @@ export const VendorList = observer(() => {
               value={q}
               onChange={(e) => {
                 setQ(e.target.value);
-                setSelected(0);
               }}
               className="h-8 w-full rounded-md border border-border bg-card pr-2 pl-8 text-[13px]"
             />
@@ -116,19 +110,16 @@ export const VendorList = observer(() => {
         </div>
       </div>
       <div className="border-y border-border bg-card md:mx-6 md:rounded-lg md:border">
-        <DataTable list={list} noun="vendors">
+        <DataTable list={list} noun="vendors" search={searchBox} onOpen={(v) => navigate(`/vendors/${encodeURIComponent(v.id)}`)}>
           <VendorTable
             rows={rows}
             loading={!list.settled}
             error={list.error}
-            selected={selected}
-            onSelect={setSelected}
             onOpen={(r) => navigate(`/vendors/${encodeURIComponent(r.id)}`)}
             emptyText={tab === "archived" ? "No archived vendors." : "No vendors match."}
           />
         </DataTable>
       </div>
-      <p className="hidden px-6 py-3 text-xs text-muted-foreground md:block">↑ ↓ to move, Enter to open, / to search</p>
     </div>
   );
 });

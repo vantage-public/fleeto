@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { observer, useAction, useCount, useRecord, useWindow } from "@vantage-ui/client/react";
-import { DataTable, sumLabel, useServerList } from "@/components/DataTable";
+import { DataTable, countLabel, sumNote, useServerList } from "@/components/DataTable";
 import { ArrowLeft, CircleAlert, ClipboardCheck, Fuel, RefreshCw, UserMinus, UserPlus } from "lucide-react";
 import { FailureBadge, VehicleInspections } from "./Inspections";
 import { RenewalOverdueBadge, SubjectRenewals } from "./Renewals";
@@ -83,8 +83,9 @@ const ExpensesTab = observer(({ v }: { v: Vehicles }) => {
       {del.problem && <ErrorNote message={del.problem} />}
       {del.dialog}
       <DataTable list={list} noun="expense entries">
-        <ExpenseTable rows={list.rows.map(expenseRow)} loading={!list.settled} error={list.error} showVehicle={false} onDelete={(r, s) => del.run(r, s)} summary={sumLabel(list, "entries")} />
+        <ExpenseTable rows={list.rows.map(expenseRow)} loading={!list.settled} error={list.error} showVehicle={false} onDelete={(r, s) => del.run(r, s)} summary={list.all ? countLabel(list, "entries") : null} />
       </DataTable>
+      {!list.all && list.settled && list.total > 0 && <p className="px-4 py-2 text-xs text-muted-foreground">{sumNote(list, "entries")}</p>}
     </>
   );
 });
@@ -144,9 +145,12 @@ const ServiceTab = observer(({ vehicle }: { vehicle: string }) => {
   const navigate = useNavigate();
   const list = useServerList(db.service_entries.where({ vehicle }), { column: "completed_at", direction: "desc" });
   return (
-    <DataTable list={list} noun="service entries">
-      <ServiceEntryTable rows={list.rows.map(serviceEntryRow)} loading={!list.settled} error={list.error} showVehicle={false} onOpen={(r) => navigate(`/service-history/${encodeURIComponent(r.id)}`)} emptyText="No service recorded for this vehicle." summary={sumLabel(list, "entries")} />
-    </DataTable>
+    <>
+      <DataTable list={list} noun="service entries">
+        <ServiceEntryTable rows={list.rows.map(serviceEntryRow)} loading={!list.settled} error={list.error} showVehicle={false} onOpen={(r) => navigate(`/service-history/${encodeURIComponent(r.id)}`)} emptyText="No service recorded for this vehicle." summary={list.all ? countLabel(list, "entries") : null} />
+      </DataTable>
+      {!list.all && list.settled && list.total > 0 && <p className="px-4 py-2 text-xs text-muted-foreground">{sumNote(list, "entries")}</p>}
+    </>
   );
 });
 
