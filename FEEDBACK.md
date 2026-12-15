@@ -1,0 +1,12 @@
+# Feedback for Vantage
+
+## api-client can't send a second header (2026-12-15)
+
+Fleetio's API needs two headers on every request: `Authorization: Token <key>` and
+`Account-Token: <account>`. Tested: a query parameter is refused, only both headers return 200.
+`type: api-client` sends one auth header and no extra headers, so Fleetio can't be a REST
+datasource. Workaround: a `cmd` datasource over `scripts/fleetio`, a Python wrapper that reads
+the two secrets from `.env`, follows Fleetio's `next_cursor` paging (also not supported by
+api-client) and waits out HTTP 429. Costs: a wrapper to maintain; no paged loading, so every
+read fetches the whole list. Asked for: `headers:` on api-client datasources with `${secret.*}`
+values, and cursor paging (`pagination: { cursor_param, next_key }`).
