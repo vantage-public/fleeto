@@ -1,0 +1,35 @@
+# yaml-language-server: $schema=./page-schema-1.json
+title: Vehicle Assignments
+body:
+  - kind: binder
+    name: assignments
+    observe: vehicle_assignment
+    params:
+      default_sort: { column: started_at, direction: desc }
+      filter: [vehicle, contact, is_current, source]
+      columns:
+        vehicle.name: { label: Vehicle, pin: true, width: 130 }
+        contact_name: { label: Operator, width: 160 }
+        started_at: { label: Start }
+        ended_at: { label: End }
+        is_current: { label: Current, width: 70 }
+        start_meter: { label: Start meter }
+        end_meter: { label: End meter }
+        comment: { label: Comment, width: 220 }
+        source: { label: Source, labels: { fleeto: Fleeto, fleetio: Fleetio } }
+      toolbar:
+        - label: Add assignment
+          icon: UserPlus
+          action: |
+            let f = actions.assignment_form();
+            actions.assign_vehicle(f);
+            toast("Vehicle assigned");
+        - import_vehicle_assignments
+      row_actions:
+        - label: Unassign
+          icon: UserMinus
+          when: 'row.ended_at == ()'
+          action: |
+            let f = actions.unassign_form(row);
+            actions.unassign_vehicle(#{ assignment: row.id, ended_at: f.ended_at, end_meter: f.end_meter, comment: f.comment });
+            toast("Assignment ended");

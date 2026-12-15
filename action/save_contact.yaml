@@ -1,0 +1,63 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# Adds a contact, or edits one when `id` is given (the web contact form). Admin and manager;
+# the role rule refuses everyone else too. The contact hook checks the name and archived state.
+kind: script
+label: Save contact
+icon: Save
+params:
+  id: { type: string, required: false }
+  first_name: { type: string, label: First name }
+  middle_name: { type: string, required: false }
+  last_name: { type: string, required: false }
+  email: { type: string, required: false }
+  group: { type: string, required: false }
+  is_operator: { type: bool, required: false }
+  is_technician: { type: bool, required: false }
+  is_employee: { type: bool, required: false }
+  mobile_phone: { type: string, required: false }
+  home_phone: { type: string, required: false }
+  work_phone: { type: string, required: false }
+  other_phone: { type: string, required: false }
+  street_address: { type: string, required: false }
+  street_address_2: { type: string, required: false }
+  city: { type: string, required: false }
+  region: { type: string, required: false }
+  postal_code: { type: string, required: false }
+  country: { type: string, required: false }
+  job_title: { type: string, required: false }
+  employee_number: { type: string, required: false }
+  birth_date: { type: string, required: false }
+  start_date: { type: string, required: false }
+  leave_date: { type: string, required: false }
+  license_number: { type: string, required: false }
+  license_class: { type: string, required: false }
+  license_region: { type: string, required: false }
+  hourly_labor_rate: { type: float, required: false }
+body: |
+  import "people" as p;
+  if !(session.is_desktop() || session.role == "admin" || session.role == "manager") {
+    fail("Only an admin or a fleet manager can add or edit contacts");
+  }
+  if p::blank(args.first_name) { fail("Enter a first name"); }
+  let texts = ["first_name", "middle_name", "last_name", "email", "group", "mobile_phone", "home_phone",
+               "work_phone", "other_phone", "street_address", "street_address_2", "city", "region",
+               "postal_code", "country", "job_title", "employee_number", "license_number",
+               "license_class", "license_region"];
+  let row = #{};
+  // An edit sends every field: an empty one clears it.
+  for k in texts { row[k] = if p::blank(args[k]) { () } else { args[k] }; }
+  for k in ["birth_date", "start_date", "leave_date"] { row[k] = if p::blank(args[k]) { () } else { date(args[k]) }; }
+  for k in ["is_operator", "is_technician", "is_employee"] { row[k] = args[k] == true; }
+  row.hourly_labor_rate = args.hourly_labor_rate;
+  let contacts = table("contact");
+  if args.id == () || args.id == "" {
+    for k in row.keys() { if row[k] == () { row.remove(k); } }
+    let id = contacts.insert(row);
+    #{ id: id.to_string() }
+  } else {
+    let old = contacts.get(args.id);
+    if old == () { fail("That contact doesn't exist"); }
+    if old.archived_at != () { fail("This contact is archived. Restore it to make changes."); }
+    contacts.patch(args.id, row);
+    #{ id: args.id }
+  }

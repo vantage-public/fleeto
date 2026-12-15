@@ -1,0 +1,31 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# Gives a contact a sign-in with a role and a first password (desktop only: user admin is
+# done on the desktop). The admin passes the password on; Fleeto sends nothing.
+# Called as a row action (`row` is the contact) or with `contact` in args.
+kind: script
+table: contact
+label: Give sign-in
+icon: Lock
+when: 'row.archived_at == ()'
+params:
+  contact: { type: string, required: false, label: Contact }
+  role: { type: string, label: Role }
+  password: { type: string, label: First password }
+body: |
+  import "people" as p;
+  if !session.is_desktop() { fail("Sign-ins are given on the desktop"); }
+  let c = if is_def_var("row") { row } else { table("contact").get(args.contact) };
+  if c == () { fail("That contact doesn't exist"); }
+  if c.archived_at != () { fail("This contact is archived"); }
+  if p::blank(c.email) { fail("Add an email to this contact first"); }
+  if !["admin", "manager", "technician", "driver"].contains(args.role) { fail("Pick a role: admin, manager, technician or driver"); }
+  if args.password == () || args.password.len() < 8 { fail("Use at least 8 characters"); }
+  let users = table("app_user");
+  if users.where("contact", c.id).count() > 0 { fail("This contact already has a sign-in"); }
+  let email = c.email;
+  email.trim();
+  email.make_lower();
+  if users.where("email", email).count() > 0 { fail(`${email} already has a sign-in`); }
+  let id = users.insert(#{ email: email, name: p::full_name(c), role: args.role, status: "active", contact: c.id });
+  session.set_password(id, args.password);
+  #{ user: id.to_string() }

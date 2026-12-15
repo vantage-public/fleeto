@@ -1,0 +1,114 @@
+# Chunk 02, agents/chunks/02-contacts/notes/vehicle-assignments.md
+# assign_vehicle returns #{ assignment: <id> }; unassign_vehicle is a row action on vehicle_assignment.
+fixtures: people
+vars:
+  bsa100:  { record: vehicle, id: "vehicle:f6031747" }
+  bsa101:  { record: vehicle, id: "vehicle:f6031748" }
+  jacob:   { record: contact, id: "contact:f3908338" }
+  carlos:  { record: contact, id: "contact:f3908339" }
+  alice:   { record: contact, id: "contact:f3908340" }
+  bsa100_assignments: { vista: vehicle_assignment, where: { vehicle: $bsa100 } }
+  bsa100_readings:    { vista: meter_entry, where: { vehicle: $bsa100 } }
+
+scenarios:
+  assign-and-unassign:
+    session: desktop
+    clock: 2026-12-15T09:00:00Z
+    steps:
+      - step: The manager assigns BSA100TRNS to Jacob from now, with the odometer reading
+        do:
+          action: assign_vehicle
+          args: { vehicle: $bsa100, contact: $jacob, started_at: "2026-12-15T09:00:00Z", start_meter: 6570 }
+        assert:
+          - result.assignment != ()
+          - bsa100_assignments.count() == 1
+          - bsa100_readings.count() == 2
+          # current_meter is a SurrealDB expression (not computed in memory): check the latest reading
+          - bsa100_readings.sort("value", "desc").first().value == 6570.0
+        vars:
+          jacob_on_100: { record: vehicle_assignment, from: result.assignment }
+        what_if: [not-an-operator, end-before-start]
+
+      - step: Carlos can't take BSA100TRNS while Jacob has it
+        do:
+          action: assign_vehicle
+          args: { vehicle: $bsa100, contact: $carlos, started_at: "2026-12-15T12:00:00Z" }
+        fails: "is already assigned to Jacob Silva"
+
+      - step: Jacob also takes BSA101TRNS at the same time
+        do:
+          action: assign_vehicle
+          args: { vehicle: $bsa101, contact: $jacob, started_at: "2026-12-15T10:00:00Z" }
+        assert:
+          - table("vehicle_assignment").where("contact", jacob.id).count() == 2
+
+      - step: At the end of the day the manager unassigns Jacob from BSA100TRNS with the odometer
+        clock: +8h
+        do:
+          record: $jacob_on_100
+          action: unassign_vehicle
+          args: { end_meter: 6820 }
+        assert:
+          - jacob_on_100.ended_at != ()
+          - jacob_on_100.end_meter == 6820.0
+          - bsa100_readings.count() == 3
+          - bsa100_readings.sort("value", "desc").first().value == 6820.0
+        what_if: [lower-end-reading]
+
+      - step: Unassigning the same assignment again is refused
+        do:
+          record: $jacob_on_100
+          action: unassign_vehicle
+          args: {}
+        fails: "This assignment has already ended"
+
+      - step: Carlos now takes BSA100TRNS from the next morning
+        clock: +12h
+        do:
+          action: assign_vehicle
+          args: { vehicle: $bsa100, contact: $carlos, started_at: "2026-12-16T06:00:00Z" }
+        assert:
+          - bsa100_assignments.count() == 2
+
+  not-an-operator:
+    steps:
+      - step: Alice is a technician, not an operator, and can't be assigned
+        do:
+          action: assign_vehicle
+          args: { vehicle: $bsa100, contact: $alice }
+        fails: "isn't an operator"
+
+  end-before-start:
+    steps:
+      - step: An end before the start is refused
+        do:
+          action: assign_vehicle
+          args: { vehicle: $bsa100, contact: $jacob, started_at: "2026-12-15T09:00:00Z", ended_at: "2026-12-14T09:00:00Z" }
+        fails: "The end must be after the start"
+
+  lower-end-reading:
+    steps:
+      - step: An ending odometer below the latest reading is refused by the meter rule
+        do:
+          record: $jacob_on_100
+          action: unassign_vehicle
+          args: { end_meter: 6400 }
+        fails: "is lower than"
+
+  replace-current:
+    session: desktop
+    clock: 2026-12-15T09:00:00Z
+    steps:
+      - step: Jacob has BSA100TRNS since always
+        do:
+          action: assign_vehicle
+          args: { vehicle: $bsa100, contact: $jacob }
+        vars:
+          jacob_always: { record: vehicle_assignment, from: result.assignment }
+      - step: The manager gives it to Carlos from noon and ends Jacob's assignment at that time
+        do:
+          action: assign_vehicle
+          args: { vehicle: $bsa100, contact: $carlos, started_at: "2026-12-15T12:00:00Z", end_current: true }
+        assert:
+          - jacob_always.ended_at.to_string().starts_with("2026-12-15T12:00")
+          - bsa100_assignments.count() == 2

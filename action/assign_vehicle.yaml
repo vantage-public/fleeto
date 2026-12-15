@@ -1,0 +1,65 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# Assigns a vehicle to an operator (web "Add Assignment", desktop toolbar and row entries).
+# Blank start = since always. With end_current, the vehicle's open assignment that started
+# earlier ends at the new start first. A meter value given writes a meter entry through the
+# meter rule. Returns #{ assignment: <id> }.
+kind: script
+label: Assign vehicle
+icon: UserPlus
+atomic: true
+params:
+  vehicle: { type: string, label: Vehicle }
+  contact: { type: string, label: Operator }
+  started_at: { type: string, required: false, label: Start }
+  start_meter: { type: float, required: false, label: Starting odometer }
+  ended_at: { type: string, required: false, label: End }
+  end_meter: { type: float, required: false, label: Ending odometer }
+  comment: { type: string, required: false, label: Comment }
+  end_current: { type: bool, required: false, label: End the current assignment at this start }
+body: |
+  import "assignment" as a;
+  import "meter" as m;
+  if !(session.is_desktop() || session.role == "admin" || session.role == "manager") {
+    fail("Only an admin or a fleet manager can assign vehicles");
+  }
+  if args.vehicle == () || args.vehicle == "" { fail("Pick the vehicle"); }
+  if args.contact == () || args.contact == "" { fail("Pick the operator"); }
+  let start = a::when(args.started_at);
+  let end = a::when(args.ended_at);
+  let assignments = table("vehicle_assignment");
+
+  if args.end_current == true {
+    let at = if start == () { now() } else { start };
+    let open = a::open_at(assignments, args.vehicle, at, ());
+    if open != () && open.ended_at == () {
+      let s = a::when(open.started_at);
+      if s != () && s >= at { fail("The current assignment starts after this one; edit it instead"); }
+      assignments.patch(open.id, #{ ended_at: at });
+    }
+  }
+
+  let row = #{ vehicle: args.vehicle, contact: args.contact, source: "fleeto" };
+  if start != () { row.started_at = start; }
+  if end != () { row.ended_at = end; }
+  if args.start_meter != () { row.start_meter = args.start_meter.to_float(); }
+  if args.end_meter != () { row.end_meter = args.end_meter.to_float(); }
+  if args.comment != () && args.comment != "" { row.comment = args.comment; }
+  let t = #{ assignments: assignments, contacts: table("contact"), vehicles: table("vehicle") };
+  let problem = a::problem(t, row, ());
+  if problem != "" { fail(problem); }
+
+  // Readings at the start and end, through the meter rule.
+  for p in [[args.start_meter, start, "Assignment start"], [args.end_meter, end, "Assignment end"]] {
+    if p[0] == () { continue; }
+    let on = if p[1] == () { now() } else { p[1] };
+    let entry = #{ vehicle: args.vehicle, date: on.to_date_string(), value: p[0].to_float(),
+                   is_secondary: false, note: p[2], source: "fleeto" };
+    entry["void"] = false;
+    let reading = m::reading_problem(table("meter_entry"), entry, ());
+    if reading != "" { fail(reading); }
+    table("meter_entry").insert(entry);
+  }
+  let id = assignments.insert(row);
+  // The vehicle's operator is computed from its assignments; touching it updates open lists.
+  table("vehicle").patch(args.vehicle, #{ updated_at: now() });
+  #{ assignment: id.to_string() }

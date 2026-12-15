@@ -123,3 +123,18 @@ Web:
 end-current replacement, unassign with meter, unassign with a lower reading refused, already
 ended, non-operator refused. The scheduler and current-operator columns are reads
 (`run_data_script` on `vehicle.current_operator`).
+
+## Decisions during build (2026-12-15)
+- `vehicle.current_operator` (contact id), `current_operator_name` and `is_assigned`, and
+  `vehicle_assignment.is_current` / `contact_name`, are SurrealDB `expr:` columns. Scenario tests
+  can't compute them in memory, so `vehicle_assignment.yaml` asserts on the latest meter reading
+  instead of `bsa100.current_meter`.
+- The overlap check, operator and archived checks live in `lib/assignment.rhai`, used by the
+  hook and by `assign_vehicle` (which checks first so the web gets the plain message). Archived
+  contacts/vehicles may still get a closed (historical) assignment.
+- `unassign_vehicle` takes the row on the web, or `assignment` in args on the desktop (a form
+  can't hand a row and args to one action).
+- Desktop: "Add assignment" toolbar, "Assign vehicle" row entries on vehicles and contacts,
+  "Unassign" row entry, each through `assignment_form` / `unassign_form` (times as
+  YYYY-MM-DD HH:MM).
+

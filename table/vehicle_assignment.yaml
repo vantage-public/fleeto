@@ -1,0 +1,38 @@
+# yaml-language-server: $schema=./table-schema-1.json
+# Who drives which vehicle when. No start = since always, no end = open. One operator per
+# vehicle at a time (lib/assignment.rhai); an operator may hold several vehicles.
+datasource: fleeto
+title: Vehicle assignment
+columns:
+  id: { type: string, flags: [id] }
+  vehicle: { type: string, flags: [mandatory], references: { table: vehicle, kind: has_one, name: vehicle } }
+  vehicle.name: { type: string, label: Vehicle }
+  vehicle.meter_unit: { type: string, label: Unit }
+  contact: { type: string, label: Operator, flags: [mandatory], references: { table: contact, kind: has_one, name: contact } }
+  contact_name:
+    type: string
+    label: Operator
+    expr: 'surreal::expr("array::join(array::filter([contact.first_name, contact.middle_name, contact.last_name], |$v| $v != NONE AND $v != NULL AND $v != ''''), '' '')")'
+  started_at: { type: timestamp, label: Start, time_precision: minutes, flags: [title] }
+  ended_at: { type: timestamp, label: End, time_precision: minutes }
+  start_meter: { type: float, label: Start meter }
+  end_meter: { type: float, label: End meter }
+  comment: { type: string }
+  is_current:
+    type: bool
+    label: Current
+    expr: 'surreal::expr("((started_at = NONE OR started_at = NULL OR started_at <= time::now()) AND (ended_at = NONE OR ended_at = NULL OR ended_at > time::now()))")'
+  source: { type: string, enum: [fleeto, fleetio], default: fleeto }
+  fleetio_id: { type: int, label: Fleetio ID }
+  fleetio_synced_at: { type: timestamp, label: Synced from Fleetio, time_precision: minutes }
+  created_at: { type: timestamp, label: Created, time_precision: minutes }
+  updated_at: { type: timestamp, label: Updated, time_precision: minutes }
+hook:
+  normalise: |
+    import "stamp" as s;
+    s::stamp(record, op, now())
+  validate: |
+    import "assignment" as a;
+    let t = #{ assignments: table("vehicle_assignment"), contacts: table("contact"), vehicles: table("vehicle") };
+    let problem = a::problem(t, record, if op == "insert" { () } else { stored.id });
+    if problem != "" { throw problem; }

@@ -15,10 +15,10 @@ the endpoints listed in its `features.md`.
 | 01 | vehicles (list, profile, groups, statuses, types, meter history; sign-in at minimum; migration page and "Pull from Fleetio") | not started | 0/27 | | 6 / 9 / 1,700 + 2,300 | |
 | 02 | contacts, users and vehicle assignments (operators, technicians, basic roles) | specced | 0/18 (17 specced, 1 postponed) | 01 | 4 / 4 / 900 + 1,400 | |
 | 03 | vendors and places | specced | 0/12 (11 specced, 1 postponed) | 01 | 4 / 2 / 500 + 900 | |
-| 04 | fuel, charging and expenses (fuel types, expense types, cost per mile) | not started | 0/18 | 01, 03 | 5 / 5 / 1,100 + 1,600 | |
-| 05 | issues, faults and recalls (priorities, assignees, comments, labels) | not started | 0/20 | 01, 02 | 5 / 8 / 1,300 + 1,900 | |
-| 06 | service: work orders, service history, service tasks (VMRS codes, labor and parts lines, totals) | not started | 0/24 | 01-03, 05 | 6 / 11 / 2,400 + 3,000 | |
-| 07 | service reminders and service programs (time/meter intervals, due soon, overdue, snooze) | not started | 0/15 | 01, 06 | 4 / 4 / 1,300 + 1,500 | |
+| 04 | fuel, charging and expenses (fuel types, expense types, cost per mile) | specced | 0/18 (18 specced; charging import postponed inside one row) | 01, 03 | 5 / 5 / 1,100 + 1,600 | |
+| 05 | issues, faults and recalls (priorities, assignees, comments, labels) | specced | 0/20 (16 specced, 4 postponed) | 01, 02 | 5 / 9 / 1,300 + 1,900 | |
+| 06 | service: work orders, service history, service tasks (VMRS codes, labor and parts lines, totals) | specced | 0/23 (23 specced) | 01-03, 05 | 6 / 14 / 2,200 + 3,000 | |
+| 07 | service reminders and service programs (time/meter intervals, due soon, overdue, snooze), and the `notification` table | specced | 0/20 (19 specced, 1 postponed) | 01, 06 | 5 / 5 / 1,300 + 1,600 | |
 | 08 | renewals: vehicle renewal reminders and contact renewal reminders, their types | not started | 0/11 | 01, 02 | 3 / 4 / 600 + 900 | |
 | 09 | inspections: forms builder, submissions, item failures, schedules | not started | 0/18 | 01, 02, 05 | 6 / 6 / 1,800 + 2,800 | |
 | 10 | parts and inventory: parts, locations, stock, adjustments, purchase orders | not started | 0/21 | 03, 06 | 6 / 9 / 2,000 + 2,600 | |
@@ -83,6 +83,17 @@ the recommendation is "leave it out" unless marked otherwise.
 - Watchers on vehicles and vendors (Watch / Unwatch); notifications reach a vehicle's current
   operator through the assignment instead (02).
 - Geofence alert policies on places (needs telematics location entries) (03).
+- Fuel cards: Fuel Card flag, Alerts, Capacity Exception Volume, Location Exception Distance on
+  fuel entries (a fuel-card integration can write fuel entries with its own `source`) (04).
+- Fleetio's AI "Auto-assign" issue priority and the Automations builder ("Create a work order
+  when an issue is created") (05). Vantage can run a model from a workflow if wanted.
+- Recall feeds by VIN (Fleetio uses the US NHTSA database; EU has no VIN feed) (05).
+- Auto Integrate repair orders and the AI "Assessment" card on work orders (06).
+- Notification preferences and watch lists, comment / @mention / status-change / "created"
+  notices, daily and weekly summary emails (Overdue Issues Summary, Vehicle Summary), the
+  inbox's Archived folder; the email and SMS channels themselves plug into 07's
+  `send_notification` (07).
+- Reminder forecasting from usage per day (07, postponed Q-07-3).
 - User invitations by email, Language per user, Login Count, user statuses Invited / Dormant (02).
 - Motor pool reservations (`motor_pool_reservations`), accidents (`accidents`), linked vehicles
   (trailers, `vehicles/{id}/linked_vehicles`).

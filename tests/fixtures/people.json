@@ -1,0 +1,27 @@
+{
+  "vehicle_group": [
+    { "id": "vehicle_group:f3547712", "name": "Birmingham", "path": "Alabama / Birmingham", "source": "fleetio", "fleetio_id": 3547712 }
+  ],
+  "vehicle": [
+    { "id": "vehicle:f6031747", "name": "BSA100TRNS", "meter_unit": "km", "current_meter": 6569.4, "current_meter_date": "2026-12-15", "source": "fleetio", "fleetio_id": 6031747 },
+    { "id": "vehicle:f6031748", "name": "BSA101TRNS", "meter_unit": "km", "current_meter": 12000.0, "current_meter_date": "2026-12-10", "source": "fleetio", "fleetio_id": 6031748 }
+  ],
+  "meter_entry": [
+    { "id": "meter_entry:f1501763196", "vehicle": "vehicle:f6031747", "date": "2026-12-15", "value": 6569.4, "is_secondary": false, "void": false, "source": "fleetio", "fleetio_id": 1501763196 },
+    { "id": "meter_entry:f1501700001", "vehicle": "vehicle:f6031748", "date": "2026-12-10", "value": 12000.0, "is_secondary": false, "void": false, "source": "fleetio", "fleetio_id": 1501700001 }
+  ],
+  "contact": [
+    { "id": "contact:admin", "first_name": "Fleeto", "last_name": "Admin", "email": "admin@fleeto.test", "is_operator": false, "is_technician": false, "is_employee": true, "source": "fleeto" },
+    { "id": "contact:f3908338", "first_name": "Jacob", "last_name": "Silva", "email": "jsilva@example.com", "group": "vehicle_group:f3547712", "is_operator": true, "is_technician": false, "is_employee": true, "license_number": "E003-5426-1995", "source": "fleetio", "fleetio_id": 3908338 },
+    { "id": "contact:f3908339", "first_name": "Carlos", "last_name": "Garcia", "email": "cgarcia@example.com", "is_operator": true, "is_technician": false, "is_employee": true, "source": "fleetio", "fleetio_id": 3908339 },
+    { "id": "contact:f3908340", "first_name": "Alice", "last_name": "Rolfson", "is_operator": false, "is_technician": true, "is_employee": false, "source": "fleetio", "fleetio_id": 3908340 }
+  ],
+  "app_user": [
+    { "id": "app_user:admin", "email": "admin@fleeto.test", "name": "Fleeto Admin", "role": "admin", "status": "active", "contact": "contact:admin" }
+  ],
+  "vehicle_assignment": [],
+  "vendor": [
+    { "id": "vendor:f15247755", "name": "Shell", "city": "Columbia", "country": "US", "latitude": 34.097307, "longitude": -80.856608, "is_fuel": true, "is_service": false, "is_vehicle": false, "is_charging": false, "is_parts": false, "source": "fleetio", "fleetio_id": 15247755 }
+  ],
+  "place": []
+}

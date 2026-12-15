@@ -15,7 +15,8 @@ export const VehicleList = observer(() => {
   const db = useDb();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
-  const tab = params.get("tab") === "archived" ? "archived" : "all";
+  const t = params.get("tab");
+  const tab = t === "archived" || t === "assigned" || t === "unassigned" ? t : "all";
   const status = params.get("status") ?? "";
   const type = params.get("type") ?? "";
   const group = params.get("group") ?? "";
@@ -32,6 +33,9 @@ export const VehicleList = observer(() => {
   };
 
   const where: Record<string, unknown> = { is_archived: tab === "archived" };
+  // chunk 02: Fleetio's Assigned / Unassigned tabs (the current operator, computed on the server)
+  if (tab === "assigned") where.is_assigned = true;
+  if (tab === "unassigned") where.is_assigned = false;
   if (status) where.status = status;
   if (type) where.vehicle_type = type;
   if (group) where.group = group;
@@ -78,9 +82,11 @@ export const VehicleList = observer(() => {
         </span>
       </PageHeader>
       <div className="px-4 md:px-6">
-        <Tabs value={tab} onValueChange={(v) => set("tab", v === "archived" ? "archived" : "")}>
+        <Tabs value={tab} onValueChange={(v) => set("tab", v === "all" ? "" : v)}>
           <TabsList>
             <TabsTrigger value="all">All</TabsTrigger>
+            <TabsTrigger value="assigned">Assigned</TabsTrigger>
+            <TabsTrigger value="unassigned">Unassigned</TabsTrigger>
             <TabsTrigger value="archived">Archived</TabsTrigger>
           </TabsList>
         </Tabs>
@@ -128,7 +134,9 @@ export const VehicleList = observer(() => {
           selected={selected}
           onSelect={setSelected}
           onOpen={(r) => navigate(`/vehicles/${encodeURIComponent(r.id)}`)}
-          emptyText={tab === "archived" ? "No archived vehicles." : "No vehicles match these filters."}
+          emptyText={
+            tab === "archived" ? "No archived vehicles." : tab === "assigned" ? "No vehicle has an operator right now." : "No vehicles match these filters."
+          }
         />
       </div>
       <p className="hidden px-6 py-3 text-xs text-muted-foreground md:block">↑ ↓ to move, Enter to open, / to search</p>

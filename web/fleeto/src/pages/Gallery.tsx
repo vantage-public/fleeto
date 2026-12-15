@@ -7,6 +7,8 @@ import { ImportAreaTable, type AreaRow } from "@/components/ImportAreaTable";
 import { AddMeterEntryDialog } from "@/components/AddMeterEntryDialog";
 import { QuickFilter, StatusDot, VehicleMark } from "@/components/fleet";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
+import { GalleryPeople } from "./GalleryPeople";
+import { GalleryVendors } from "./GalleryVendors";
 
 const STATUSES = [
   ["Active", "green"],
@@ -165,6 +167,9 @@ export function Gallery() {
           <ImportAreaTable rows={[]} error="Only an admin can import from Fleetio" />
         </Frame>
       </Section>
+      <GalleryPeople />
+      <GalleryVendors />
+
     </div>
   );
 }

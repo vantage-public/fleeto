@@ -1,0 +1,27 @@
+# yaml-language-server: $schema=./page-schema-1.json
+title: Vendors
+body:
+  - kind: binder
+    name: vendors
+    observe: vendor
+    params:
+      default_sort: { column: name, direction: asc }
+      filter: [is_fuel, is_service, is_vehicle, is_charging, is_parts, is_archived, country, "~city"]
+      columns:
+        name: { label: Name, pin: true, width: 200 }
+        full_address: { label: Full address, width: 300 }
+        phone: { label: Phone }
+        website: { label: Website }
+        contact_name: { label: Contact name }
+        contact_email: { label: Contact email }
+        is_fuel: { label: Fuel, width: 50 }
+        is_service: { label: Service, width: 60 }
+        is_vehicle: { label: Vehicle, width: 60 }
+        is_charging: { label: Charging, width: 70 }
+        is_parts: { label: Parts, width: 50 }
+        archived_at: { label: Archived }
+      toolbar:
+        - import_vendors
+      row_actions:
+        - archive_vendor
+        - restore_vendor

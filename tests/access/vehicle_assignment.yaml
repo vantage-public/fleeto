@@ -1,0 +1,26 @@
+# Vehicle assignments: admin and manager write (through assign_vehicle / unassign_vehicle);
+# technicians and drivers read. The Tennessee manager sees only Tennessee vehicles' assignments.
+app: fleeto
+table: vehicle_assignment
+cases:
+  - name: drivers read assignments
+    as: field.driver
+    record: { fleetio_id: 12929425 }
+    read: { visible: true }
+
+  - name: technicians and drivers can't change assignments
+    as: field.*
+    record: { fleetio_id: 12929425 }
+    patch: { comment: mine now }
+    expect: { refused: "can't change vehicle assignments" }
+
+  - name: the Tennessee manager can't see an Alabama vehicle's assignment
+    as: office.manager
+    record: { fleetio_id: 12929425 }
+    read: { visible: false }
+
+  - name: the admin edits an assignment's comment
+    as: office.admin
+    record: { fleetio_id: 12929425 }
+    patch: { comment: Checked }
+    expect: allowed

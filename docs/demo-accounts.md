@@ -7,7 +7,7 @@ database gets its people from the admin on the Fleeto desktop, with their own pa
 | role | email | password |
 |---|---|---|
 | admin | admin@fleeto.local | fleeto-demo-2026 |
-| manager | manager@fleeto.local | fleeto-demo-2026 |
+| manager | manager@fleeto.local | fleeto-demo-2026 (limited to the Tennessee group: sees its 5 vehicles) |
 | technician | technician@fleeto.local | fleeto-demo-2026 |
 | driver | driver@fleeto.local | fleeto-demo-2026 |
 

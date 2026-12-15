@@ -1,0 +1,36 @@
+# yaml-language-server: $schema=./table-schema-1.json
+# A named location with a geofence (depot, yard, customer site). Coordinates are required;
+# location entries and geofence alerts come with telematics. `polygon` keeps Fleetio's drawn
+# shape as JSON text, shown on the map, not edited in Fleeto.
+datasource: fleeto
+title: Place
+columns:
+  id: { type: string, flags: [id] }
+  name: { type: string, flags: [mandatory, title, searchable] }
+  description: { type: string }
+  address: { type: string, flags: [searchable] }
+  latitude: { type: float }
+  longitude: { type: float }
+  radius_m: { type: int, label: Geofence radius (m), default: 200 }
+  polygon: { type: string, label: Geofence shape }
+  search_text:
+    type: string
+    label: Name or address
+    expr: 'surreal::expr("string::lowercase(string::concat(name ?? '''', '' '', address ?? '''', '' '', description ?? ''''))")'
+  source: { type: string, enum: [fleeto, fleetio], default: fleeto }
+  fleetio_id: { type: int, label: Fleetio ID }
+  fleetio_synced_at: { type: timestamp, label: Synced from Fleetio, time_precision: minutes }
+  created_at: { type: timestamp, label: Created, time_precision: minutes }
+  updated_at: { type: timestamp, label: Updated, time_precision: minutes }
+hook:
+  normalise: |
+    import "stamp" as s;
+    if record.radius_m == () { record.radius_m = 200; }
+    s::stamp(record, op, now())
+  validate: |
+    import "geo" as g;
+    if g::blank(record.name) { throw "Enter the place's name"; }
+    let problem = g::coords_problem(record.latitude, record.longitude, true, "place");
+    if problem != "" { throw problem; }
+    let r = g::radius_problem(record.radius_m);
+    if r != "" { throw r; }

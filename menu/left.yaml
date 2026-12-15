@@ -1,11 +1,25 @@
 # yaml-language-server: $schema=./menu-schema-1.json
+# Fleetio's sidebar order: Vehicles, …, Vendors, …, Places, Contacts, …, Settings.
 title: Fleeto
 items:
   - section: Vehicles
     icon: Truck
     children:
       - { page: vehicles, label: Vehicle List, icon: Car }
+      - { page: vehicle_assignments, label: Vehicle Assignments, icon: UserCheck }
       - { page: meter_history, label: Meter History, icon: Gauge }
+  - section: Vendors
+    icon: Store
+    children:
+      - { page: vendors, label: Vendors, icon: Store }
+  - section: Places
+    icon: MapPin
+    children:
+      - { page: places, label: Places, icon: MapPin }
+  - section: Contacts
+    icon: User
+    children:
+      - { page: contacts, label: Contacts, icon: User }
   - section: Settings
     icon: Settings
     children:

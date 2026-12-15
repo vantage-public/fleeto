@@ -1,5 +1,7 @@
 # yaml-language-server: $schema=./action-schema-1.json
 # Password sign-in for web and API clients; returns the session token. Sessions last 12 hours.
+# A disabled sign-in is refused like a wrong password. A manager with a group gets that group
+# and its subgroups as `group_ids` (the role rule limits their vehicles to them).
 kind: script
 label: Sign in
 rate_limit: { per_second: 2, burst: 10 }
@@ -13,11 +15,27 @@ body: |
   let id = session.check_password(#{ email: email }, args.password, "password_hash");
   if id == () { fail("Wrong email or password"); }
   let person = session.identity(id);
+  if person.status == "disabled" { fail("Wrong email or password"); }
   let name = if person.name == () { person.email } else { person.name };
+  let groups = "";
+  if person.group != () {
+    let top = table("vehicle_group").get(person.group.to_string());
+    if top != () {
+      let base = if top.path == () { top.name } else { top.path };
+      let ids = [top.id.to_string()];
+      for g in table("vehicle_group").list() {
+        if g.path != () && g.path.starts_with(base + " / ") { ids += [g.id.to_string()]; }
+      }
+      groups = ids.reduce(|acc, x| if acc == () { x } else { acc + "," + x });
+    }
+  }
+  let contact = if person.contact == () { "" } else { person.contact.to_string() };
   let token = session.create(id, #{
     user_name: name,
     role: person.role,
+    contact_id: contact,
+    group_ids: groups,
     expires_at: now().add_hours(12),
   });
-  // The caller's own name, email and role, for the web app's user menu.
-  #{ token: token, name: name, email: person.email, role: person.role }
+  // The caller's own name, email, role and contact, for the web app's user menu.
+  #{ token: token, name: name, email: person.email, role: person.role, contact: contact }

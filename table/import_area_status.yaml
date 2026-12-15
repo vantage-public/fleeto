@@ -30,6 +30,10 @@ surreal:
       area.call("fuel_types", "Fuel types", 4, "fuel_type"),
       area.call("vehicles", "Vehicles", 5, "vehicle"),
       area.call("meter_entries", "Meter entries", 6, "meter_entry"),
+      area.call("contacts", "Contacts", 7, "contact"),
+      area.call("vehicle_assignments", "Vehicle assignments", 8, "vehicle_assignment"),
+      area.call("vendors", "Vendors", 9, "vendor"),
+      area.call("places", "Places", 10, "place"),
     ];
     surreal::select()
       .from(surreal::expr("[" + rows.reduce(|acc, r| if acc == () { r } else { acc + ", " + r }) + "]"))
