@@ -4,7 +4,8 @@
 // builder's item editor. Plain props, no data access: the gallery shows every state.
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link } from "react-router";
-import { ArrowDown, ArrowUp, Camera, Check, ChevronDown, ChevronUp, Eraser, MessageSquarePlus, Play, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Camera, Check, ChevronDown, ChevronUp, Eraser, MessageSquarePlus, Trash2, X } from "lucide-react";
+import { RowMenuCell, type MenuItems } from "./ui/menu";
 import { date, dateTime, meter as fmtMeter } from "@/lib/format";
 import {
   FAILURE_STATUS,
@@ -73,6 +74,7 @@ export function InspectionTable({
   loading,
   error,
   onOpen,
+  menu,
   showVehicle = true,
   emptyText = "No inspections here.",
 }: {
@@ -80,6 +82,8 @@ export function InspectionTable({
   loading?: boolean;
   error?: string | null;
   onOpen?: (r: InspectionRow) => void;
+  /** The row "…" (Fleetio: View, Print, Delete). */
+  menu?: (r: InspectionRow) => MenuItems;
   showVehicle?: boolean;
   emptyText?: string;
 }) {
@@ -97,6 +101,7 @@ export function InspectionTable({
           <SortTH column="form.title">Inspection form</SortTH>
           <SortTH column="inspector_name">Inspector</SortTH>
           <SortTH column="failed_count">Failed items</SortTH>
+          {menu && <TH className="w-10"><span className="sr-only">Actions</span></TH>}
         </TR>
       </THead>
       <TBody>
@@ -109,6 +114,7 @@ export function InspectionTable({
             <TD>{r.form ?? "—"}</TD>
             <TD>{r.inspector ?? "—"}</TD>
             <TD>{failedList(r.failedLabels)}</TD>
+            {menu && <RowMenuCell items={menu(r)} label={`Actions for the inspection of ${r.vehicleName ?? "this vehicle"}, ${dateTime(r.submittedAt)}`} />}
           </TR>
         ))}
       </TBody>
@@ -138,22 +144,21 @@ export function FailureTable({
   loading,
   error,
   onOpen,
-  onAcknowledge,
-  onCreateIssue,
+  menu,
   emptyText = "No failed items here.",
 }: {
   rows: FailureRow[];
   loading?: boolean;
   error?: string | null;
   onOpen?: (r: FailureRow) => void;
-  onAcknowledge?: (r: FailureRow) => void;
-  onCreateIssue?: (r: FailureRow) => void;
+  /** The row "…": View Inspection, Acknowledge, Create Issue, View Issue. */
+  menu?: (r: FailureRow) => MenuItems;
   emptyText?: string;
 }) {
   if (error) return <ErrorNote message={error} />;
   if (loading && rows.length === 0) return <Loading label="Loading failures…" />;
   if (rows.length === 0) return <Empty>{emptyText}</Empty>;
-  const acts = !!(onAcknowledge || onCreateIssue);
+  const acts = !!menu;
   return (
     <Table>
       <THead>
@@ -165,7 +170,7 @@ export function FailureTable({
           <TH>Remark</TH>
           <SortTH column="form_title">Inspection form</SortTH>
           <SortTH column="failure_status">Status</SortTH>
-          {acts && <TH />}
+          {acts && <TH className="w-10"><span className="sr-only">Actions</span></TH>}
         </TR>
       </THead>
       <TBody>
@@ -187,24 +192,7 @@ export function FailureTable({
               )}
               {r.status === "acknowledged" && r.ackNote && <div className="mt-0.5 text-[11px] text-muted-foreground">{r.ackNote}</div>}
             </TD>
-            {acts && (
-              <TD className="whitespace-nowrap">
-                {r.status === "needs_action" && (
-                  <span className="flex gap-1">
-                    {onAcknowledge && (
-                      <Button size="sm" variant="outline" onClick={(e) => (e.stopPropagation(), onAcknowledge(r))}>
-                        <Check /> Acknowledge
-                      </Button>
-                    )}
-                    {onCreateIssue && (
-                      <Button size="sm" variant="outline" onClick={(e) => (e.stopPropagation(), onCreateIssue(r))}>
-                        Create issue
-                      </Button>
-                    )}
-                  </span>
-                )}
-              </TD>
-            )}
+            {menu && <RowMenuCell items={menu(r)} label={`Actions for ${r.item ?? "the failed item"} on ${r.vehicleName ?? "this vehicle"}`} />}
           </TR>
         ))}
       </TBody>
@@ -269,14 +257,15 @@ export function ScheduleTable({
   rows,
   loading,
   error,
-  onStart,
+  menu,
   showVehicle = true,
   emptyText = "No inspection schedules here.",
 }: {
   rows: ScheduleRow[];
   loading?: boolean;
   error?: string | null;
-  onStart?: (r: ScheduleRow) => void;
+  /** The row "…" (Fleetio: Start Inspection, Skip, …). */
+  menu?: (r: ScheduleRow) => MenuItems;
   showVehicle?: boolean;
   emptyText?: string;
 }) {
@@ -293,7 +282,7 @@ export function ScheduleTable({
           <SortTH column="next_due_date">Next due</SortTH>
           <SortTH column="last_inspected_on">Last inspected</SortTH>
           <TH>Frequency</TH>
-          {onStart && <TH />}
+          {menu && <TH className="w-10"><span className="sr-only">Actions</span></TH>}
         </TR>
       </THead>
       <TBody>
@@ -327,13 +316,7 @@ export function ScheduleTable({
               )}
             </TD>
             <TD>{everyText(r.every, r.unit)}</TD>
-            {onStart && (
-              <TD>
-                <Button size="sm" variant="outline" onClick={() => onStart(r)}>
-                  <Play /> Start
-                </Button>
-              </TD>
-            )}
+            {menu && <RowMenuCell items={menu(r)} label={`Actions for the ${r.form ?? "inspection"} schedule of ${r.vehicleName ?? "this vehicle"}`} />}
           </TR>
         ))}
       </TBody>
@@ -360,12 +343,15 @@ export function FormTable({
   loading,
   error,
   onOpen,
+  menu,
   emptyText = "Easily customise forms, and schedule recurring inspections.",
 }: {
   rows: FormRow[];
   loading?: boolean;
   error?: string | null;
   onOpen?: (r: FormRow) => void;
+  /** The row "…": Start Inspection, Make a Copy, Archive / Restore. */
+  menu?: (r: FormRow) => MenuItems;
   emptyText?: string;
 }) {
   if (error) return <ErrorNote message={error} />;
@@ -380,6 +366,7 @@ export function FormTable({
           <SortTH column="submission_count">Submissions</SortTH>
           <SortTH column="schedule_count">Schedules</SortTH>
           <TH>Applies to</TH>
+          {menu && <TH className="w-10"><span className="sr-only">Actions</span></TH>}
         </TR>
       </THead>
       <TBody>
@@ -397,6 +384,7 @@ export function FormTable({
             <TD className="tabular-nums">{r.submissions ?? 0}</TD>
             <TD className="tabular-nums">{r.schedules ?? 0}</TD>
             <TD>{r.appliesTo}</TD>
+            {menu && <RowMenuCell items={menu(r)} label={`Actions for ${r.title ?? "this form"}`} />}
           </TR>
         ))}
       </TBody>

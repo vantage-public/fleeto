@@ -1,6 +1,6 @@
 // Chunk 02 components: contacts and vehicle assignments.
 import { describe, expect, it } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { duration } from "@/lib/format";
 import { ContactTable, classifications } from "@/components/ContactTable";
@@ -42,7 +42,14 @@ describe("chunk 02", () => {
     );
     expect(screen.getAllByText("Since always")[0]).toBeInTheDocument();
     expect(screen.getAllByText("Current")[0]).toBeInTheDocument();
-    // one open row: one Unassign in the table and one in the phone cards
-    expect(screen.getAllByRole("button", { name: /Unassign/ })).toHaveLength(2);
+    // Unassign lives in the row "…" menu, only on the open row
+    const menus = screen.getAllByRole("button", { name: /^Actions for/ });
+    expect(menus).toHaveLength(4); // two rows, table and phone cards
+    fireEvent.keyDown(menus[0]!, { key: "Enter" });
+    expect(screen.getByRole("menuitem", { name: /Unassign/ })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: /View Operator/ })).toBeInTheDocument();
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+    fireEvent.keyDown(menus[1]!, { key: "Enter" });
+    expect(screen.queryByRole("menuitem", { name: /Unassign/ })).toBeNull();
   });
 });

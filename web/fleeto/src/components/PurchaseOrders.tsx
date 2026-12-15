@@ -12,6 +12,7 @@ import { Button } from "./ui/button";
 import { Input, Label } from "./ui/input";
 import { Table, TBody, TD, TH, THead, TR } from "./ui/table";
 import { SortTH } from "./DataTable";
+import { RowMenuCell, type MenuItems } from "./ui/menu";
 
 export function PoStatusChip({ status }: { status: string | null | undefined }) {
   const s = PO_STATUS[(status ?? "") as PoStatus];
@@ -46,6 +47,7 @@ export function PoTable({
   error,
   selected,
   onOpen,
+  menu,
   showVendor = true,
   emptyText = "No purchase orders match.",
 }: {
@@ -54,6 +56,8 @@ export function PoTable({
   error?: string | null;
   selected?: number;
   onOpen?: (r: PoRow) => void;
+  /** The row's "…" menu (View, Edit, Delete). */
+  menu?: (r: PoRow) => MenuItems;
   showVendor?: boolean;
   emptyText?: string;
 }) {
@@ -74,6 +78,11 @@ export function PoTable({
           <SortTH column="created_at">Created</SortTH>
           <SortTH column="expected_at">Expected</SortTH>
           <SortTH column="total" className="text-right">Total</SortTH>
+          {menu && (
+            <TH className="w-10">
+              <span className="sr-only">Actions</span>
+            </TH>
+          )}
         </TR>
       </THead>
       <TBody>
@@ -95,6 +104,7 @@ export function PoTable({
             <TD className="whitespace-nowrap">{date(r.createdAt)}</TD>
             <TD className="whitespace-nowrap">{r.expected ? date(r.expected) : <span className="text-muted-foreground">—</span>}</TD>
             <TD className="text-right tabular-nums">{eur(r.total)}</TD>
+            {menu && <RowMenuCell items={menu(r)} label={`Actions for ${poNumber(r.number)}`} />}
           </TR>
         ))}
       </TBody>
@@ -279,12 +289,15 @@ function Sel({ id, value, onChange, children }: { id: string; value: string; onC
   );
 }
 
+/** The form's id: the page header's Save button submits it. */
+export const PO_FORM = "purchase-order-form";
+
 export function PoForm({
   initial,
   vendors,
   locations,
   parts,
-  submitLabel = "Save purchase order",
+  submitLabel = "Save Purchase Order",
   onSubmit,
   onCancel,
 }: {
@@ -312,6 +325,7 @@ export function PoForm({
   };
   async function submit(e: FormEvent) {
     e.preventDefault();
+    if (busy) return;
     if (!v.vendor) return setError("Pick a vendor");
     if (!v.location) return setError("Pick the location to ship to");
     if (v.lines.length === 0) return setError("Add at least one part");
@@ -326,7 +340,7 @@ export function PoForm({
     if (problem) setError(problem);
   }
   return (
-    <form onSubmit={(e) => void submit(e)} className="grid gap-4 lg:grid-cols-[1fr_20rem]">
+    <form id={PO_FORM} onSubmit={(e) => void submit(e)} className="grid gap-4 lg:grid-cols-[1fr_20rem]">
       <div className="grid content-start gap-4">
         <Card>
           <CardHeader>

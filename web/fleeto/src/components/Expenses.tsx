@@ -12,6 +12,8 @@ import { Button } from "./ui/button";
 import { Input, Label } from "./ui/input";
 import { Table, TBody, TD, TH, THead, TR } from "./ui/table";
 import { SortTH } from "./DataTable";
+import { RowMenuCell } from "./ui/menu";
+import { Pencil, Trash2 } from "lucide-react";
 
 export interface ExpenseRow {
   id: string;
@@ -32,6 +34,7 @@ export function ExpenseTable({
   error,
   showVehicle = true,
   onDelete,
+  onOpen,
   emptyText = "No expenses match these filters.",
   summary,
 }: {
@@ -40,6 +43,8 @@ export function ExpenseTable({
   error?: string | null;
   showVehicle?: boolean;
   onDelete?: (r: ExpenseRow, series: boolean) => void;
+  /** Opens the entry (its edit form): a row click, Enter, or "Edit" in the row menu. */
+  onOpen?: (r: ExpenseRow) => void;
   emptyText?: string;
   /**
    * What the total row says; else "<n> entries". `null` leaves the total row out: a list that
@@ -51,6 +56,8 @@ export function ExpenseTable({
   if (loading && rows.length === 0) return <Loading label="Loading expenses…" />;
   if (rows.length === 0) return <Empty>{emptyText}</Empty>;
   const total = rows.reduce((s, r) => s + (r.amount ?? 0), 0);
+  // Fleetio's row "…" (View, Edit, Delete): Fleeto's entry opens in its edit form.
+  const hasMenu = !!(onOpen || onDelete);
   return (
     <Table>
       <THead>
@@ -61,16 +68,16 @@ export function ExpenseTable({
           <SortTH column="vendor.name" className="hidden sm:table-cell">Vendor</SortTH>
           <SortTH column="amount" className="text-right">Amount</SortTH>
           <TH className="hidden md:table-cell">Notes</TH>
-          {onDelete && <TH />}
+          {hasMenu && <TH />}
         </TR>
       </THead>
       <TBody>
         {rows.map((r) => (
-          <TR key={r.id}>
+          <TR key={r.id} onClick={onOpen ? () => onOpen(r) : undefined} className={cn(onOpen && "cursor-pointer hover:bg-muted/60")}>
             {showVehicle && (
               <TD>
                 {r.vehicleId ? (
-                  <Link className="font-medium text-brand hover:underline" to={`/vehicles/${encodeURIComponent(r.vehicleId)}`}>
+                  <Link className="font-medium text-brand hover:underline" to={`/vehicles/${encodeURIComponent(r.vehicleId)}`} onClick={(e) => e.stopPropagation()}>
                     {r.vehicleName ?? "—"}
                   </Link>
                 ) : (
@@ -93,17 +100,15 @@ export function ExpenseTable({
             <TD className="hidden max-w-72 truncate md:table-cell" title={r.notes ?? undefined}>
               {r.notes ?? ""}
             </TD>
-            {onDelete && (
-              <TD className="text-right whitespace-nowrap">
-                <button type="button" className="text-xs text-red-700 hover:underline" onClick={() => onDelete(r, false)}>
-                  Delete
-                </button>
-                {r.recurring && (
-                  <button type="button" className="ml-3 text-xs text-red-700 hover:underline" onClick={() => onDelete(r, true)}>
-                    This and later
-                  </button>
-                )}
-              </TD>
+            {hasMenu && (
+              <RowMenuCell
+                label={`Actions for the ${r.typeName ?? "expense"} of ${date(r.date)}`}
+                items={[
+                  onOpen && { label: "Edit", icon: Pencil, onSelect: () => onOpen(r) },
+                  onDelete && { label: "Delete", icon: Trash2, danger: true, separator: true, onSelect: () => onDelete(r, false) },
+                  onDelete && !!r.recurring && { label: "Delete this and later", icon: Trash2, danger: true, onSelect: () => onDelete(r, true) },
+                ]}
+              />
             )}
           </TR>
         ))}
@@ -115,7 +120,7 @@ export function ExpenseTable({
             <TD colSpan={3}>{summary ?? `${rows.length} entries`}</TD>
             <TD className="text-right tabular-nums">{eur2(total)}</TD>
             <TD className="hidden md:table-cell" />
-            {onDelete && <TD />}
+            {hasMenu && <TD />}
           </TR>
         </tfoot>
       )}
@@ -148,6 +153,9 @@ export const emptyExpense = (vehicle = ""): ExpenseValues => ({
   frequency: "monthly",
   notes: "",
 });
+
+/** The form's id, so the page header's "Save Expense Entry" (Fleetio's place) submits it too. */
+export const EXPENSE_FORM = "expense-entry-form";
 
 export function ExpenseForm({
   initial,
@@ -199,7 +207,7 @@ export function ExpenseForm({
   );
 
   return (
-    <form onSubmit={(e) => void submit(e)} className="grid max-w-xl gap-4">
+    <form id={EXPENSE_FORM} onSubmit={(e) => void submit(e)} className="grid max-w-xl gap-4">
       {select("ex-vehicle", "Vehicle", "vehicle", vehicles, true)}
       {select("ex-type", "Expense type", "expense_type", types, true)}
       {select("ex-vendor", "Vendor", "vendor", vendors)}
@@ -264,7 +272,7 @@ export function ExpenseForm({
           Cancel
         </Button>
         <Button type="submit" disabled={busy}>
-          {busy ? "Saving…" : v.recurring ? "Create entries" : "Save expense"}
+          {busy ? "Saving…" : v.recurring ? "Create entries" : "Save Expense Entry"}
         </Button>
       </div>
     </form>

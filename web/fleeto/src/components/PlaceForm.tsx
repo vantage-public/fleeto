@@ -19,6 +19,9 @@ export const emptyPlace: PlaceValues = { name: "", description: "", address: "",
 
 const num = (s: string) => (s.trim() === "" ? null : Number(s.replace(",", ".")));
 
+/** The form's id: the page header's Save button submits it. */
+export const PLACE_FORM = "place-form";
+
 export function PlaceForm({
   initial,
   onSubmit,
@@ -42,6 +45,7 @@ export function PlaceForm({
 
   async function submit(e: FormEvent) {
     e.preventDefault();
+    if (busy) return;
     if (!v.name.trim()) return setError("Enter the place's name");
     if (!point) return setError("Enter the place's latitude and longitude, or pick it on the map");
     if (radius == null || Number.isNaN(radius)) return setError("Enter the geofence radius in metres");
@@ -53,7 +57,7 @@ export function PlaceForm({
   }
 
   return (
-    <form onSubmit={submit} className="grid max-w-3xl gap-4">
+    <form id={PLACE_FORM} onSubmit={submit} className="grid max-w-3xl gap-4">
       <Card>
         <CardContent className="grid gap-3 sm:grid-cols-2">
           <div className="grid gap-1 sm:col-span-2">

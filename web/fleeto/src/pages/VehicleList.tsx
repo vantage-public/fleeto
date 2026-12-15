@@ -3,10 +3,13 @@
 import { useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { observer, useCollection } from "@vantage-ui/client/react";
-import { Search } from "lucide-react";
+import { Eye, Search } from "lucide-react";
 import { useDb, vehicleRow } from "@/data";
+import { canManage, useUser } from "@/auth";
 import { PageHeader, QuickFilter } from "@/components/fleet";
-import { VehicleTable } from "@/components/VehicleTable";
+import { VehicleTable, type VehicleRow } from "@/components/VehicleTable";
+import { AssignVehicleButton } from "@/components/AssignmentFlows";
+import type { MenuItems } from "@/components/ui/menu";
 import { DataTable, useServerList } from "@/components/DataTable";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
@@ -21,6 +24,8 @@ export const VehicleList = observer(() => {
   const group = params.get("group") ?? "";
   const [q, setQ] = useState(params.get("q") ?? "");
   const searchBox = useRef<HTMLInputElement>(null);
+  const user = useUser();
+  const [assignFor, setAssignFor] = useState<string | null>(null);
 
   const set = (key: string, value: string) => {
     const next = new URLSearchParams(params);
@@ -99,12 +104,21 @@ export const VehicleList = observer(() => {
           loading={!list.settled}
           error={list.error}
           onOpen={(r) => navigate(`/vehicles/${encodeURIComponent(r.id)}`)}
+          menu={vehicleMenu}
+          onAssign={canManage(user) ? (r) => setAssignFor(r.id) : undefined}
           emptyText={
             tab === "archived" ? "No archived vehicles." : tab === "assigned" ? "No vehicle has an operator right now." : "No vehicles match these filters."
           }
         />
         </DataTable>
       </div>
+      {assignFor && <AssignVehicleButton key={assignFor} vehicle={assignFor} open onOpenChange={(o) => !o && setAssignFor(null)} />}
     </div>
   );
 });
+
+// Fleetio's Vehicle List row "…": View, Edit, Archive. Fleeto has no vehicle edit or archive on
+// the web yet (UI parity part 2), so View is the one item for now.
+export function vehicleMenu(r: VehicleRow): MenuItems {
+  return [{ label: "View", icon: Eye, to: `/vehicles/${encodeURIComponent(r.id)}` }];
+}

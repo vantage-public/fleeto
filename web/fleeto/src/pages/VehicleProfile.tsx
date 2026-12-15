@@ -3,10 +3,12 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { observer, useAction, useCount, useRecord, useWindow } from "@vantage-ui/client/react";
 import { DataTable, countLabel, sumNote, useServerList } from "@/components/DataTable";
-import { ArrowLeft, CircleAlert, ClipboardCheck, Fuel, RefreshCw, UserMinus, UserPlus } from "lucide-react";
+import { ArrowLeft, Bell, CalendarClock, CircleAlert, ClipboardCheck, ClipboardList, Fuel, Gauge, Plus, Receipt, RefreshCw, User, UserMinus, UserPlus, Wrench } from "lucide-react";
 import { FailureBadge, VehicleInspections } from "./Inspections";
 import { RenewalOverdueBadge, SubjectRenewals } from "./Renewals";
-import { canLogFuel, canManage, canPull, canSeeExpenses, canService, useUser } from "@/auth";
+import { canLogFuel, canManage, canPull, canSeeExpenses, canService, useUser, type User as AppUser } from "@/auth";
+import { ActionMenu, DropdownButton, type MenuItems } from "@/components/ui/menu";
+import { useFuelMenu } from "./Fuel";
 import { reminderRow, serviceEntryRow, workOrderRow } from "@/data";
 import { ServiceEntryTable, WorkOrderTable } from "@/components/Service";
 import { ReminderTable } from "@/components/Reminders";
@@ -16,7 +18,7 @@ import { assignmentRow, expenseRow, fuelRow, issueRow, meterRow, useDb, vehicleR
 import { FuelTable } from "@/components/FuelTable";
 import { CostCard, ExpenseTable, type CostMonth } from "@/components/Expenses";
 import { IssueTable } from "@/components/Issues";
-import { useExpenseDelete } from "./Expenses";
+import { expensePath, useExpenseDelete } from "./Expenses";
 import { AssignmentTable, type AssignmentRow } from "@/components/AssignmentTable";
 import { AssignVehicleButton, UnassignFlow } from "@/components/AssignmentFlows";
 import type { Vehicles } from "@/vantage.gen";
@@ -63,14 +65,16 @@ const FuelTab = observer(({ v }: { v: Vehicles }) => {
   const navigate = useNavigate();
   const list = useServerList(v.fuel_entries, { column: "date", direction: "desc" });
   const rows = list.rows.map((f) => fuelRow(f, v.avg_economy));
+  const fuelMenu = useFuelMenu();
   return (
     <>
       <p className="px-4 pt-3 text-[13px] text-muted-foreground">
         Last 90 days: {economy(v.avg_economy, v.meter_unit)} on average, {costPer(v.avg_cost_per_km, v.meter_unit)}. Amber: more than 25% off the average.
       </p>
       <DataTable list={list} noun="fuel entries">
-        <FuelTable rows={rows} loading={!list.settled} error={list.error} showVehicle={false} onOpen={(r) => navigate(`/fuel/${encodeURIComponent(r.id)}`)} />
+        <FuelTable rows={rows} loading={!list.settled} error={list.error} showVehicle={false} onOpen={(r) => navigate(`/fuel/${encodeURIComponent(r.id)}`)} menu={(r) => fuelMenu.menu(list.rows.find((f) => f.id === r.id))} />
       </DataTable>
+      {fuelMenu.dialog}
     </>
   );
 });
@@ -78,12 +82,13 @@ const FuelTab = observer(({ v }: { v: Vehicles }) => {
 const ExpensesTab = observer(({ v }: { v: Vehicles }) => {
   const list = useServerList(v.expense_entries, { column: "date", direction: "desc" });
   const del = useExpenseDelete();
+  const navigate = useNavigate();
   return (
     <>
       {del.problem && <ErrorNote message={del.problem} />}
       {del.dialog}
-      <DataTable list={list} noun="expense entries">
-        <ExpenseTable rows={list.rows.map(expenseRow)} loading={!list.settled} error={list.error} showVehicle={false} onDelete={(r, s) => del.run(r, s)} summary={list.all ? countLabel(list, "entries") : null} />
+      <DataTable list={list} noun="expense entries" onOpen={(e) => navigate(expensePath(e.id))}>
+        <ExpenseTable rows={list.rows.map(expenseRow)} loading={!list.settled} error={list.error} showVehicle={false} onDelete={(r, s) => del.run(r, s)} onOpen={(r) => navigate(expensePath(r.id))} summary={list.all ? countLabel(list, "entries") : null} />
       </DataTable>
       {!list.all && list.settled && list.total > 0 && <p className="px-4 py-2 text-xs text-muted-foreground">{sumNote(list, "entries")}</p>}
     </>
@@ -165,43 +170,97 @@ const WorkOrdersTab = observer(({ vehicle }: { vehicle: string }) => {
   );
 });
 
-// chunk 02: the current assignment as a row, for "Unassign" in the header.
-const CurrentAssignment = observer(({ v, onUnassign }: { v: Vehicles; onUnassign: (r: AssignmentRow) => void }) => {
-  const page = useWindow(v.assignments.where({ is_current: true }).sort("started_at", "desc"), 0, 1);
-  const a = page.items[0];
-  if (!a) return null;
-  return (
-    <Button size="sm" variant="outline" onClick={() => onUnassign(assignmentRow(a))}>
-      <UserMinus /> Unassign
-    </Button>
-  );
-});
+// The operator chip, as Fleetio's header chip: it reads the CURRENT assignment (an open
+// vehicle_assignment), not the vehicle's stored operator id, which can be stale (part 1 #5,
+// BSA105TRNS). Unassigned: a button that opens Add Vehicle Assignment. Assigned: the operator's
+// name, a menu with View Operator, Add Vehicle Assignment and Unassign.
+export const OperatorChip = observer(
+  ({ v, canAssign, onAssign, onUnassign }: { v: Vehicles; canAssign: boolean; onAssign: () => void; onUnassign: (r: AssignmentRow) => void }) => {
+    const page = useWindow(v.assignments.where({ is_current: true }).sort("started_at", "desc"), 0, 1);
+    const a = page.items[0];
+    if (!a && !page.settled) return <span className="text-muted-foreground">Operator…</span>;
+    if (!a)
+      return canAssign && !v.is_archived ? (
+        <Button size="sm" variant="outline" className="h-7 max-md:h-11" onClick={onAssign}>
+          <UserPlus /> Unassigned
+        </Button>
+      ) : (
+        <span className="text-muted-foreground">Unassigned</span>
+      );
+    const row = assignmentRow(a);
+    return (
+      <DropdownButton
+        variant="outline"
+        size="sm"
+        className="h-7"
+        align="start"
+        icon={User}
+        label={row.contactName ?? "Operator"}
+        items={[
+          !!row.contactId && { label: "View Operator", icon: User, to: `/contacts/${encodeURIComponent(row.contactId)}` },
+          canAssign && !v.is_archived && { label: "Add Vehicle Assignment", icon: UserPlus, onSelect: onAssign, separator: true },
+          canAssign && { label: "Unassign", icon: UserMinus, onSelect: () => onUnassign(row) },
+        ]}
+      />
+    );
+  },
+);
 
-const PullButton = observer(({ v }: { v: Vehicles }) => {
+/**
+ * Fleetio's "+ Add ▾" on a vehicle, its 11 items in Fleetio's order, minus the ones Fleeto
+ * doesn't have (Draft Work Order: Fleeto's work orders have no draft step) and the ones the
+ * role may not use. Each opens the existing create screen with the vehicle filled in.
+ */
+export function vehicleAddItems(user: AppUser | null, vehicle: string, archived: boolean, open: (d: "assign" | "meter") => void): MenuItems {
+  const q = `?vehicle=${encodeURIComponent(vehicle)}`;
+  if (archived) return [{ label: "Add Meter Entry", icon: Gauge, onSelect: () => open("meter") }];
+  return [
+    canManage(user) && { label: "Add Vehicle Assignment", icon: UserPlus, onSelect: () => open("assign") },
+    canLogFuel(user) && { label: "Add Fuel Entry", icon: Fuel, to: `/fuel/new${q}` },
+    canSeeExpenses(user) && { label: "Add Expense Entry", icon: Receipt, to: `/expenses/new${q}` },
+    canService(user) && { label: "Add Service Entry", icon: Wrench, to: `/service-history/new${q}` },
+    !!user && { label: "Add Issue", icon: CircleAlert, to: `/issues/new${q}` },
+    !!user && { label: "Add Inspection Submission", icon: ClipboardCheck, to: `/inspections/start${q}` },
+    canService(user) && { label: "Add Work Order", icon: ClipboardList, to: `/work-orders/new${q}` },
+    canManage(user) && { label: "Add Service Reminder", icon: Bell, to: `/service-reminders/new${q}` },
+    canManage(user) && { label: "Add Vehicle Renewal Reminder", icon: CalendarClock, to: `/vehicle-renewals/new${q}` },
+    !!user && { label: "Add Meter Entry", icon: Gauge, onSelect: () => open("meter") },
+  ];
+}
+
+// The header's controls, right of the title as in Fleetio: "…" More Actions, then "+ Add ▾".
+const HeaderActions = observer(({ v, user, onOpen }: { v: Vehicles; user: AppUser | null; onOpen: (d: "assign" | "meter") => void }) => {
   const [done, setDone] = useState<string | null>(null);
   const pull = useAction(() => v.pull_vehicle());
-  if (!v.$actions.includes("pull_vehicle")) return null;
+  const mayPull = canPull(user) && v.$actions.includes("pull_vehicle");
   return (
-    <span className="inline-flex items-center gap-2">
-      <Button
-        size="sm"
-        variant="outline"
-        disabled={pull.pending}
-        onClick={async () => {
-          setDone(null);
-          const r = await pull.run();
-          if (r.ok) setDone("Pulled from Fleetio");
-        }}
-      >
-        <RefreshCw className={pull.pending ? "animate-spin" : undefined} /> {pull.pending ? "Pulling…" : "Pull from Fleetio"}
-      </Button>
+    <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+      {pull.pending && (
+        <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+          <RefreshCw className="size-3.5 animate-spin" /> Pulling from Fleetio…
+        </span>
+      )}
       {pull.error && (
         <span role="alert" className="text-xs text-red-700">
           {pull.error.message}
         </span>
       )}
       {done && !pull.pending && <span className="text-xs text-green-700">{done}</span>}
-    </span>
+      <ActionMenu
+        items={[
+          mayPull && {
+            label: "Pull from Fleetio",
+            icon: RefreshCw,
+            disabled: pull.pending,
+            onSelect: () => {
+              setDone(null);
+              void pull.run().then((r) => r.ok && setDone("Pulled from Fleetio"));
+            },
+          },
+        ]}
+      />
+      <DropdownButton label="Add" icon={Plus} items={vehicleAddItems(user, v.id, v.is_archived === true, onOpen)} />
+    </div>
   );
 });
 
@@ -212,6 +271,7 @@ export const VehicleProfile = observer(() => {
   const ref = useMemo(() => db.vehicles.ref(id), [db, id]);
   const { value: v, status, error } = useRecord(ref);
   const [unassign, setUnassign] = useState<AssignmentRow | null>(null);
+  const [dialog, setDialog] = useState<"assign" | "meter" | null>(null);
 
   if (status === "error") return <ErrorNote message={error ?? "This vehicle can't be opened"} />;
   if (status === "missing") return <ErrorNote message={`No vehicle ${id}`} />;
@@ -237,91 +297,53 @@ export const VehicleProfile = observer(() => {
             <StatusDot name={r.statusName} color={r.statusColor} />
             <span className="tabular-nums">{meter(r.meter, r.meterUnit)}</span>
             <span className="text-muted-foreground">{r.groupPath}</span>
-            <span>
-              Operator:{" "}
-              {r.operatorId ? (
-                <Link to={`/contacts/${encodeURIComponent(r.operatorId)}`} className="font-medium text-brand hover:underline">
-                  {r.operator}
-                </Link>
-              ) : (
-                <span className="text-muted-foreground">Unassigned</span>
-              )}
-            </span>
+            <OperatorChip v={v} canAssign={canManage(user)} onAssign={() => setDialog("assign")} onUnassign={setUnassign} />
           </div>
         </div>
-        <div className="flex flex-wrap gap-2 sm:max-w-[30rem] sm:justify-end">
-          {canPull(user) && <PullButton v={v} />}
-          {canManage(user) && !r.archived && (r.operatorId ? (
-            <CurrentAssignment v={v} onUnassign={setUnassign} />
-          ) : (
-            <AssignVehicleButton
-              vehicle={v.id}
-              trigger={
-                <Button size="sm" variant="outline">
-                  <UserPlus /> Assign
-                </Button>
-              }
-            />
-          ))}
-          {canLogFuel(user) && !r.archived && (
-            <Button size="sm" variant="outline" asChild>
-              <Link to={`/fuel/new?vehicle=${encodeURIComponent(v.id)}`}>
-                <Fuel /> Add fuel entry
-              </Link>
-            </Button>
-          )}
-          {!r.archived && (
-            <Button size="sm" asChild>
-              <Link to={`/inspections/start?vehicle=${encodeURIComponent(v.id)}`}>
-                <ClipboardCheck /> Start inspection
-              </Link>
-            </Button>
-          )}
-          {!r.archived && (
-            <Button size="sm" variant="outline" asChild>
-              <Link to={`/issues/new?vehicle=${encodeURIComponent(v.id)}`}>
-                <CircleAlert /> Report issue
-              </Link>
-            </Button>
-          )}
-          <AddMeterEntryDialog
-            unit={r.meterUnit}
-            current={r.meter}
-            onSubmit={async (input) => {
-              const res = await v.add_meter_entry(input);
-              return res.ok ? null : res.error.message;
-            }}
-          />
-        </div>
+        <HeaderActions v={v} user={user} onOpen={setDialog} />
       </div>
+      {dialog === "assign" && <AssignVehicleButton vehicle={v.id} open onOpenChange={(o) => !o && setDialog(null)} />}
+      <AddMeterEntryDialog
+        unit={r.meterUnit}
+        current={r.meter}
+        open={dialog === "meter"}
+        onOpenChange={(o) => setDialog(o ? "meter" : null)}
+        onSubmit={async (input) => {
+          const res = await v.add_meter_entry(input);
+          return res.ok ? null : res.error.message;
+        }}
+      />
 
+      {/* Fleetio's tab order and names: Overview, Service History, Inspection History, Work
+          Orders, Service Reminders, then (under its "More") Renewal Reminders, Issues, Meter
+          History, Fuel History, Assignment History, Expense History. */}
       <Tabs defaultValue="overview">
         <TabsList>
           <TabsTrigger value="overview">Overview</TabsTrigger>
-          <TabsTrigger value="meter">Meter History</TabsTrigger>
-          <TabsTrigger value="assignments">Vehicle Assignments</TabsTrigger>
-          <TabsTrigger value="issues">
-            Issues
-            {(v.open_issues ?? 0) > 0 && <Badge tone="warning" className="ml-1.5">{v.open_issues}</Badge>}
+          {canService(user) && <TabsTrigger value="service">Service History</TabsTrigger>}
+          <TabsTrigger value="inspections">
+            Inspection History <FailureBadge vehicle={v.id} />
           </TabsTrigger>
           {canService(user) && (
             <>
+              <TabsTrigger value="work_orders">Work Orders</TabsTrigger>
               <TabsTrigger value="reminders">
                 Service Reminders
                 <OverdueBadge vehicle={v.id} />
               </TabsTrigger>
-              <TabsTrigger value="service">Service History</TabsTrigger>
-              <TabsTrigger value="work_orders">Work Orders</TabsTrigger>
             </>
           )}
-          <TabsTrigger value="fuel">Fuel History</TabsTrigger>
-          {canSeeExpenses(user) && <TabsTrigger value="expenses">Expenses</TabsTrigger>}
-          <TabsTrigger value="inspections">
-            Inspections <FailureBadge vehicle={v.id} />
-          </TabsTrigger>
           <TabsTrigger value="renewals">
-            Renewals <RenewalOverdueBadge kind="vehicle" id={v.id} />
+            Renewal Reminders <RenewalOverdueBadge kind="vehicle" id={v.id} />
           </TabsTrigger>
+          <TabsTrigger value="issues">
+            Issues
+            {(v.open_issues ?? 0) > 0 && <Badge tone="warning" className="ml-1.5">{v.open_issues}</Badge>}
+          </TabsTrigger>
+          <TabsTrigger value="meter">Meter History</TabsTrigger>
+          <TabsTrigger value="fuel">Fuel History</TabsTrigger>
+          <TabsTrigger value="assignments">Assignment History</TabsTrigger>
+          {canSeeExpenses(user) && <TabsTrigger value="expenses">Expense History</TabsTrigger>}
           <TabsTrigger value="files">Photos & documents</TabsTrigger>
         </TabsList>
         <TabsContent value="files" className="pt-4">
@@ -339,7 +361,9 @@ export const VehicleProfile = observer(() => {
             {canManage(user) && (
               <div className="flex justify-end border-b border-border p-2">
                 <Button size="sm" variant="outline" asChild>
-                  <Link to={`/vehicle-renewals/new?vehicle=${encodeURIComponent(v.id)}`}>Add renewal</Link>
+                  <Link to={`/vehicle-renewals/new?vehicle=${encodeURIComponent(v.id)}`}>
+                    <Plus /> Add Vehicle Renewal Reminder
+                  </Link>
                 </Button>
               </div>
             )}

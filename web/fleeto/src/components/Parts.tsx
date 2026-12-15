@@ -14,6 +14,7 @@ import { Input, Label } from "./ui/input";
 import { Table, TBody, TD, TH, THead, TR } from "./ui/table";
 import { Tabs, TabsList, TabsTrigger } from "./ui/tabs";
 import { SortTH } from "./DataTable";
+import { RowMenuCell, type MenuItems } from "./ui/menu";
 
 // ---------- marks and chips ----------
 
@@ -69,6 +70,7 @@ export function PartTable({
   error,
   selected,
   onOpen,
+  menu,
   emptyText = "No parts match.",
 }: {
   rows: PartRow[];
@@ -76,6 +78,8 @@ export function PartTable({
   error?: string | null;
   selected?: number;
   onOpen?: (r: PartRow) => void;
+  /** The row's "…" menu (Fleetio: View, Edit, Archive). */
+  menu?: (r: PartRow) => MenuItems;
   emptyText?: string;
 }) {
   const s = States({ error, loading, empty: rows.length === 0, emptyText, label: "parts" });
@@ -93,6 +97,11 @@ export function PartTable({
           <SortTH column="unit_cost" className="text-right">Unit cost</SortTH>
           <SortTH column="on_hand" className="text-right">On hand</SortTH>
           <SortTH column="inventory_value" className="text-right">Value</SortTH>
+          {menu && (
+            <TH className="w-10">
+              <span className="sr-only">Actions</span>
+            </TH>
+          )}
         </TR>
       </THead>
       <TBody>
@@ -122,6 +131,7 @@ export function PartTable({
             <TD className="text-right tabular-nums">{eur(r.unitCost)}</TD>
             <TD className="text-right whitespace-nowrap tabular-nums">{qty(r.onHand, r.unit)}</TD>
             <TD className="text-right tabular-nums">{eur(r.value)}</TD>
+            {menu && <RowMenuCell items={menu(r)} label={`Actions for ${r.number ?? "part"}`} />}
           </TR>
         ))}
       </TBody>
@@ -817,6 +827,9 @@ export function CreatablePicker({
   );
 }
 
+/** The form's id: the page header's Save button submits it. */
+export const PART_FORM = "part-form";
+
 export function PartForm({
   initial,
   editing = false,
@@ -850,6 +863,7 @@ export function PartForm({
   };
   async function submit(e: FormEvent) {
     e.preventDefault();
+    if (busy) return;
     if (!v.number.trim()) return setError("Enter a part number");
     const cost = parse(v.unit_cost);
     if (cost != null && (Number.isNaN(cost) || cost < 0)) return setError("The unit cost can't be negative");
@@ -867,7 +881,7 @@ export function PartForm({
   }
   const locName = (id: string) => locations.find((o) => o.value === id)?.label ?? id;
   return (
-    <form onSubmit={(e) => void submit(e)} className="grid max-w-3xl gap-4">
+    <form id={PART_FORM} onSubmit={(e) => void submit(e)} className="grid max-w-3xl gap-4">
       <Card>
         <CardHeader>
           <CardTitle>Details</CardTitle>
@@ -995,7 +1009,7 @@ export function PartForm({
           Cancel
         </Button>
         <Button type="submit" disabled={busy}>
-          {busy ? "Saving…" : "Save part"}
+          {busy ? "Saving…" : "Save Part"}
         </Button>
       </div>
     </form>

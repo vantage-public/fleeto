@@ -5,6 +5,7 @@ import { ROLE_LABELS } from "@/lib/format";
 import { Table, TBody, TD, TH, THead, TR } from "./ui/table";
 import { Chips, Empty, ErrorNote, Loading, PersonMark } from "./fleet";
 import { SortTH } from "./DataTable";
+import { RowMenu, RowMenuCell, type MenuItems } from "./ui/menu";
 
 export interface ContactRow {
   id: string;
@@ -32,6 +33,7 @@ export function ContactTable({
   selected,
   onSelect,
   onOpen,
+  menu,
   emptyText = "No contacts match.",
 }: {
   rows: ContactRow[];
@@ -40,6 +42,8 @@ export function ContactTable({
   selected?: number;
   onSelect?: (index: number) => void;
   onOpen?: (row: ContactRow) => void;
+  /** The row's "…" menu (Fleetio: View, Edit, Merge, Archive). */
+  menu?: (row: ContactRow) => MenuItems;
   emptyText?: string;
 }) {
   if (error) return <ErrorNote message={error} />;
@@ -61,6 +65,7 @@ export function ContactTable({
               <SortTH column="group.path">Group</SortTH>
               <SortTH column="user_role">User role</SortTH>
               <TH>Assigned vehicles</TH>
+              {menu && <TH className="w-10"><span className="sr-only">Actions</span></TH>}
             </TR>
           </THead>
           <TBody>
@@ -91,6 +96,7 @@ export function ContactTable({
                   {r.userRole ? ROLE_LABELS[r.userRole] ?? r.userRole : <span className="text-muted-foreground">No access</span>}
                 </TD>
                 <TD className="max-w-48 truncate">{r.vehicles || <span className="text-muted-foreground">—</span>}</TD>
+                {menu && <RowMenuCell items={menu(r)} label={`Actions for ${r.name ?? "contact"}`} />}
               </TR>
             ))}
           </TBody>
@@ -98,11 +104,11 @@ export function ContactTable({
       </div>
       <ul className="divide-y divide-border md:hidden">
         {rows.map((r, i) => (
-          <li key={r.id}>
+          <li key={r.id} className="flex items-center">
             <button
               type="button"
               onClick={() => open(r, i)}
-              className={cn("flex w-full items-start gap-3 px-4 py-3 text-left", selected === i && "bg-brand/5")}
+              className={cn("flex min-w-0 flex-1 items-start gap-3 px-4 py-3 text-left", selected === i && "bg-brand/5")}
             >
               <PersonMark name={r.name} photo={r.photo} />
               <div className="min-w-0 flex-1">
@@ -114,6 +120,11 @@ export function ContactTable({
                 </div>
               </div>
             </button>
+            {menu && (
+              <span className="pr-2">
+                <RowMenu items={menu(r)} label={`Actions for ${r.name ?? "contact"}`} />
+              </span>
+            )}
           </li>
         ))}
       </ul>

@@ -14,11 +14,15 @@ import { Button } from "./ui/button";
 import { Input, Label } from "./ui/input";
 import { Table, TBody, TD, TH, THead, TR } from "./ui/table";
 import { SortTH } from "./DataTable";
+import { DropdownButton, RowMenuCell, type MenuItems } from "./ui/menu";
 
 export function ReminderStatusChip({ status }: { status: string | null | undefined }) {
   const s = REMINDER_STATUS[status ?? ""];
   return s ? <Badge tone={s.tone}>{s.label}</Badge> : <span className="text-muted-foreground">—</span>;
 }
+
+/** The reminder form's id, for the page header's Save button. */
+export const REMINDER_FORM = "service-reminder-form";
 
 export interface ReminderRow extends Schedule {
   id: string;
@@ -60,6 +64,8 @@ export function ReminderTable({
   showVehicle = true,
   onOpen,
   emptyText = "No service reminders here.",
+  resolve,
+  menu,
 }: {
   rows: ReminderRow[];
   loading?: boolean;
@@ -67,6 +73,10 @@ export function ReminderTable({
   showVehicle?: boolean;
   onOpen?: (r: ReminderRow) => void;
   emptyText?: string;
+  /** Fleetio's "Resolve ▾" on the row (Draft Work Order, Add to service history). */
+  resolve?: (r: ReminderRow) => MenuItems;
+  /** The row's "…" menu (Remove Snooze, …). */
+  menu?: (r: ReminderRow) => MenuItems;
 }) {
   if (error) return <ErrorNote message={error} />;
   if (loading && rows.length === 0) return <Loading label="Loading service reminders…" />;
@@ -83,6 +93,8 @@ export function ReminderTable({
           <SortTH column="last_service_entry.completed_at">Last completed</SortTH>
           <TH>Compliance</TH>
           <SortTH column="program.name">Program</SortTH>
+          {resolve && <TH className="w-24" aria-label="Resolve" />}
+          {menu && <TH className="w-10" aria-label="Actions" />}
         </TR>
       </THead>
       <TBody>
@@ -127,6 +139,12 @@ export function ReminderTable({
             </TD>
             <TD className="tabular-nums">{r.compliance != null ? `${r.compliance}%` : "—"}</TD>
             <TD className="max-w-32 truncate">{r.program || "—"}</TD>
+            {resolve && (
+              <TD className="py-1 text-right" onClick={(e) => e.stopPropagation()}>
+                <DropdownButton label="Resolve" variant="outline" size="sm" items={resolve(r)} />
+              </TD>
+            )}
+            {menu && <RowMenuCell items={menu(r)} label={`Actions for ${r.task ?? "reminder"} on ${r.vehicleName ?? "this vehicle"}`} />}
           </TR>
         ))}
       </TBody>
@@ -318,6 +336,7 @@ export function ReminderForm({
       : "Set a time interval, a meter interval, or both";
   async function submit(e: FormEvent) {
     e.preventDefault();
+    if (busy) return;
     if (!v.vehicle || !v.service_task) return setError("Pick a vehicle and a service task");
     setBusy(true);
     setError(null);
@@ -327,7 +346,7 @@ export function ReminderForm({
   }
   const ro = !!program;
   return (
-    <form onSubmit={(e) => void submit(e)} className="grid max-w-xl gap-4">
+    <form id={REMINDER_FORM} onSubmit={(e) => void submit(e)} className="grid max-w-xl gap-4">
       {!editing && <p className="rounded-md bg-muted p-2 text-xs text-muted-foreground">Do several vehicles need the same schedule? Use a service program instead.</p>}
       <div className="grid gap-1">
         <Label htmlFor="sr-vehicle">Vehicle *</Label>

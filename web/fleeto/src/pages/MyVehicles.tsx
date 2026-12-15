@@ -8,8 +8,9 @@ import { Empty, PageHeader } from "@/components/fleet";
 import { VehicleTable } from "@/components/VehicleTable";
 import { DataTable, useServerList } from "@/components/DataTable";
 import { DueInspections } from "./Inspections";
+import { vehicleMenu } from "./VehicleList";
 
-export const MyVehicles = observer(() => {
+export const MyVehicles = observer(({ onHome = false }: { /** inside the driver's Home, below its three tiles */ onHome?: boolean }) => {
   const db = useDb();
   const user = useUser();
   const navigate = useNavigate();
@@ -23,7 +24,7 @@ export const MyVehicles = observer(() => {
     <div>
       <PageHeader title="My vehicles" />
       {/* chunk 09: the driver's main task, and what is due today */}
-      {contact && <DueInspections vehicles={ids} />}
+      {contact && <DueInspections vehicles={ids} start={!onHome} />}
       <div className="border-y border-border bg-card md:mx-6 md:rounded-lg md:border">
         {contact ? (
           <DataTable list={list} noun="vehicles" onOpen={(v) => navigate(`/vehicles/${encodeURIComponent(v.id)}`)}>
@@ -32,6 +33,7 @@ export const MyVehicles = observer(() => {
               loading={!list.settled}
               error={list.error}
               onOpen={(r) => navigate(`/vehicles/${encodeURIComponent(r.id)}`)}
+              menu={vehicleMenu}
               emptyText="No vehicle is assigned to you right now."
             />
           </DataTable>

@@ -14,7 +14,8 @@
 // them, so a table needs no virtualising code of its own (its phone cards included).
 //
 // Keys, the same on every list: ↑ ↓ move the selection, PgUp / PgDn a screenful, Home / End the
-// first and last row, Enter opens, `/` focuses the search, Esc leaves it.
+// first and last row, Enter opens, `/` focuses the search, Esc leaves it. A row's "…" menu (a
+// <RowMenuCell> from ui/menu) opens with "." or Shift+F10; the arrows then move in the menu.
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode, type RefObject } from "react";
 import { useCount, useWindow } from "@vantage-ui/client/react";
 import type { LazyCollection, Model } from "@vantage-ui/client";
@@ -293,6 +294,7 @@ export function DataTable<T>({
   const foot = useRef<HTMLDivElement>(null);
   const [geo, setGeo] = useState({ rowH: 41, headH: 0 });
   const [view, setView] = useState({ first: 0, rows: 20 });
+  const [hasMenu, setHasMenu] = useState(false);
   const [id] = useState(() => Symbol(noun));
   const total = list.total;
   const top = list.whole ? 0 : list.start * geo.rowH;
@@ -345,6 +347,8 @@ export function DataTable<T>({
       const headH = Math.max(0, Math.round(a.top - el.getBoundingClientRect().top - top));
       if (Math.abs(rowH - geo.rowH) > 0.5 || Math.abs(headH - geo.headH) > 1) setGeo({ rowH, headH });
     }
+    const menus = !!el.querySelector("[data-row-menu]");
+    if (menus !== hasMenu) setHasMenu(menus);
     const table = el.querySelector("table");
     if (table && table.closest("[data-vlist]") === el) {
       table.setAttribute("role", "grid");
@@ -446,6 +450,16 @@ export function DataTable<T>({
       const step = Math.max(1, v.rows - 1);
       const last = Math.max(0, l.total - 1);
       let next: number | null = null;
+      // The selected row's "…" menu: the context-menu key, Shift+F10 or "." (not in the search box).
+      if ((e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey) || (e.key === "." && !typing)) && l.total > 0) {
+        const el = box.current ? rowElements(box.current)[l.selected - l.start] : undefined;
+        const trigger = el?.querySelector<HTMLElement>("[data-row-menu]");
+        if (!trigger) return;
+        e.preventDefault();
+        trigger.focus();
+        trigger.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+        return;
+      }
       switch (e.key) {
         case "ArrowDown":
           next = l.selected + 1;
@@ -567,7 +581,7 @@ export function DataTable<T>({
       {footer && !list.error && (
         <div ref={foot} className="sticky bottom-0 z-[1] flex items-center justify-between gap-2 border-t border-border bg-card px-4 py-2 text-xs text-muted-foreground print:static">
           <span data-testid="pager-label">{!list.settled && total === 0 ? "" : countLabel(list, noun)}</span>
-          {total > 0 && <span className="hidden md:inline">↑ ↓ PgUp PgDn Home End to move, Enter to open{search ? ", / to search" : ""}</span>}
+          {total > 0 && <span className="hidden md:inline">↑ ↓ PgUp PgDn Home End to move, Enter to open{search ? ", / to search" : ""}{list.rows.length > 0 && hasMenu ? ", . for row actions" : ""}</span>}
         </div>
       )}
       <span className="sr-only" aria-live="polite">
