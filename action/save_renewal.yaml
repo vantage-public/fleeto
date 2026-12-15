@@ -1,0 +1,44 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# Adds a vehicle or contact renewal, or changes one (the web form). The renewal's hook stores the
+# due-soon date and refuses a wrong subject, a duplicate or an archived vehicle or contact.
+# Admin and manager. agents/chunks/08-renewals/notes/renewals.md
+kind: script
+label: Save renewal
+icon: CalendarCheck
+params:
+  id: { type: string, required: false }
+  renewal_type: { type: string, required: false, label: Renewal type }
+  vehicle: { type: string, required: false, label: Vehicle }
+  contact: { type: string, required: false, label: Contact }
+  next_due_date: { type: string, required: false, label: Due date }
+  due_soon: { type: int, required: false, label: Due soon threshold }
+  due_soon_unit: { type: string, required: false, label: Threshold unit }
+  notify: { type: bool, required: false, label: Notifications }
+  active: { type: bool, required: false, label: Active }
+returns:
+  renewal: { type: string }
+body: |
+  import "renewal" as rn;
+  if !(session.is_desktop() || ["admin", "manager"].contains(session.role)) {
+    fail(`Your role (${session.role}) can't change renewals`);
+  }
+  let renewals = table("renewal");
+  let editing = !rn::blank(args.id);
+  let old = if editing { rn::find(renewals, args.id) } else { () };
+  if editing && old == () { fail("That renewal doesn't exist"); }
+  if args.due_soon_unit != () && !["days", "weeks", "months"].contains(args.due_soon_unit) { fail("The threshold is in days, weeks or months"); }
+  let row = #{};
+  for k in ["renewal_type", "vehicle", "contact", "next_due_date", "due_soon", "due_soon_unit", "notify", "active"] {
+    if !args.contains(k) { continue; }
+    row[k] = if rn::blank(args[k]) { () } else { args[k] };
+  }
+  if row.next_due_date != () { row.next_due_date = date(row.next_due_date).start_of_day(); }
+  let id = if editing {
+    renewals.patch(old.id, row);
+    old.id
+  } else {
+    let clean = #{};
+    for k in row.keys() { if row[k] != () { clean[k] = row[k]; } }
+    renewals.insert(clean)
+  };
+  #{ renewal: id.to_string() }

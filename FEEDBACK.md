@@ -145,3 +145,39 @@ arrived late. Asked for: a dotted column's parent change to refresh subscribed c
 records although the account has #103 and #104 (also not reachable by id). Our tables filter by
 vehicle locally, service entries use `vehicles/{id}/service_entries`; Fleetio's #103 and #104 are
 not imported. Incremental imports of these areas are full reads.
+
+## A rule script's `surreal::expr` fails in scenario tests (2026-12-15, chunk 09)
+
+A datasource rule that narrows every role with `table.with_condition(surreal::expr(...))` (a
+draft seen only by its inspector: `status != 'draft' OR <string> inspector = {}`) made every
+scenario read of the table fail with "rule script failed: Module not found: surreal". The
+existing rule only used `surreal::expr` for group-limited managers, which no scenario exercises.
+We store plain-text keys (`draft_of`, `inspector_key`, `contact_key`) and narrow with
+`where(..., "in", [...])`. Asked for: `surreal::expr` conditions skipped (or evaluated) by the
+in-memory store, or an `or()` that scenario tests can run.
+
+## Access test: a refused delete on a table with a binary column reports a dirty database (2026-12-15, chunk 09)
+
+`delete: true` as a driver on `inspection_answer` (which has `file: { type: binary }`) was refused
+by the rule as expected, but the run then reported "record ... isn't as it was after the revert"
+and `dirty`; the row in SurrealDB was unchanged. The same case on `inspection` (no binary column)
+is green. We dropped the case (the refusal is still in the rule). Asked for: binary columns
+compared (or skipped) consistently by the revert check.
+
+## Row action methods don't return the action's `returns:` value (2026-12-15, chunk 09)
+
+`model.submit_inspection()` resolves to `ActionResult<Inspections>` whose `value` is not the
+body's `{ failed, issues }` (the page showed "everything passed"); `model.$run.submit_inspection
+.start(args).done` carries it. The generated types give no hint. Asked for: the row method typed
+and resolved with the action's `returns:`, as `vantage-actions` describes.
+
+## Uploads need a secret the agent can't set (2026-12-15, chunk 09)
+
+`presign_put` needs `files_route.secret` from the profile's env file. An agent may not write
+`.env*`, and the build had no way to ask the user, so photo and signature uploads are wired but
+off ("file URLs are off" in the log) until someone adds `SECRET_FILES_ROUTE_KEY` (32+ random
+bytes). A generated per-installation key (like a session secret) would avoid the manual step.
+
+## `run_data_script` "no project is open yet" (2026-12-15, chunks 08/09)
+
+Several times in a row while the app was open and serving; a retry a minute later worked.

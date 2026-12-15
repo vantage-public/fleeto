@@ -1,0 +1,15 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# The desktop "Renew" dialog for a renewal. The web app suggests the next due date from the
+# type's interval; here it is typed.
+kind: form
+dialog:
+  title: "Renew ${row.renewal_type.name} for ${row.subject_name}"
+  description: The renewal moves to the next due date and keeps this renewal on its timeline. A cost is booked as an expense of the vehicle.
+  confirm_label: Renew
+form:
+  fields:
+    - { name: renewed_on, type: string, label: "Renewed on (YYYY-MM-DD, empty = today)", required: false }
+    - { name: next_due_date, type: string, label: "Next due date (YYYY-MM-DD)", required: true }
+    - { name: cost, type: float, label: "Cost (EUR, vehicle renewals)", required: false }
+    - { name: vendor, widget: dropdown, references: vendor, label: Vendor, required: false }
+    - { name: note, type: string, label: Note, required: false }

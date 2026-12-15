@@ -1,0 +1,65 @@
+# yaml-language-server: $schema=./table-schema-1.json
+# One item of an inspection form, in `position` order. The kind decides which settings apply
+# (pass / fail labels, a number's passing range, a dropdown's choices and failing choices). An
+# item with answers is switched off, not deleted. agents/chunks/09-inspections/notes/inspection-forms.md
+datasource: fleeto
+title: Inspection item
+columns:
+  id: { type: string, flags: [id] }
+  form: { type: string, flags: [mandatory], references: { table: inspection_form, kind: has_one, name: form } }
+  form.title: { type: string, label: Form }
+  position: { type: int, label: "#" }
+  kind:
+    type: string
+    flags: [mandatory]
+    enum: [pass_fail, meter, number, dropdown, text, date, photo, signature, section]
+  label: { type: string, flags: [mandatory, title, searchable] }
+  short_description: { type: string, label: Short description }
+  instructions: { type: string }
+  required: { type: bool, default: true }
+  pass_label: { type: string, label: Pass label }
+  fail_label: { type: string, label: Fail label }
+  allow_na: { type: bool, label: Allow N/A, default: false }
+  min: { type: float, label: Passing minimum }
+  max: { type: float, label: Passing maximum }
+  unit: { type: string }
+  choices: { type: string, label: Choices (one per line) }
+  fail_choices: { type: string, label: Failing choices (one per line) }
+  remark_on_fail: { type: bool, label: Remark needed on fail, default: false }
+  remark_on_pass: { type: bool, label: Remark needed on pass, default: false }
+  active: { type: bool, default: true }
+  source: { type: string, enum: [fleeto, fleetio], default: fleeto }
+  fleetio_id: { type: int, label: Fleetio ID }
+  fleetio_synced_at: { type: timestamp, label: Synced from Fleetio, time_precision: minutes }
+  created_at: { type: timestamp, label: Created, time_precision: minutes }
+  updated_at: { type: timestamp, label: Updated, time_precision: minutes }
+hook:
+  normalise: |
+    import "stamp" as s;
+    import "inspection" as i;
+    if record.label != () { let x = record.label.to_string(); x.trim(); record.label = x; }
+    for k in ["choices", "fail_choices"] {
+      if record[k] != () { let ls = i::lines(record[k]); record[k] = if ls.is_empty() { () } else { ls.reduce(|acc, x| if acc == () { x } else { acc + "\n" + x }) }; }
+    }
+    if op == "insert" {
+      if record.required == () { record.required = true; }
+      if record.active == () { record.active = true; }
+    }
+    if record.kind == "pass_fail" {
+      if i::blank(record.pass_label) { record.pass_label = "Pass"; }
+      if i::blank(record.fail_label) { record.fail_label = "Fail"; }
+    }
+    s::stamp(record, op, now())
+  before_insert: |
+    // new items go last (normalise can't read tables)
+    if record.position == () {
+      let last = table("inspection_item").where("form", record.form).sort("position", "desc").first();
+      record.position = if last == () || last.position == () { 1 } else { last.position.to_int() + 1 };
+    }
+    record
+  validate: |
+    import "inspection" as i;
+    let p = i::item_problem(#{ items: table("inspection_item"), forms: table("inspection_form") }, record, if op == "insert" { () } else { stored });
+    if p != "" { throw p; }
+  before_delete: |
+    if table("inspection_answer").where("item", id).count() > 0 { throw `${row.label} has answers; switch it off instead`; }

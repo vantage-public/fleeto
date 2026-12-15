@@ -1,0 +1,87 @@
+# yaml-language-server: $schema=./table-schema-1.json
+# One answer of an inspection: the item's label and kind copied at start (the form may change
+# later), the value, `result` graded when it is saved (lib/inspection.rhai grade()), a remark and
+# a file (a photo, a drawn signature, or the remark photo of a pass / fail item). A failed answer
+# is an item failure: it opens an issue, or is acknowledged. Written only through the
+# inspection actions. agents/chunks/09-inspections/notes/inspections.md
+datasource: fleeto
+title: Inspection answer
+columns:
+  id: { type: string, flags: [id] }
+  inspection: { type: string, flags: [mandatory], references: { table: inspection, kind: has_one, name: inspection } }
+  item: { type: string, references: { table: inspection_item, kind: has_one, name: item } }
+  position: { type: int, label: "#" }
+  label: { type: string, label: Item, flags: [title, searchable] }
+  kind: { type: string, enum: [pass_fail, meter, number, dropdown, text, date, photo, signature, section] }
+  result: { type: string, enum: [pass, fail, na] }
+  value_text: { type: string, label: Answer }
+  value_number: { type: float, label: Number }
+  value_date: { type: timestamp, label: Date, time_precision: minutes }
+  file: { type: binary }
+  file_type: { type: string, label: File type }
+  has_file:
+    type: bool
+    label: Photo
+    expr: 'surreal::expr("file != NONE AND file != NULL")'
+  fleetio_file_url: { type: string, label: Fleetio file }
+  remark: { type: string, flags: [searchable] }
+  issue: { type: string, references: { table: issue, kind: has_one, name: issue } }
+  issue_number:
+    type: int
+    label: Issue
+    expr: 'surreal::expr("issue.number")'
+  acknowledged_at: { type: timestamp, label: Acknowledged, time_precision: minutes }
+  acknowledged_by: { type: string, label: Acknowledged by, references: { table: contact, kind: has_one, name: acknowledged_by } }
+  acknowledge_note: { type: string, label: Acknowledgement }
+  failure_status:
+    type: string
+    label: Status
+    enum: [needs_action, open_issue, acknowledged, resolved]
+    expr: 'surreal::expr("IF result != ''fail'' THEN NONE ELSE IF issue != NONE AND issue != NULL THEN (IF issue.status = ''open'' THEN ''open_issue'' ELSE ''resolved'' END) ELSE IF acknowledged_at != NONE AND acknowledged_at != NULL THEN ''acknowledged'' ELSE ''needs_action'' END")'
+  # the inspection's facts, for the Item Failures list
+  vehicle:
+    type: string
+    label: Vehicle id
+    expr: 'surreal::expr("<string> inspection.vehicle")'
+  vehicle_name:
+    type: string
+    label: Vehicle
+    expr: 'surreal::expr("inspection.vehicle.name")'
+  form_title:
+    type: string
+    label: Inspection form
+    expr: 'surreal::expr("inspection.form.title")'
+  submitted_at:
+    type: timestamp
+    label: Submitted
+    time_precision: minutes
+    expr: 'surreal::expr("inspection.submitted_at")'
+  inspection_status:
+    type: string
+    label: Inspection status
+    expr: 'surreal::expr("inspection.status")'
+  # copied from the inspection by the actions and the import, for the role rule
+  inspector_key: { type: string, label: Inspector key }
+  draft_of: { type: string, label: Draft of }
+  source: { type: string, enum: [fleeto, fleetio], default: fleeto }
+  fleetio_id: { type: int, label: Fleetio ID }
+  fleetio_synced_at: { type: timestamp, label: Synced from Fleetio, time_precision: minutes }
+  created_at: { type: timestamp, label: Created, time_precision: minutes }
+  updated_at: { type: timestamp, label: Updated, time_precision: minutes }
+hook:
+  normalise: |
+    import "stamp" as s;
+    s::stamp(record, op, now())
+  validate: |
+    // A submitted inspection's answers keep their values: only the issue and the
+    // acknowledgement change (a Fleetio re-import may refresh them).
+    if op != "insert" && stored != () {
+      import "inspection" as i;
+      let insp = i::find(table("inspection"), stored.inspection);
+      let reimport = record.source == "fleetio" && record.fleetio_synced_at != stored.fleetio_synced_at;
+      if insp != () && insp.status == "submitted" && !reimport {
+        for k in ["result", "value_text", "value_number", "value_date", "remark", "label", "kind", "file_type"] {
+          if record[k] != stored[k] { throw "Submitted answers can't be changed"; }
+        }
+      }
+    }

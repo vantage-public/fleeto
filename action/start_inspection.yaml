@@ -1,0 +1,40 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# Starts an inspection of a vehicle with a form: a draft for the person (every role inspects)
+# with one answer per active item, label and kind copied. A draft the person already has for
+# that vehicle and form is resumed instead. agents/chunks/09-inspections/notes/inspections.md
+kind: script
+label: Start inspection
+icon: ClipboardCheck
+atomic: true
+params:
+  vehicle: { type: string, label: Vehicle }
+  form: { type: string, label: Inspection form }
+returns:
+  inspection: { type: string }
+  resumed: { type: bool }
+body: |
+  import "inspection" as i;
+  let me = if session.contact_id == () || session.contact_id == "" { () } else { session.contact_id };
+  if me == () && !session.is_desktop() { fail("Your sign-in has no contact, so it can't inspect"); }
+  let v = i::find(table("vehicle"), args.vehicle);
+  if v == () { fail("Pick a vehicle"); }
+  if v.archived_at != () { fail("This vehicle is archived"); }
+  let f = i::find(table("inspection_form"), args.form);
+  if f == () { fail("Pick an inspection form"); }
+  let p = i::form_problem(#{ types: table("vehicle_type"), groups: table("vehicle_group") }, f, v);
+  if p != "" { fail(p); }
+  // a draft of mine for the same vehicle and form
+  for d in table("inspection").where("vehicle", v.id).where("form", f.id).where("status", "draft").list() {
+    if i::bare(d.inspector) == i::bare(me) { return #{ inspection: d.id.to_string(), resumed: true }; }
+  }
+  let row = #{ vehicle: v.id, form: f.id, status: "draft", started_at: now() };
+  if me != () { row.inspector = me; }
+  let id = table("inspection").insert(row);
+  // the answers carry the inspection's keys for the role rule: private while a draft
+  let k = if me == () { "desktop" } else { i::bare(me) };
+  for it in table("inspection_item").where("form", f.id).where("active", true).sort("position", "asc").list() {
+    if it.kind == "section" { continue; }
+    table("inspection_answer").insert(#{ inspection: id, item: it.id, position: it.position, label: it.label, kind: it.kind,
+                                         inspector_key: k, draft_of: k });
+  }
+  #{ inspection: id.to_string(), resumed: false }

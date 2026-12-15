@@ -15,7 +15,13 @@ fn save_problem(record, stored) {
     if record.due_meter != () && record.due_meter.to_float() < 0.0 { return "The due meter can't be negative"; }
     if stored != () && stored.status != () && stored.status != "open" && record.status != "open" {
         let reimport = record.source == "fleetio" && record.fleetio_synced_at != stored.fleetio_synced_at;
-        if !reimport { return `Issue #${stored.number} is ${stored.status}. Reopen it to make changes.`; }
+        // chunk 09: deleting an inspection clears its links on the issues it opened
+        let only_links = true;
+        for k in record.keys() {
+            if ["inspection", "inspection_answer", "updated_at"].contains(k) { continue; }
+            if record[k] != stored[k] { only_links = false; break; }
+        }
+        if !reimport && !only_links { return `Issue #${stored.number} is ${stored.status}. Reopen it to make changes.`; }
     }
     ""
 }

@@ -40,6 +40,13 @@ body: |
     f_vmrs_reason: table("fleetio_vmrs_reason"), f_work_order_status: table("fleetio_work_order_status"),
     f_work_order: table("fleetio_work_order"), f_service_entry: table("fleetio_service_entry"),
     f_service_reminder: table("fleetio_service_reminder"),
+    // chunks 08/09
+    renewal_type: table("renewal_type"), renewal: table("renewal"),
+    f_vehicle_renewal_type: table("fleetio_vehicle_renewal_type"), f_contact_renewal_type: table("fleetio_contact_renewal_type"),
+    f_vehicle_renewal: table("fleetio_vehicle_renewal"), f_contact_renewal: table("fleetio_contact_renewal"),
+    inspection_form: table("inspection_form"), inspection_item: table("inspection_item"), inspection: table("inspection"),
+    inspection_answer: table("inspection_answer"), inspection_schedule: table("inspection_schedule"),
+    f_submitted_inspection: table("fleetio_submitted_inspection"), f_inspection_schedule: table("fleetio_inspection_schedule"),
   };
   if !fi::areas().contains(args.area) { fail(`Unknown import area "${args.area}"`); }
   let full = args.full == true;

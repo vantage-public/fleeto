@@ -11,6 +11,12 @@ profiles:
   # local: true starts the `start: auto` workflows (chunk 07's notifications) when the desktop
   # opens the project on this machine
   local: { env_file: .env, local: true }
+# chunk 09: signed upload URLs for inspection photos and signatures (start_answer_upload). The
+# web app keeps only the path of the URL, so base_url matters only for other clients. The key is
+# a profile secret: SECRET_FILES_ROUTE_KEY (32+ random bytes) in the profile's env file.
+files_route:
+  base_url: ${profile.api_public_url}
+  secret: ${secret.files_route_key}
 session:
   table: session
   identity: app_user

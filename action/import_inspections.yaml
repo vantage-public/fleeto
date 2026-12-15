@@ -1,0 +1,10 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# Imports Fleetio's submitted inspections with their answers, rebuilding each form and its items from them (after vehicles, contacts and issues) (chunk 09). See action/import_area.yaml.
+kind: script
+label: Import inspections
+icon: Download
+params:
+  full: { type: bool, required: false, label: Full re-import }
+body: |
+  if !(session.is_desktop() || session.role == "admin") { fail("Only an admin can import from Fleetio"); }
+  actions.import_area(#{ area: "inspections", full: args.full == true })

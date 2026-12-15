@@ -22,6 +22,7 @@ fn areas() { ["vehicle_groups", "vehicle_statuses", "vehicle_types", "fuel_types
                "expense_types", "expense_entries", "fuel_entries",
                "issue_priorities", "faults", "issues",
                "vmrs_codes", "service_tasks", "work_order_statuses", "service_reminders", "work_orders", "service_entries",
+               "renewal_types", "renewals", "inspections", "inspection_schedules",
                "comments"] }
 
 fn area_label(area) {
@@ -49,6 +50,10 @@ fn area_label(area) {
         "service_reminders" => "Service reminders",
         "work_orders" => "Work orders",
         "service_entries" => "Service entries",
+        "renewal_types" => "Renewal types",
+        "renewals" => "Renewals",
+        "inspections" => "Inspections",
+        "inspection_schedules" => "Inspection schedules",
         "pull_vehicle" => "Pull one vehicle",
         _ => area
     }
@@ -80,6 +85,11 @@ fn fleetio_path(area) {
         "service_reminders" => "service_reminders",
         "work_orders" => "work_orders",
         "service_entries" => "service_entries",
+        // chunks 08/09: two Fleetio lists count as one area ("+" joins them)
+        "renewal_types" => "vehicle_renewal_types+contact_renewal_types",
+        "renewals" => "vehicle_renewal_reminders+contact_renewal_reminders",
+        "inspections" => "submitted_inspection_forms",
+        "inspection_schedules" => "inspection_schedules",
         _ => ()
     }
 }
@@ -374,6 +384,9 @@ fn map_issue(f, units, at, default_priority) {
     m.due_meter = meter(f.due_meter_value, unit);
     m.resolved_at = f.resolved_at;
     m.closed_at = f.closed_at;
+    // chunk 09: an issue a failed inspection item opened points at its inspection (linked to
+    // the answer when the inspection is imported, lib: import_inspections)
+    m.inspection = link("inspection", f.submitted_inspection_form_id);
     m
 }
 
@@ -390,6 +403,7 @@ fn comment_parent(kind) {
         "WorkOrder" => "work_order",
         "ServiceEntry" => "service_entry",
         "ServiceReminder" => "service_reminder",
+        "SubmittedInspectionForm" => "inspection",
         _ => ()
     }
 }
@@ -649,6 +663,8 @@ fn run_area(t, area, full) {
                 c.fetched = src.len();
                 let kept = #{};
                 for f in src {
+                    // a remark on an inspection answer is imported with the answer (chunk 09)
+                    if f.commentable_type == "SubmittedInspectionItem" { continue; }
                     let col = comment_parent(f.commentable_type);
                     if col == () {
                         kept[f.commentable_type] = (kept[f.commentable_type] ?? 0) + 1;
@@ -731,6 +747,31 @@ fn run_area(t, area, full) {
                 let src = if after == () { t.f_service_entry.list() } else { t.f_service_entry.where("updated_after", after).list() };
                 c.fetched = src.len();
                 c = import_service_entries(t, run_id, area, src, units, at, c);
+            }
+            // ---------- chunks 08 / 09 ----------
+            "renewal_types" => {
+                let r = import_renewal_types(t, run_id, area, at, c);
+                c = r.c;
+                message = r.message;
+            }
+            "renewals" => {
+                let vs = if after == () { t.f_vehicle_renewal.list() } else { t.f_vehicle_renewal.where("updated_after", after).list() };
+                let cs = if after == () { t.f_contact_renewal.list() } else { t.f_contact_renewal.where("updated_after", after).list() };
+                c.fetched = vs.len() + cs.len();
+                c = import_renewals(t, run_id, area, vs, cs, at, c);
+            }
+            "inspections" => {
+                let units = units_of(t.f_vehicle.list());
+                let src = if after == () { t.f_submitted_inspection.list() } else { t.f_submitted_inspection.where("updated_after", after).list() };
+                c.fetched = src.len();
+                c = import_inspections(t, run_id, area, src, units, at, c);
+            }
+            "inspection_schedules" => {
+                let src = if after == () { t.f_inspection_schedule.list() } else { t.f_inspection_schedule.where("updated_after", after).list() };
+                c.fetched = src.len();
+                let r = import_inspection_schedules(t, run_id, area, src, at, c);
+                c = r.c;
+                message = r.message;
             }
             _ => { message = `Unknown import area ${area}`; }
         }
@@ -1115,6 +1156,265 @@ fn import_service_entries(t, run_id, area, src, units, at, c) {
     c
 }
 
+// ---------- chunk 08: renewals ----------
+
+// Fleetio's vehicle and contact renewal types. A type whose name matches one of ours (same
+// subject, case-insensitive) becomes that row (it keeps our interval and expense type); the
+// rest are added as renewal_type:fv<id> / fc<id>.
+fn import_renewal_types(t, run_id, area, at, c) {
+    let pairs = [["vehicle", "fv", t.f_vehicle_renewal_type.list()], ["contact", "fc", t.f_contact_renewal_type.list()]];
+    for p in pairs {
+        c.fetched += p[2].len();
+        for f in p[2] {
+            let mine = ();
+            for r in t.renewal_type.where("applies_to", p[0]).list() {
+                if r.fleetio_id == f.id || (r.fleetio_id == () && r.name.to_lower() == f.name.to_lower()) { mine = r; break; }
+            }
+            let row = #{ name: f.name, applies_to: p[0], fleetio_id: f.id, fleetio_synced_at: at };
+            try {
+                if mine == () {
+                    row.source = "fleetio";
+                    let k = `${p[1]}${f.id}`;
+                    let existed = t.renewal_type.get(k) != ();
+                    t.renewal_type.upsert(k, row);
+                    if existed { c.updated += 1; } else { c.created += 1; }
+                } else {
+                    t.renewal_type.patch(mine.id, row);
+                    c.updated += 1;
+                }
+            } catch (e) {
+                c.failed += 1;
+                err_row(t, run_id, area, f.id, e.to_string());
+            }
+        }
+    }
+    #{ c: c, message: "" }
+}
+
+// Renewal type ids by Fleetio id, per subject: #{ vehicle: #{ "828364": "renewal_type:insurance" }, contact: … }
+fn renewal_type_map(types) {
+    let m = #{ vehicle: #{}, contact: #{} };
+    for r in types.list() {
+        if r.fleetio_id != () { m[r.applies_to][r.fleetio_id.to_string()] = r.id.to_string(); }
+    }
+    m
+}
+
+fn map_renewal(f, subject, type_id, at) {
+    let m = common(f, at);
+    m.renewal_type = type_id;
+    m[subject] = link(subject, f[`${subject}_id`]);
+    // the due date as Fleetio's screen shows it: the date part, in its own offset
+    m.next_due_date = date_only(f.next_due_at);
+    m.due_soon = f.due_soon_time_threshold_interval ?? 3;
+    let u = f.due_soon_time_threshold_frequency ?? "weeks";
+    if u == "years" { m.due_soon = m.due_soon * 12; u = "months"; }
+    m.due_soon_unit = if ["days", "weeks", "months"].contains(u) { u } else { "weeks" };
+    m.active = f.active != false;
+    m.notify = true;
+    m
+}
+
+// Vehicle renewals `vs` and contact renewals `cs` -> renewal:fv<id> / renewal:fc<id>.
+fn import_renewals(t, run_id, area, vs, cs, at, c) {
+    let types = renewal_type_map(t.renewal_type);
+    for p in [["vehicle", "fv", vs, t.vehicle], ["contact", "fc", cs, t.contact]] {
+        let subject = p[0];
+        for f in p[2] {
+            let sid = f[`${subject}_id`];
+            let tid = types[subject][f[`${subject}_renewal_type_id`].to_string()];
+            if p[3].get(key(sid)) == () { c.failed += 1; err_row(t, run_id, area, f.id, `${if subject == "vehicle" { "Vehicle" } else { "Contact" }} ${sid} isn't imported yet; import ${subject}s first`); continue; }
+            if tid == () { c.failed += 1; err_row(t, run_id, area, f.id, "Its renewal type isn't imported yet; import renewal types first"); continue; }
+            c = put_keyed(t.renewal, t.errors, run_id, area, f.id, `${p[1]}${f.id}`, map_renewal(f, subject, tid, at), c);
+        }
+    }
+    c
+}
+
+// ---------- chunk 09: inspections ----------
+
+fn item_kind(fleetio_type) {
+    switch fleetio_type {
+        "InspectionMeterEntryItem" => "meter",
+        "InspectionPassFailItem" => "pass_fail",
+        "InspectionNumericItem" => "number",
+        "InspectionDropdownItem" => "dropdown",
+        "InspectionFreeTextItem" => "text",
+        "InspectionPhotoItem" => "photo",
+        "InspectionSignatureItem" => "signature",
+        "InspectionDateTimeItem" => "date",
+        "InspectionSectionItem" => "section",
+        _ => "text"
+    }
+}
+
+// An item definition copied inside a submission -> our inspection_item row.
+fn map_item(d, form_id, n, at) {
+    let kind = item_kind(d.type);
+    let m = #{ form: form_id, position: n, kind: kind, label: d.label ?? `Item ${n}`, required: true, active: true,
+               fleetio_synced_at: at, source: "fleetio" };
+    if kind == "pass_fail" {
+        m.pass_label = d.pass_label ?? "Pass";
+        m.fail_label = d.fail_label ?? "Fail";
+        m.allow_na = d.na_label != () && d.na_label != "";
+    }
+    if kind == "number" { m.min = num(d.numeric_range_min); m.max = num(d.numeric_range_max); }
+    if kind == "dropdown" {
+        let opts = d.dropdown_options ?? [];
+        opts.sort(|a, b| (a.position ?? 0) - (b.position ?? 0));
+        let all = opts.map(|o| o.label);
+        let bad = opts.filter(|o| o.fail_if_chosen == true).map(|o| o.label);
+        m.choices = all.reduce(|acc, x| if acc == () { x } else { acc + "\n" + x });
+        m.fail_choices = bad.reduce(|acc, x| if acc == () { x } else { acc + "\n" + x });
+    }
+    m
+}
+
+// A submitted item -> our answer row (values, remark, graded result).
+fn map_answer(it, item, insp_id, item_id, n, unit, at) {
+    import "inspection" as ins;
+    let r = it.result ?? #{};
+    let a = #{ inspection: insp_id, item: item_id, position: n, label: item.label, kind: item.kind,
+               draft_of: "-", fleetio_id: it.id, fleetio_synced_at: at, source: "fleetio" };
+    switch item.kind {
+        "pass_fail" => {
+            a.value_text = r.label;
+            a.choice = if r.label == () { () } else if r.label == item.fail_label { "fail" } else if r.label == item.pass_label { "pass" } else { "na" };
+        }
+        "number" => { a.value_number = num(r.value); }
+        "meter" => { a.value_number = meter(it.meter_entry_value, unit); }
+        "dropdown" => { a.value_text = r.label; }
+        "date" => { a.value_date = r.value ?? r.date ?? r.datetime; }
+        "photo" => { a.fleetio_file_url = r.file_url; }
+        _ => { a.value_text = r.text; }
+    }
+    if a.fleetio_file_url == () {
+        let imgs = it.images ?? [];
+        if imgs.len() > 0 && type_of(imgs[0]) == "map" { a.fleetio_file_url = imgs[0].full_url ?? imgs[0].url; }
+    }
+    let remarks = (it.comments ?? []).map(|x| x.comment).filter(|x| x != () && x != "");
+    a.remark = remarks.reduce(|acc, x| if acc == () { x } else { acc + "\n" + x });
+    a.result = ins::grade(item, a);
+    a.remove("choice");
+    a
+}
+
+// Submissions (with their items) -> the form and its items (rebuilt from the copies Fleetio
+// keeps in each submission: its API doesn't give a form's items), inspection:f<id>, its answers
+// inspection_answer:f<item id>, and the links to the issues Fleetio opened for its failures.
+fn import_inspections(t, run_id, area, src, units, at, c) {
+    for f in src {
+        if t.vehicle.get(key(f.vehicle_id)) == () { c.failed += 1; err_row(t, run_id, area, f.id, `Vehicle ${f.vehicle_id} isn't imported yet; import vehicles first`); continue; }
+        if f.form_id == () { c.failed += 1; err_row(t, run_id, area, f.id, "The submission names no inspection form"); continue; }
+        let u = units[f.vehicle_id.to_string()];
+        let unit = if u == () { "km" } else { u.primary };
+        let form_id = link("inspection_form", f.form_id);
+        try {
+            let had = t.inspection_form.get(key(f.form_id));
+            let row = #{ title: f.form_title, description: f.form_description, fleetio_id: f.form_id, fleetio_synced_at: at, source: "fleetio" };
+            if had == () { row.creates_issues = true; }
+            t.inspection_form.upsert(key(f.form_id), compact(row));
+        } catch (e) { c.failed += 1; err_row(t, run_id, area, f.id, `Form ${f.form_id}: ${e}`); continue; }
+        let items = parse_json(f.items_json ?? "{\"items\":[]}").items;
+        let insp_id = link("inspection", f.id);
+        let insp = #{ vehicle: link("vehicle", f.vehicle_id), form: form_id, status: "submitted",
+                      started_at: f.started_at ?? f.submitted_at, submitted_at: f.submitted_at,
+                      latitude: num(f.submitted_latitude), longitude: num(f.submitted_longitude),
+                      fleetio_id: f.id, fleetio_synced_at: at, source: "fleetio" };
+        if f.contact_id != () && t.contact.get(key(f.contact_id)) != () { insp.inspector = link("contact", f.contact_id); }
+        // grade first: a submitted inspection is written once per run (its hook refuses a
+        // second write with the same sync time)
+        let failed = [];
+        let rows = [];
+        let n = 0;
+        for it in items {
+            n += 1;
+            let ik = `f${f.form_id}_${n}`;
+            let item = map_item(it.inspection_item ?? #{}, form_id, n, at);
+            let a = map_answer(it, item, insp_id, `inspection_item:${ik}`, n, unit, at);
+            if item.kind == "meter" && a.value_number != () { insp.meter = a.value_number; }
+            if a.result == "fail" { failed.push(a.label); }
+            rows.push(#{ ik: ik, item: item, a: a, fid: it.id });
+        }
+        insp.failed_count = f.failed_items ?? failed.len();
+        if failed.len() > 0 { insp.failed_labels = failed.reduce(|acc, x| if acc == () { x } else { acc + ", " + x }); }
+        let before = c.failed;
+        c = put(t.inspection, t.errors, run_id, area, f.id, insp, c);
+        if c.failed > before { continue; }
+        for r in rows {
+            let item = r.item;
+            let a = r.a;
+            a.inspector_key = if insp.inspector == () { "desktop" } else { bare(insp.inspector) };
+            let it = #{ id: r.fid };
+            try { t.inspection_item.upsert(r.ik, compact(item)); }
+            catch (e) { err_row(t, run_id, area, f.id, `Item ${item.label}: ${e}`); }
+            try { t.inspection_answer.upsert(key(it.id), compact(a)); }
+            catch (e) { err_row(t, run_id, area, f.id, `Answer ${item.label}: ${e}`); continue; }
+            // the issue Fleetio opened for this failure: "[Inspection Item] <label> [Answer] …"
+            if a.result == "fail" {
+                for iss in t.issue.where("inspection", insp_id).list() {
+                    if !iss.summary.starts_with(`[Inspection Item] ${a.label} [`) { continue; }
+                    try {
+                        t.inspection_answer.patch(key(it.id), #{ issue: iss.id, fleetio_synced_at: at });
+                        t.issue.patch(iss.id, #{ inspection_answer: link("inspection_answer", it.id), origin: "inspection", fleetio_synced_at: at });
+                    } catch (e) { err_row(t, run_id, area, f.id, `Issue link: ${e}`); }
+                    break;
+                }
+            }
+        }
+    }
+    c
+}
+
+// "Daily with no reminder currently set" -> #{ every: 1, unit: "days" }; () when unreadable.
+fn parse_rule(text) {
+    if text == () { return (); }
+    let s = text.to_lower();
+    let first = s.split(" ")[0];
+    switch first {
+        "daily" => #{ every: 1, unit: "days" },
+        "weekly" => #{ every: 1, unit: "weeks" },
+        "monthly" => #{ every: 1, unit: "months" },
+        "yearly" | "annually" => #{ every: 1, unit: "years" },
+        "every" => {
+            let w = s.split(" ");
+            if w.len() < 3 { return (); }
+            let n = parse_int(w[1]);
+            let u = w[2];
+            if u.starts_with("day") { #{ every: n, unit: "days" } }
+            else if u.starts_with("week") { #{ every: n, unit: "weeks" } }
+            else if u.starts_with("month") { #{ every: n, unit: "months" } }
+            else if u.starts_with("year") { #{ every: n, unit: "years" } }
+            else { () }
+        }
+        _ => ()
+    }
+}
+
+// Active schedules -> inspection_schedule:f<id> (Fleetio's inactive rows are skipped).
+fn import_inspection_schedules(t, run_id, area, src, at, c) {
+    let skipped = 0;
+    let unread = 0;
+    for f in src {
+        if f.active != true { skipped += 1; continue; }
+        if t.vehicle.get(key(f.vehicle_id)) == () { c.failed += 1; err_row(t, run_id, area, f.id, `Vehicle ${f.vehicle_id} isn't imported yet; import vehicles first`); continue; }
+        if t.inspection_form.get(key(f.inspection_form_id)) == () { c.failed += 1; err_row(t, run_id, area, f.id, `Form ${f.inspection_form_id} has no inspections in Fleetio, so it can't be imported; recreate it in Fleeto`); continue; }
+        let rule = parse_rule(f.recurring_rule_description);
+        let m = common(f, at);
+        m.form = link("inspection_form", f.inspection_form_id);
+        m.vehicle = link("vehicle", f.vehicle_id);
+        if rule == () { unread += 1; m.every = 1; m.unit = "days"; m.active = false; }
+        else { m.every = rule.every; m.unit = rule.unit; m.active = true; }
+        m.starts_on = date_only(f.recurring_schedule_start_at ?? f.created_at);
+        m.last_inspected_on = date_only(f.last_inspected_at);
+        if f.last_submission_id != () && t.inspection.get(key(f.last_submission_id)) != () { m.last_inspection = link("inspection", f.last_submission_id); }
+        m.notify = true;
+        c = put(t.inspection_schedule, t.errors, run_id, area, f.id, m, c);
+    }
+    // Fleetio's inactive rows (one per vehicle and form) are skipped silently: they aren't schedules
+    #{ c: c, message: if unread > 0 { `${unread} schedules with an interval Fleeto can't read imported switched off` } else { "" } }
+}
+
 // ---------- one vehicle ----------
 
 // Refreshes one vehicle and its meter history from Fleetio (scope = the vehicle's id).
@@ -1163,6 +1463,14 @@ fn pull_vehicle(t, vehicle_id, fid) {
             c = import_reminders(t, run_id, "service_reminders", rem, units, at, c).c;
             c = import_work_orders(t, run_id, "work_orders", wos, units, at, c);
             c = import_service_entries(t, run_id, "service_entries", ses, units, at, c);
+            // chunks 08/09: its renewals, inspections (with their forms) and schedules
+            let vr = t.f_vehicle_renewal.where("vehicle_id", fid).list();
+            let si = t.f_submitted_inspection.where("vehicle_id", fid).list();
+            let sc = t.f_inspection_schedule.where("vehicle_id", fid).list();
+            c.fetched += vr.len() + si.len() + sc.len();
+            c = import_renewals(t, run_id, "renewals", vr, [], at, c);
+            c = import_inspections(t, run_id, "inspections", si, units, at, c);
+            c = import_inspection_schedules(t, run_id, "inspection_schedules", sc, at, c).c;
         }
     } catch (e) {
         message = e.to_string();

@@ -18,6 +18,7 @@ import { COUNTRIES } from "@/components/ContactForm";
 import { Button } from "@/components/ui/button";
 import { Badge, Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { RenewalOverdueBadge, SubjectRenewals } from "./Renewals";
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -152,7 +153,22 @@ export const ContactProfile = observer(() => {
         <TabsList>
           <TabsTrigger value="overview">Overview</TabsTrigger>
           <TabsTrigger value="assignments">Vehicle Assignments</TabsTrigger>
+          <TabsTrigger value="renewals">
+            Renewals <RenewalOverdueBadge kind="contact" id={c.id} />
+          </TabsTrigger>
         </TabsList>
+        <TabsContent value="renewals" className="pt-4">
+          <Card>
+            {manage && (
+              <div className="flex justify-end border-b border-border p-2">
+                <Button size="sm" variant="outline" asChild>
+                  <Link to={`/contact-renewals/new?contact=${encodeURIComponent(c.id)}`}>Add renewal</Link>
+                </Button>
+              </div>
+            )}
+            <SubjectRenewals kind="contact" id={c.id} />
+          </Card>
+        </TabsContent>
         <TabsContent value="overview" className="grid gap-4 pt-4 lg:grid-cols-2">
           <Card>
             <CardHeader>

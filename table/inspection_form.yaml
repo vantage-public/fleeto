@@ -1,0 +1,48 @@
+# yaml-language-server: $schema=./table-schema-1.json
+# An inspection form (a checklist): its items in order, who may use it (a vehicle type and / or a
+# group, else every vehicle) and whether each failed item opens an issue (Fleetio's default
+# workflow, as one switch). Archived forms can't be started; their history stays.
+# agents/chunks/09-inspections/notes/inspection-forms.md
+datasource: fleeto
+title: Inspection form
+columns:
+  id: { type: string, flags: [id] }
+  title: { type: string, flags: [mandatory, title, searchable] }
+  description: { type: string }
+  color: { type: string, enum: [blue, green, orange, red, purple, teal, grey] }
+  creates_issues: { type: bool, label: Create an issue for each failed item, default: true }
+  vehicle_type: { type: string, label: Vehicle type, references: { table: vehicle_type, kind: has_one, name: vehicle_type } }
+  vehicle_type.name: { type: string, label: Vehicle type }
+  group: { type: string, references: { table: vehicle_group, kind: has_one, name: group } }
+  group.name: { type: string, label: Group }
+  archived_at: { type: timestamp, label: Archived, time_precision: minutes }
+  item_count: { type: int, label: Items, rollup: { relation: items, op: count, where: { active: true } } }
+  submission_count: { type: int, label: Submissions, rollup: { relation: inspections, op: count, where: { status: submitted } } }
+  schedule_count: { type: int, label: Schedules, rollup: { relation: schedules, op: count } }
+  source: { type: string, enum: [fleeto, fleetio], default: fleeto }
+  fleetio_id: { type: int, label: Fleetio ID }
+  fleetio_synced_at: { type: timestamp, label: Synced from Fleetio, time_precision: minutes }
+  created_at: { type: timestamp, label: Created, time_precision: minutes }
+  updated_at: { type: timestamp, label: Updated, time_precision: minutes }
+references:
+  items: { table: inspection_item, kind: has_many, foreign_key: form }
+  inspections: { table: inspection, kind: has_many, foreign_key: form }
+  schedules: { table: inspection_schedule, kind: has_many, foreign_key: form }
+hook:
+  normalise: |
+    import "stamp" as s;
+    if record.title != () { let x = record.title.to_string(); x.trim(); record.title = x; }
+    if op == "insert" && record.creates_issues == () { record.creates_issues = true; }
+    s::stamp(record, op, now())
+  validate: |
+    import "inspection" as i;
+    if i::blank(record.title) { throw "Give the form a title"; }
+    let me = if op == "insert" { "" } else { i::bare(stored.id) };
+    for o in table("inspection_form").list() {
+      if i::bare(o.id) != me && o.title.to_lower() == record.title.to_lower() { throw `A form called ${record.title} already exists`; }
+    }
+  before_delete: |
+    let n = table("inspection").where("form", id).count();
+    if n > 0 { throw `${row.title} has ${n} inspections; archive it instead`; }
+    let k = table("inspection_item").where("form", id).count();
+    if k > 0 { throw `Remove ${row.title}'s ${k} items first, or archive it`; }

@@ -53,6 +53,10 @@ export const NOTIFICATION_KIND: Record<string, string> = {
   issue_resolved: "Issue resolved",
   issue_closed: "Issue closed",
   work_order_assigned: "Work order assigned",
+  renewal_due_soon: "Renewal due soon",
+  renewal_overdue: "Renewal overdue",
+  inspection_due_soon: "Inspection due",
+  inspection_overdue: "Inspection overdue",
 };
 
 export type Unit = "days" | "weeks" | "months" | "years";

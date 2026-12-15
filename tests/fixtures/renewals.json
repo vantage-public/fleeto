@@ -174,7 +174,8 @@
    "due_soon_date": "2026-12-08",
    "active": true,
    "notify": true,
-   "source": "fleeto"
+   "source": "fleeto",
+   "contact_key": ""
   },
   {
    "id": "renewal:truck_reg",
@@ -187,7 +188,8 @@
    "active": true,
    "notify": true,
    "source": "fleetio",
-   "fleetio_id": 3622877
+   "fleetio_id": 3622877,
+   "contact_key": ""
   },
   {
    "id": "renewal:van_emission",
@@ -199,7 +201,8 @@
    "due_soon_date": "2026-10-17",
    "active": false,
    "notify": true,
-   "source": "fleeto"
+   "source": "fleeto",
+   "contact_key": ""
   },
   {
    "id": "renewal:jacob_medical",
@@ -211,7 +214,8 @@
    "due_soon_date": "2026-11-19",
    "active": true,
    "notify": true,
-   "source": "fleeto"
+   "source": "fleeto",
+   "contact_key": "jacob"
   }
  ]
 }

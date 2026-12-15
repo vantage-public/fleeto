@@ -3,11 +3,11 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, NavLink, useNavigate } from "react-router";
 import { observer, useCollection } from "@vantage-ui/client/react";
-import { Bell, ChevronDown, CircleAlert, Database, Fuel, Gauge, LogOut, MapPin, Menu, Search, Settings, Store, Truck, Users, Wrench, X } from "lucide-react";
+import { Bell, ChevronDown, CircleAlert, ClipboardCheck, Database, Fuel, Gauge, LogOut, MapPin, Menu, Search, Settings, Store, Truck, Users, Wrench, X } from "lucide-react";
 import { BellButton, NotificationList } from "./Reminders";
 import { useMyNotifications, useOpenNotification } from "@/pages/Reminders";
 import { cn } from "@/lib/utils";
-import { vehicleLine } from "@/lib/format";
+import { dateTime, vehicleLine } from "@/lib/format";
 import { isAdmin, signOut, useUser } from "@/auth";
 import { useDb, vehicleRow } from "@/data";
 import { StatusDot } from "./fleet";
@@ -49,7 +49,17 @@ export const NAV: NavSection[] = [
       { to: "/expenses", label: "Expense History", roles: ["admin", "manager"] },
     ],
   },
-  // chunks 02–05, in Fleetio's sidebar order
+  // chunks 02–09, in Fleetio's sidebar order
+  {
+    label: "Inspections",
+    icon: ClipboardCheck,
+    items: [
+      { to: "/inspections", label: "Inspection History" },
+      { to: "/inspections/failures", label: "Item Failures", roles: SERVICE_ROLES },
+      { to: "/inspections/schedules", label: "Schedules", roles: SERVICE_ROLES },
+      { to: "/inspection-forms", label: "Forms", roles: ["admin", "manager"] },
+    ],
+  },
   {
     label: "Issues",
     icon: CircleAlert,
@@ -63,7 +73,12 @@ export const NAV: NavSection[] = [
   {
     label: "Reminders",
     icon: Bell,
-    items: [{ to: "/service-reminders", label: "Service Reminders", roles: SERVICE_ROLES }],
+    items: [
+      { to: "/service-reminders", label: "Service Reminders", roles: SERVICE_ROLES },
+      // chunk 08: drivers read vehicle renewals and their own contact renewals
+      { to: "/vehicle-renewals", label: "Vehicle Renewals" },
+      { to: "/contact-renewals", label: "Contact Renewals" },
+    ],
   },
   {
     label: "Service",
@@ -126,6 +141,7 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
             <NavLink
               key={i.to}
               to={i.to}
+              end={i.to === "/inspections"}
               onClick={onNavigate}
               className={({ isActive }) =>
                 cn(
@@ -152,6 +168,8 @@ const OtherResults = observer(({ q, onPick }: { q: string; onPick: (path: string
   const issues = useCollection(db.issues.where({ search_text: { like: q } }).sort("number", "desc").limit(5)).items;
   // chunk 06: work orders by number, vehicle or invoice ("#103"); drivers read none
   const workOrders = useCollection(db.work_orders.where({ search_text: { like: q } }).sort("number", "desc").limit(5)).items;
+  // chunk 09: submitted inspections by vehicle, form or failed item ("bsa104 lights")
+  const inspections = useCollection(db.inspections.where({ search_text: { like: q }, status: "submitted" }).sort("submitted_at", "desc").limit(5)).items;
   const item = (key: string, path: string, title: string | null, sub: string | null, kind: string) => (
     <li key={key}>
       <button
@@ -168,9 +186,10 @@ const OtherResults = observer(({ q, onPick }: { q: string; onPick: (path: string
       </button>
     </li>
   );
-  if (contacts.length + vendors.length + issues.length + workOrders.length === 0) return null;
+  if (contacts.length + vendors.length + issues.length + workOrders.length + inspections.length === 0) return null;
   return (
     <ul className="border-t border-border">
+      {inspections.map((i) => item(i.id, `/inspections/${encodeURIComponent(i.id)}`, `${i["vehicle.name"] ?? ""} · ${i["form.title"] ?? ""}`, `${dateTime(i.submitted_at)}${i.failed_labels ? ` · failed: ${i.failed_labels}` : ""}`, "Inspection"))}
       {workOrders.map((w) => item(w.id, `/work-orders/${encodeURIComponent(w.id)}`, `Work order #${w.number}`, `${w["vehicle.name"] ?? ""} · ${w["status.name"] ?? ""}`, "Work order"))}
       {issues.map((i) => item(i.id, `/issues/${encodeURIComponent(i.id)}`, `#${i.number} ${i.summary ?? ""}`, `${i["vehicle.name"] ?? ""} · ${i.status ?? ""}`, "Issue"))}
       {contacts.map((c) => item(c.id, `/contacts/${encodeURIComponent(c.id)}`, c.name, c.email, "Contact"))}
@@ -225,8 +244,8 @@ function GlobalSearch() {
       <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
       <input
         type="search"
-        aria-label="Search vehicles, work orders, issues, contacts and vendors"
-        placeholder="Search vehicles, work orders, issues, contacts, vendors"
+        aria-label="Search vehicles, inspections, work orders, issues, contacts and vendors"
+        placeholder="Search vehicles, inspections, issues, contacts…"
         value={q}
         onChange={(e) => {
           setQ(e.target.value);

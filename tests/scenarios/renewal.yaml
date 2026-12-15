@@ -94,7 +94,7 @@ scenarios:
     steps:
       - step: The truck's insurance is renewed today for a year, costing 1,240 EUR
         do:
-          record: "renewal:truck_ins"
+          record: $truck_ins
           action: renew
           args: { renewed_on: "2026-12-15", next_due_date: "2027-12-29", cost: 1240.0, note: "Policy 77-1234" }
         assert:
@@ -116,7 +116,7 @@ scenarios:
         what_if: [renew-backwards, renew-without-date, renew-switched-off, cost-without-expense-type, cost-on-contact]
       - step: Jacob's medical card is renewed without a cost; no expense
         do:
-          record: "renewal:jacob_medical"
+          record: $jacob_medical
           action: renew
           args: { renewed_on: "2026-12-15", next_due_date: "2028-12-15" }
         assert:
@@ -127,33 +127,33 @@ scenarios:
   renew-backwards:
     steps:
       - step: The next due date is before the renewal date
-        do: { record: "renewal:truck_ins", action: renew, args: { renewed_on: "2026-12-15", next_due_date: "2026-12-01" } }
+        do: { record: $truck_ins, action: renew, args: { renewed_on: "2026-12-15", next_due_date: "2026-12-01" } }
         fails: "The next due date must be after the renewal date"
 
   renew-without-date:
     steps:
       - step: No next due date
-        do: { record: "renewal:truck_ins", action: renew, args: { renewed_on: "2026-12-15" } }
+        do: { record: $truck_ins, action: renew, args: { renewed_on: "2026-12-15" } }
         fails: "Pick the next due date"
 
   renew-switched-off:
     steps:
       - step: The van's emission test renewal is switched off
-        do: { record: "renewal:van_emission", action: renew, args: { renewed_on: "2026-12-15", next_due_date: "2028-12-15" } }
+        do: { record: $van_emission, action: renew, args: { renewed_on: "2026-12-15", next_due_date: "2028-12-15" } }
         fails: "This renewal is switched off"
 
   cost-without-expense-type:
     steps:
       - step: The emission test type has no expense type, so its cost can't be booked
-        do: |
-          table("renewal").patch("renewal:van_emission", #{ active: true });
-          actions.renew(table("renewal").get("renewal:van_emission"), #{ renewed_on: "2026-12-15", next_due_date: "2028-11-07", cost: 80.0 })
+        before: |
+          set("renewal", "renewal:van_emission", #{ active: true });
+        do: { record: $van_emission, action: renew, args: { renewed_on: "2026-12-15", next_due_date: "2028-11-07", cost: 80.0 } }
         fails: "Set an expense type on Emission Test to book its cost"
 
   cost-on-contact:
     steps:
       - step: A cost on a contact renewal
-        do: { record: "renewal:jacob_medical", action: renew, args: { renewed_on: "2026-12-15", next_due_date: "2028-12-15", cost: 60.0 } }
+        do: { record: $jacob_medical, action: renew, args: { renewed_on: "2026-12-15", next_due_date: "2028-12-15", cost: 60.0 } }
         fails: "Costs are booked for vehicle renewals only"
 
   notices:
@@ -161,20 +161,20 @@ scenarios:
     clock: 2026-12-15T07:00:00Z
     steps:
       - step: The morning scan reaches Jacob's overdue medical card
-        do: { record: "renewal:jacob_medical", action: notify_renewal }
+        do: { record: $jacob_medical, action: notify_renewal }
         assert:
           # the admin, the manager (no group) and Jacob himself
           - medical_notices.count() == 3
           - medical_notices.where("recipient", jacob.id).count() == 1
           - medical_notices.first().title == "Medical Card overdue for Jacob Silva"
           - jacob_medical.notified_status == "overdue"
-      - step: Again the same day: nothing new
+      - step: Again the same day, nothing new
         clock: +1h
-        do: { record: "renewal:jacob_medical", action: notify_renewal }
+        do: { record: $jacob_medical, action: notify_renewal }
         assert:
           - medical_notices.count() == 3
       - step: The truck's insurance is due soon; vehicle renewals go to the admin and the manager
-        do: { record: "renewal:truck_ins", action: notify_renewal }
+        do: { record: $truck_ins, action: notify_renewal }
         assert:
           - table("notification").where("renewal", truck_ins.id).where("kind", "renewal_due_soon").count() == 2
           - table("notification").where("renewal", truck_ins.id).first().title == "Insurance due soon on TRUCK-01"

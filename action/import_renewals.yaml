@@ -1,0 +1,10 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# Imports Fleetio's vehicle and contact renewal reminders (after vehicles, contacts and renewal types) (chunk 08). See action/import_area.yaml.
+kind: script
+label: Import renewals
+icon: Download
+params:
+  full: { type: bool, required: false, label: Full re-import }
+body: |
+  if !(session.is_desktop() || session.role == "admin") { fail("Only an admin can import from Fleetio"); }
+  actions.import_area(#{ area: "renewals", full: args.full == true })

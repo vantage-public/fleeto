@@ -1,0 +1,82 @@
+# Renewals (chunk 08): admin and manager write (the manager within Tennessee); technicians read
+# all; drivers read vehicle renewals and their own contact renewals (the demo driver has a
+# Medical Card and a Driving Licence; Jacob Silva, Alabama / Birmingham, has a Medical Card from
+# Fleetio, renewal:fc1720916). Renewal types: everyone reads, the office writes.
+app: fleeto
+table: renewal
+cases:
+  - name: admins read every renewal
+    as: office.admin
+    list: { count: { min: 100 } }
+
+  - name: technicians read every renewal
+    as: field.technician
+    list: { count: { min: 100 } }
+
+  - name: a driver reads their own medical card renewal
+    as: field.driver
+    record: { contact_key: demo_driver, renewal_type: "renewal_type:medical" }
+    read: { visible: true }
+
+  - name: a driver doesn't read another driver's medical card renewal
+    as: field.driver
+    record: { fleetio_id: 1720916 }
+    read: { visible: false }
+
+  - name: a driver reads vehicle renewals
+    as: field.driver
+    list: { count: { min: 20 }, where: { contact_key: "" } }
+
+  - name: a driver reads no contact renewal but their own
+    as: field.driver
+    list: { count: 0, where: { contact_key: f3908338 } }
+
+  - name: drivers can't renew or change renewals
+    as: field.driver
+    record: { contact_key: demo_driver, renewal_type: "renewal_type:medical" }
+    patch: { next_due_date: "2030-01-01" }
+    expect: { refused: "can't change renewals" }
+
+  - name: technicians can't add renewals
+    as: field.technician
+    insert: { renewal_type: "renewal_type:insurance", vehicle: "vehicle:f6031760", next_due_date: "2027-06-01" }
+    expect: { refused: "can't change renewals" }
+
+  - name: the Tennessee manager doesn't see a Birmingham driver's renewal
+    as: office.manager
+    record: { fleetio_id: 1720916 }
+    read: { visible: false }
+
+  - name: the Tennessee manager doesn't see a Georgia vehicle's insurance
+    as: office.manager
+    record: { fleetio_id: 3623082 }
+    read: { visible: false }
+
+  - name: admins change a renewal's due date
+    as: office.admin
+    record: { fleetio_id: 3623082 }
+    patch: { next_due_date: "2028-01-15" }
+    expect: allowed
+
+  - name: a limited manager without resolvable groups sees no renewals
+    as: limits.broken_manager
+    list: { count: 0 }
+
+  - name: everyone reads renewal types
+    as: field.driver
+    table: renewal_type
+    list: { count: { min: 7 } }
+
+  - name: technicians can't change renewal types
+    as: field.technician
+    table: renewal_type
+    record: { name: Insurance, applies_to: vehicle }
+    patch: { interval_months: 6 }
+    expect: { refused: "can't change renewal types" }
+
+  - name: managers can't delete renewal types
+    as: office.manager
+    table: renewal_type
+    record: { name: Certification, applies_to: contact }
+    delete: true
+    expect: { refused: "can't delete settings" }

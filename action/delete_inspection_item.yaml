@@ -1,0 +1,25 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# Removes an item from a form; an item with answers is switched off instead (the hook refuses its
+# delete). Admin and manager.
+kind: script
+table: inspection_item
+label: Remove item
+icon: Trash2
+atomic: true
+params:
+  id: { type: string, required: false }
+returns:
+  removed: { type: bool }
+body: |
+  import "inspection" as i;
+  if !(session.is_desktop() || ["admin", "manager"].contains(session.role)) {
+    fail(`Your role (${session.role}) can't change inspection forms`);
+  }
+  let it = if is_def_var("row") { row } else { i::find(table("inspection_item"), args.id) };
+  if it == () { fail("That item doesn't exist"); }
+  if table("inspection_answer").where("item", it.id).count() > 0 {
+    table("inspection_item").patch(it.id, #{ active: false });
+    return #{ removed: false };
+  }
+  table("inspection_item").delete(it.id);
+  #{ removed: true }

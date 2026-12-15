@@ -46,7 +46,11 @@ surreal:
       area.call("service_reminders", "Service reminders", 20, "service_reminder"),
       area.call("work_orders", "Work orders", 21, "work_order"),
       area.call("service_entries", "Service entries", 22, "service_entry"),
-      area.call("comments", "Comments", 23, "comment"),
+      area.call("renewal_types", "Renewal types", 23, "renewal_type"),
+      area.call("renewals", "Renewals", 24, "renewal"),
+      area.call("inspections", "Inspections", 25, "inspection"),
+      area.call("inspection_schedules", "Inspection schedules", 26, "inspection_schedule"),
+      area.call("comments", "Comments", 27, "comment"),
     ];
     surreal::select()
       .from(surreal::expr("[" + rows.reduce(|acc, r| if acc == () { r } else { acc + ", " + r }) + "]"))

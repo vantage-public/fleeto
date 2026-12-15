@@ -1,0 +1,41 @@
+# yaml-language-server: $schema=./table-schema-1.json
+# Settings > Renewal Types: what a vehicle or a contact must renew (Registration, Insurance, a
+# driving licence…), how often (suggests the next due date when renewing) and, for vehicles, the
+# expense type a renewal's cost is booked as. agents/chunks/08-renewals/notes/renewals.md
+datasource: fleeto
+title: Renewal type
+columns:
+  id: { type: string, flags: [id] }
+  name: { type: string, flags: [mandatory, title, searchable] }
+  applies_to: { type: string, label: For, flags: [mandatory], enum: [vehicle, contact] }
+  interval_months: { type: int, label: Renews every (months) }
+  expense_type: { type: string, label: Expense type, references: { table: expense_type, kind: has_one, name: expense_type } }
+  expense_type.name: { type: string, label: Expense type }
+  renewal_count: { type: int, label: Usage, rollup: { relation: renewals, op: count } }
+  source: { type: string, enum: [fleeto, fleetio], default: fleeto }
+  fleetio_id: { type: int, label: Fleetio ID }
+  fleetio_synced_at: { type: timestamp, label: Synced from Fleetio, time_precision: minutes }
+  created_at: { type: timestamp, label: Created, time_precision: minutes }
+  updated_at: { type: timestamp, label: Updated, time_precision: minutes }
+references:
+  renewals: { table: renewal, kind: has_many, foreign_key: renewal_type }
+hook:
+  normalise: |
+    import "stamp" as s;
+    if record.name != () { let n = record.name.to_string(); n.trim(); record.name = n; }
+    if record.applies_to == "contact" { record.expense_type = (); }
+    s::stamp(record, op, now())
+  validate: |
+    import "renewal" as rn;
+    if rn::blank(record.name) { throw "Enter a name"; }
+    if record.applies_to != "vehicle" && record.applies_to != "contact" { throw "Pick whether it is for vehicles or contacts"; }
+    if record.interval_months != () && record.interval_months.to_int() <= 0 { throw "Renews every must be at least 1 month"; }
+    let me = if op == "insert" { "" } else { rn::bare(stored.id) };
+    for o in table("renewal_type").where("applies_to", record.applies_to).list() {
+      if rn::bare(o.id) != me && o.name.to_lower() == record.name.to_lower() {
+        throw `${record.name} already exists for ${record.applies_to}s`;
+      }
+    }
+  before_delete: |
+    let n = table("renewal").where("renewal_type", id).count();
+    if n > 0 { throw `${row.name} is used by ${n} renewals`; }

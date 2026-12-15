@@ -1,0 +1,52 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# The daily renewal scan's step for one renewal (workflow/notify_due_renewals.yaml): when it is
+# due soon or overdue and that wasn't announced in the last 7 days, one notification to each
+# admin and manager of its vehicle, or, for a contact's renewal, to the contact (when they sign
+# in) and the admins and managers of their group; then the renewal records what it announced.
+# A second run the same day writes nothing. agents/chunks/08-renewals/notes/renewals.md
+kind: script
+table: renewal
+label: Send notifications
+icon: Bell
+returns:
+  sent: { type: int }
+  status: { type: string }
+body: |
+  import "reminder" as rm;
+  import "renewal" as rn;
+  import "notify" as nt;
+  if !(session.is_desktop() || ["admin", "manager"].contains(session.role)) {
+    fail(`Your role (${session.role}) can't send renewal notices`);
+  }
+  let r = row;
+  let status = rm::status(r, ());
+  let due = status == "due_soon" || status == "overdue";
+  let announced = r.notified_status == status && r.notified_at != () && date(r.notified_at) > now().add_days(-7);
+  let sent = 0;
+  let on_vehicle = r.vehicle != () && r.vehicle != "";
+  let people = if !due || announced { [] } else if on_vehicle {
+    nt::recipients_for_vehicle(#{ users: table("app_user"), groups: table("vehicle_group"), vehicles: table("vehicle") }, r.vehicle)
+  } else {
+    nt::recipients_for_contact(#{ users: table("app_user"), groups: table("vehicle_group"), contacts: table("contact") }, r.contact)
+  };
+  atomic {
+    if due && !announced && r.notify != false {
+      let ty = rn::find(table("renewal_type"), r.renewal_type);
+      let tname = if ty == () { "Renewal" } else { ty.name };
+      let who = rn::subject_name(#{ vehicles: table("vehicle"), contacts: table("contact") }, r);
+      let what = if status == "overdue" { "overdue" } else { "due soon" };
+      let title = if on_vehicle { `${tname} ${what} on ${who}` } else { `${tname} ${what} for ${who}` };
+      let t = #{ notifications: table("notification"), contacts: table("contact") };
+      for p in people {
+        let n = #{ recipient: p, kind: if status == "overdue" { "renewal_overdue" } else { "renewal_due_soon" },
+          title: title, message: `Due ${rn::day(r.next_due_date)} (${rn::days_text(r.next_due_date)}).`,
+          link: nt::path("renewals", "renewal", r.id), renewal: r.id, scheduled: true };
+        if on_vehicle { n.vehicle = r.vehicle; }
+        if nt::notify(t, n) { sent += 1; }
+      }
+      table("renewal").patch(r.id, #{ notified_status: status, notified_at: now() });
+    } else if r.notified_status != status {
+      table("renewal").patch(r.id, #{ notified_status: status });
+    }
+  };
+  #{ sent: sent, status: status }

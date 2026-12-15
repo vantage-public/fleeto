@@ -1,5 +1,5 @@
 # yaml-language-server: $schema=./menu-schema-1.json
-# Fleetio's sidebar order: Vehicles, …, Issues, …, Vendors, …, Fuel & Energy, Places, Contacts, …,
+# Fleetio's sidebar order: Vehicles, Inspections, Issues, Reminders, …, Vendors, …, Fuel & Energy, Places, Contacts, …,
 # Settings.
 title: Fleeto
 items:
@@ -10,6 +10,13 @@ items:
       - { page: vehicle_assignments, label: Vehicle Assignments, icon: UserCheck }
       - { page: meter_history, label: Meter History, icon: Gauge }
       - { page: expense_entries, label: Expense History, icon: Receipt }
+  - section: Inspections
+    icon: ClipboardCheck
+    children:
+      - { page: inspections, label: Inspection History, icon: FileCheck }
+      - { page: inspection_failures, label: Item Failures, icon: TriangleAlert }
+      - { page: inspection_schedules, label: Schedules, icon: CalendarDays }
+      - { page: inspection_forms, label: Forms, icon: ClipboardList }
   - section: Issues
     icon: CircleAlert
     children:
@@ -20,6 +27,7 @@ items:
     icon: Bell
     children:
       - { page: service_reminders, label: Service Reminders, icon: Calendar }
+      - { page: renewals, label: Renewals, icon: CalendarCheck }
   - section: Service
     icon: Wrench
     children:
@@ -53,6 +61,7 @@ items:
       - { page: fuel_types, label: Fuel Types, icon: Fuel }
       - { page: expense_types, label: Expense Types, icon: Receipt }
       - { page: issue_priorities, label: Issue Priorities, icon: ListOrdered }
+      - { page: renewal_types, label: Renewal Types, icon: CalendarCheck }
       - { page: labels, label: Labels, icon: Tags }
       - { page: work_order_statuses, label: Work Order Statuses, icon: Palette }
       - { page: vmrs_codes, label: VMRS Codes, icon: Code }

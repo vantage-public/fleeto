@@ -1,0 +1,31 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# After the phone PUT a photo or a signature: checks that bytes arrived and grades the answer again
+# (a photo item passes once it has its photo; a photo also counts as a failure's remark).
+kind: script
+table: inspection_answer
+label: Confirm upload
+icon: Check
+params:
+  id: { type: string, required: false }
+returns:
+  result: { type: string, required: false }
+  size: { type: int }
+body: |
+  import "inspection" as i;
+  let answers = table("inspection_answer");
+  let a = if is_def_var("row") { row } else { answers.where("id", args.id).first() };
+  if a == () { fail("This is someone else's inspection, or it was discarded"); }
+  let insp = i::find(table("inspection"), a.inspection);
+  let me = if session.contact_id == () || session.contact_id == "" { "" } else { i::bare(session.contact_id) };
+  if insp == () || (!session.is_desktop() && (me == "" || i::bare(insp.inspector) != me)) { fail("This is someone else's inspection"); }
+  if insp.status != "draft" { fail("This inspection was submitted"); }
+  let head = answers.action("head", #{ id: a.id, column: "file" });
+  if head == () { fail("The photo didn't arrive; try again"); }
+  let item = i::find(table("inspection_item"), a.item);
+  if item == () { item = #{ kind: a.kind, label: a.label }; }
+  let merged = a;
+  merged.has_file = true;
+  if a.kind == "pass_fail" { merged.choice = a.result; }
+  let result = i::grade(item, merged);
+  answers.patch(a.id, #{ result: result });
+  #{ result: result, size: head.size }

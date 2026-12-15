@@ -1,0 +1,1097 @@
+// Inspections (chunk 09): Inspection History, an inspection's page (details, failure timeline,
+// answers with photos and signature, comments; prints as a report), Item Failures (Acknowledge,
+// Create issue), Schedules (+ Schedule vehicles), Forms (list and builder), and the phone flow:
+// Start inspection (vehicle, then form, due ones first) and the inspection itself (one scrolling
+// list of item cards, each answer saved as it is given, Submit with every problem shown).
+// Writes go through the inspection actions; the server checks every role and whose draft it is.
+import { useEffect, useMemo, useState } from "react";
+import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-router";
+import { observer, useCollection, useRecord, useWindow } from "@vantage-ui/client/react";
+import { ArrowLeft, ClipboardCheck, Copy, Archive, Plus, Printer, RotateCcw, Send, Trash2, CircleAlert } from "lucide-react";
+import { canManage, canResolve, isAdmin, useUser } from "@/auth";
+import { failureRow, inspectionRow, scheduleRow, timelineItem, useDb } from "@/data";
+import { date, dateTime, meter as fmtMeter } from "@/lib/format";
+import { fullId } from "@/lib/fuel";
+import { answerProblem, everyText, fileUrl, seconds, todayIso, type AnswerState, type ItemDef } from "@/lib/inspection";
+import { Empty, ErrorNote, Loading, PageHeader, QuickFilter } from "@/components/fleet";
+import {
+  AcknowledgeForm,
+  AnswersTable,
+  FailureTable,
+  FormTable,
+  InspectionTable,
+  ItemCard,
+  ItemEditor,
+  KindPalette,
+  ScheduleStatusChip,
+  ScheduleTable,
+  type AnswerRow,
+  type FailureRow,
+  type ItemEdit,
+  type ScheduleRow,
+} from "@/components/Inspections";
+import { Timeline } from "@/components/Timeline";
+import type { InspectionAnswers, InspectionForms, Inspections } from "@/vantage.gen";
+import { Badge, Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent } from "@/components/ui/dialog";
+import { Input, Label } from "@/components/ui/input";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useVehicleOptions } from "./Fuel";
+
+const msg = (out: { ok: boolean; error?: { message?: string } | null }, fallback: string) => (out.ok ? null : (out.error?.message ?? fallback));
+
+// ---------- history ----------
+
+export const InspectionHistory = observer(() => {
+  const db = useDb();
+  const user = useUser();
+  const navigate = useNavigate();
+  const [params, setParams] = useSearchParams();
+  const tab = params.get("tab") ?? "all";
+  const vehicle = params.get("vehicle") ?? "";
+  const form = params.get("form") ?? "";
+  const group = params.get("group") ?? "";
+  const since = params.get("since") ?? new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
+  const set = (k: string, v: string) => {
+    const next = new URLSearchParams(params);
+    if (v) next.set(k, v);
+    else next.delete(k);
+    setParams(next, { replace: true });
+  };
+  const driver = user?.role === "driver";
+  const where: Record<string, unknown> = { status: "submitted", submitted_at: { gte: `${since}T00:00:00Z` } };
+  if (tab === "failed") where.has_failures = true;
+  if (vehicle) where.vehicle = vehicle;
+  if (form) where.form = form;
+  if (group) where["vehicle.group"] = group;
+  const page = useWindow(db.inspections.where(where).sort("submitted_at", "desc"), 0, 500);
+  const rows = page.items.flatMap((i) => (i ? [inspectionRow(i)] : []));
+  const drafts = useWindow(db.inspections.where({ status: "draft" }).sort("started_at", "desc"), 0, 20).items.flatMap((i) => (i ? [inspectionRow(i)] : []));
+  const vehicles = useVehicleOptions();
+  const forms = useCollection(db.inspection_forms.all.sort("title", "asc")).items;
+  const groups = useCollection(db.vehicle_groups.all).items;
+  return (
+    <div>
+      <PageHeader title={driver ? "My inspections" : "Inspection History"}>
+        <Button size="sm" onClick={() => navigate("/inspections/start")}>
+          <ClipboardCheck /> Start inspection
+        </Button>
+      </PageHeader>
+      {drafts.length > 0 && (
+        <div className="mx-4 mb-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-[13px] md:mx-6">
+          <div className="mb-1 font-medium">Your unfinished inspections</div>
+          {drafts.map((d) => (
+            <Link key={d.id} to={`/inspections/${encodeURIComponent(d.id)}/run`} className="block text-brand hover:underline">
+              {d.vehicleName} · {d.form} · started {dateTime(d.startedAt)}
+            </Link>
+          ))}
+        </div>
+      )}
+      <div className="px-4 md:px-6">
+        <Tabs value={tab} onValueChange={(v) => set("tab", v === "all" ? "" : v)}>
+          <TabsList>
+            <TabsTrigger value="all">All</TabsTrigger>
+            <TabsTrigger value="failed">Submissions with Failed Items</TabsTrigger>
+          </TabsList>
+        </Tabs>
+        <div className="flex flex-wrap items-center gap-2 py-3">
+          <QuickFilter label="Vehicle" value={vehicle} onChange={(v) => set("vehicle", v)} options={vehicles} />
+          {!driver && <QuickFilter label="Group" value={group} onChange={(v) => set("group", v)} options={groups.map((g) => ({ value: g.id, label: g.path ?? g.name ?? g.id }))} />}
+          <QuickFilter label="Form" value={form} onChange={(v) => set("form", v)} options={forms.map((f) => ({ value: f.id, label: f.title ?? f.id }))} />
+          <label className="flex items-center gap-1 text-[13px] text-muted-foreground">
+            Since <input type="date" aria-label="Submitted since" value={since} onChange={(e) => set("since", e.target.value)} className="h-8 rounded-md border border-border bg-card px-2" />
+          </label>
+        </div>
+      </div>
+      <div className="border-y border-border bg-card md:mx-6 md:rounded-lg md:border">
+        <InspectionTable rows={rows} loading={!page.settled} error={page.error} onOpen={(r) => navigate(`/inspections/${encodeURIComponent(r.id)}`)} emptyText="No inspections in this period." />
+      </div>
+    </div>
+  );
+});
+
+/** The vehicle profile's Inspections tab: its schedules, then its history. */
+export const VehicleInspections = observer(({ vehicle }: { vehicle: string }) => {
+  const db = useDb();
+  const navigate = useNavigate();
+  const sch = useCollection(db.inspection_schedules.where({ vehicle, active: true }));
+  const page = useWindow(db.inspections.where({ vehicle, status: "submitted" }).sort("submitted_at", "desc"), 0, 200);
+  return (
+    <div className="grid gap-2">
+      {sch.items.length > 0 && (
+        <ScheduleTable rows={sch.items.map(scheduleRow)} showVehicle={false} onStart={(r) => navigate(`/inspections/start?vehicle=${encodeURIComponent(vehicle)}&form=${encodeURIComponent(r.formId ?? "")}`)} />
+      )}
+      <InspectionTable rows={page.items.flatMap((i) => (i ? [inspectionRow(i)] : []))} showVehicle={false} loading={!page.settled} error={page.error} onOpen={(r) => navigate(`/inspections/${encodeURIComponent(r.id)}`)} emptyText="No inspections of this vehicle yet." />
+    </div>
+  );
+});
+
+export const FailureBadge = observer(({ vehicle }: { vehicle: string }) => {
+  const db = useDb();
+  const n = useWindow(db.inspection_answers.where({ vehicle, failure_status: "needs_action" }), 0, 50).items.filter(Boolean).length;
+  return n > 0 ? <Badge tone="danger" className="ml-1.5">{n}</Badge> : null;
+});
+
+// ---------- one inspection ----------
+
+function answerRow(a: InspectionAnswers): AnswerRow {
+  return {
+    id: a.id,
+    label: a.label,
+    kind: a.kind,
+    result: a.result,
+    text: a.value_text,
+    number: a.value_number,
+    dateValue: a.value_date,
+    remark: a.remark,
+    hasFile: a.has_file === true,
+    fileUrl: a.has_file ? fileUrl(a.id, a.updated_at) : null,
+    issueId: a.issue.id ?? null,
+    issueNumber: a.issue_number,
+    status: a.failure_status,
+  };
+}
+
+function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="grid grid-cols-[9rem_1fr] gap-2 border-b border-border py-1.5 last:border-0">
+      <dt className="text-muted-foreground">{label}</dt>
+      <dd className="min-w-0 break-words">{children ?? "—"}</dd>
+    </div>
+  );
+}
+
+export const InspectionPage = observer(() => {
+  const { id = "" } = useParams();
+  const db = useDb();
+  const user = useUser();
+  const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const rec = useRecord(useMemo(() => db.inspections.ref(id), [db, id]));
+  const answers = useCollection(db.inspection_answers.where({ inspection: id }).sort("position", "asc"));
+  const comments = useCollection(db.comments.where({ inspection: id }).sort("created_at", "desc"));
+  const i = rec.value;
+  if (rec.status === "error") return <ErrorNote message={rec.error ?? "This inspection can't be opened"} />;
+  if (rec.status === "missing") return <ErrorNote message="This inspection doesn't exist (any more), or isn't yours to see." />;
+  if (!i) return <Loading label="Loading inspection…" />;
+  if (i.status === "draft") return <Navigate to={`/inspections/${encodeURIComponent(id)}/run`} replace />;
+  const rows = answers.items.map(answerRow);
+  const failed = rows.filter((a) => a.result === "fail");
+  const done = params.get("submitted")?.split(",");
+  const unit = "km";
+  return (
+    <div className="p-4 md:p-6">
+      <Link to="/inspections" className="mb-3 inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground print:hidden">
+        <ArrowLeft className="size-3.5" /> Inspection History
+      </Link>
+      {done && (
+        <p role="status" className="mb-3 rounded-md bg-emerald-50 p-2 text-[13px] text-emerald-800 print:hidden">
+          Inspection submitted{Number(done[0]) > 0 ? `: ${done[0]} failed item${done[0] === "1" ? "" : "s"}, ${done[1]} issue${done[1] === "1" ? "" : "s"} opened` : ", everything passed"}.
+        </p>
+      )}
+      <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-semibold">
+            {i["vehicle.name"]} · {i["form.title"]}
+          </h1>
+          <div className="text-muted-foreground">
+            Submitted {dateTime(i.submitted_at)} by {i.inspector_name || "—"}
+          </div>
+        </div>
+        <div className="flex gap-2 print:hidden">
+          <Button size="sm" variant="outline" onClick={() => window.print()}>
+            <Printer /> Print
+          </Button>
+          {isAdmin(user) && (
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={async () => {
+                if (!window.confirm("Delete this inspection with its answers and meter reading? Its issues stay.")) return;
+                const out = await i.delete_inspection();
+                if (out.ok) navigate("/inspections");
+                else window.alert(out.error?.message ?? "The inspection could not be deleted");
+              }}
+            >
+              <Trash2 /> Delete
+            </Button>
+          )}
+        </div>
+      </div>
+      <div className="grid gap-4 lg:grid-cols-[1fr_22rem]">
+        <div className="grid content-start gap-4">
+          <Card>
+            <CardHeader>
+              <CardTitle>Inspection items</CardTitle>
+            </CardHeader>
+            <AnswersTable rows={rows} unit={unit} loading={answers.loadState === "loading"} />
+          </Card>
+          <Card className="print:hidden">
+            <CardHeader>
+              <CardTitle>Comments</CardTitle>
+            </CardHeader>
+            <Timeline
+              items={comments.items.map(timelineItem)}
+              loading={comments.loadState === "loading"}
+              error={comments.error}
+              onAdd={async (body) => msg(await db.run.add_comment.start({ parent: "inspection", record: id, body }).done, "The comment could not be added")}
+            />
+          </Card>
+        </div>
+        <div className="grid content-start gap-4">
+          <Card>
+            <CardHeader>
+              <CardTitle>Inspection details</CardTitle>
+            </CardHeader>
+            <CardContent className="py-2">
+              <dl>
+                <Field label="Vehicle">
+                  <Link className="text-brand hover:underline" to={`/vehicles/${encodeURIComponent(i.vehicle.id ?? "")}`}>
+                    {i["vehicle.name"]}
+                  </Link>
+                </Field>
+                <Field label="Inspection form">{i["form.title"]}</Field>
+                <Field label="Started">{dateTime(i.started_at)}</Field>
+                <Field label="Submitted">{dateTime(i.submitted_at)}</Field>
+                <Field label="Duration">{seconds(i.duration_s)}</Field>
+                <Field label="Submitted by">{i.inspector_name || null}</Field>
+                <Field label="Meter">{i.meter != null ? fmtMeter(i.meter, unit) : null}</Field>
+                <Field label="Location">{i.latitude != null && i.longitude != null ? `${i.latitude.toFixed(5)}, ${i.longitude.toFixed(5)}` : "Not shared"}</Field>
+              </dl>
+              {i.source === "fleetio" && <p className="pt-2 text-xs text-muted-foreground">Imported from Fleetio (submission {i.fleetio_id}).</p>}
+            </CardContent>
+          </Card>
+          <Card>
+            <CardHeader>
+              <CardTitle>Item failure timeline</CardTitle>
+            </CardHeader>
+            <CardContent className="grid gap-2 py-3 text-[13px]">
+              <div>
+                <span className="font-medium">{i.inspector_name || "Someone"}</span> submitted this inspection — {failed.length === 0 ? "no failed items" : `${failed.length} failed item${failed.length === 1 ? "" : "s"}`}
+              </div>
+              {failed.map((a) => (
+                <div key={a.id} className="border-l-2 border-red-300 pl-2">
+                  failed <span className="font-medium">{a.label}</span>
+                  {a.remark && <span className="text-muted-foreground"> — {a.remark}</span>}
+                  <div>
+                    {a.issueId ? (
+                      <Link className="text-brand hover:underline" to={`/issues/${encodeURIComponent(a.issueId)}`}>
+                        Issue #{a.issueNumber} opened
+                      </Link>
+                    ) : (
+                      <span className="text-muted-foreground">{a.status === "acknowledged" ? "Acknowledged" : "No issue opened"}</span>
+                    )}
+                  </div>
+                </div>
+              ))}
+              {failed.some((a) => a.status === "needs_action") && canResolve(user) && (
+                <Link to="/inspections/failures?tab=needs_action" className="text-brand hover:underline print:hidden">
+                  Act on the failures that need action
+                </Link>
+              )}
+            </CardContent>
+          </Card>
+        </div>
+      </div>
+    </div>
+  );
+});
+
+// ---------- item failures ----------
+
+export const FailureList = observer(() => {
+  const db = useDb();
+  const user = useUser();
+  const navigate = useNavigate();
+  const [params, setParams] = useSearchParams();
+  const tab = params.get("tab") ?? "all";
+  const where: Record<string, unknown> = { result: "fail", inspection_status: "submitted" };
+  if (tab !== "all") where.failure_status = tab;
+  const page = useWindow(db.inspection_answers.where(where).sort("submitted_at", "desc"), 0, 500);
+  const models = page.items.flatMap((a) => (a ? [a] : []));
+  const [ack, setAck] = useState<FailureRow | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const model = (r: FailureRow) => models.find((m) => m.id === r.id);
+  const may = canResolve(user);
+  return (
+    <div>
+      <PageHeader title="Inspection Item Failures" />
+      <div className="px-4 md:px-6">
+        <Tabs value={tab} onValueChange={(v) => setParams(v === "all" ? {} : { tab: v }, { replace: true })}>
+          <TabsList>
+            <TabsTrigger value="all">All</TabsTrigger>
+            <TabsTrigger value="needs_action">Needs Action</TabsTrigger>
+            <TabsTrigger value="open_issue">Open Issue</TabsTrigger>
+            <TabsTrigger value="acknowledged">Acknowledged</TabsTrigger>
+            <TabsTrigger value="resolved">Resolved</TabsTrigger>
+          </TabsList>
+        </Tabs>
+      </div>
+      {problem && <ErrorNote message={problem} />}
+      <div className="mt-3 border-y border-border bg-card md:mx-6 md:rounded-lg md:border">
+        <FailureTable
+          rows={models.map(failureRow)}
+          loading={!page.settled}
+          error={page.error}
+          onOpen={(r) => r.inspectionId && navigate(`/inspections/${encodeURIComponent(r.inspectionId)}`)}
+          onAcknowledge={may ? setAck : undefined}
+          onCreateIssue={
+            may
+              ? async (r) => {
+                  setProblem(null);
+                  // a run: its outcome carries the action's own answer ({ issue })
+                  const out = await model(r)?.$run.create_issue_from_failure.start({}).done;
+                  if (out && !out.ok) setProblem(out.error?.message ?? "The issue could not be created");
+                  else if (out?.ok) {
+                    const v = out.value as unknown as { issue?: string } | null;
+                    if (v?.issue) navigate(`/issues/${encodeURIComponent(fullId("issue", v.issue))}`);
+                  }
+                }
+              : undefined
+          }
+          emptyText={tab === "needs_action" ? "No failed item needs action." : "No failed items here."}
+        />
+      </div>
+      <Dialog open={!!ack} onOpenChange={(o) => !o && setAck(null)}>
+        <DialogContent title="Acknowledge Failure">
+          {ack && (
+            <AcknowledgeForm
+              item={ack.item}
+              onCancel={() => setAck(null)}
+              onSubmit={async (note) => {
+                const out = await model(ack)?.acknowledge_failure({ note: note || undefined });
+                if (!out) return "This failure isn't loaded any more";
+                if (!out.ok) return out.error?.message ?? "The failure could not be acknowledged";
+                setAck(null);
+                return null;
+              }}
+            />
+          )}
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+});
+
+// ---------- schedules ----------
+
+export const ScheduleList = observer(() => {
+  const db = useDb();
+  const user = useUser();
+  const navigate = useNavigate();
+  const [params, setParams] = useSearchParams();
+  const tab = params.get("tab") ?? "all";
+  const form = params.get("form") ?? "";
+  const where: Record<string, unknown> = {};
+  if (tab === "inactive") where.active = false;
+  else if (tab !== "all") where.status = tab;
+  if (form) where.form = form;
+  const page = useWindow(db.inspection_schedules.where(where).sort("next_due_date", "asc"), 0, 500);
+  const forms = useCollection(db.inspection_forms.all.sort("title", "asc")).items;
+  const [open, setOpen] = useState(false);
+  return (
+    <div>
+      <PageHeader title="Inspection Schedules">
+        {canManage(user) && (
+          <Button size="sm" onClick={() => setOpen(true)}>
+            <Plus /> Schedule vehicles
+          </Button>
+        )}
+      </PageHeader>
+      <div className="px-4 md:px-6">
+        <Tabs value={tab} onValueChange={(v) => setParams(v === "all" ? {} : { tab: v }, { replace: true })}>
+          <TabsList>
+            <TabsTrigger value="all">All</TabsTrigger>
+            <TabsTrigger value="due_soon">Due Soon</TabsTrigger>
+            <TabsTrigger value="overdue">Overdue</TabsTrigger>
+            <TabsTrigger value="inactive">Inactive</TabsTrigger>
+          </TabsList>
+        </Tabs>
+        <div className="flex flex-wrap items-center gap-2 py-3">
+          <QuickFilter label="Form" value={form} onChange={(v) => setParams(v ? { tab, form: v } : { tab }, { replace: true })} options={forms.map((f) => ({ value: f.id, label: f.title ?? f.id }))} />
+        </div>
+      </div>
+      <div className="border-y border-border bg-card md:mx-6 md:rounded-lg md:border">
+        <ScheduleTable
+          rows={page.items.flatMap((s) => (s ? [scheduleRow(s)] : []))}
+          loading={!page.settled}
+          error={page.error}
+          onStart={(r) => navigate(`/inspections/start?vehicle=${encodeURIComponent(r.vehicleId ?? "")}&form=${encodeURIComponent(r.formId ?? "")}`)}
+          emptyText={tab === "overdue" ? "No inspection is overdue." : "No inspection schedules here."}
+        />
+      </div>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent title="Schedule vehicles">
+          <ScheduleVehiclesForm onDone={() => setOpen(false)} />
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+});
+
+/** Schedule a form on many vehicles: all, by type, by group, or picked. */
+export const ScheduleVehiclesForm = observer(({ formId, onDone }: { formId?: string; onDone: () => void }) => {
+  const db = useDb();
+  const forms = useCollection(db.inspection_forms.all.sort("title", "asc")).items.filter((f) => !f.archived_at);
+  const vehicles = useCollection(db.vehicles.where({ is_archived: false }).sort("name", "asc")).items;
+  const types = useCollection(db.vehicle_types.all).items;
+  const groups = useCollection(db.vehicle_groups.all).items;
+  const existing = useCollection(db.inspection_schedules.all).items;
+  const [form, setForm] = useState(formId ?? "");
+  const [chosen, setChosen] = useState<string[]>([]);
+  const [every, setEvery] = useState("1");
+  const [unit, setUnit] = useState("days");
+  const [starts, setStarts] = useState(todayIso());
+  const [error, setError] = useState<string | null>(null);
+  const have = existing.filter((s) => s.form.id === form).map((s) => s.vehicle.id);
+  const pick = (ids: string[]) => setChosen([...new Set(ids)]);
+  return (
+    <form
+      className="grid gap-3"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        const out = await db.run.schedule_inspections.start({ form, vehicles: chosen, every: Number(every), unit, starts_on: starts }).done;
+        if (!out.ok) return setError(out.error?.message ?? "The schedules could not be saved");
+        onDone();
+      }}
+    >
+      <div className="grid gap-1">
+        <Label htmlFor="sv-form">Inspection form *</Label>
+        <select id="sv-form" value={form} disabled={!!formId} onChange={(e) => setForm(e.target.value)} className="h-9 rounded-md border border-border bg-card px-2">
+          <option value="">Pick…</option>
+          {forms.map((f) => (
+            <option key={f.id} value={f.id}>
+              {f.title}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="flex flex-wrap items-center gap-2 text-[13px]">
+        Vehicles:
+        <Button type="button" size="sm" variant="outline" onClick={() => pick(vehicles.map((v) => v.id))}>
+          All vehicles
+        </Button>
+        <select aria-label="By type" className="h-7 rounded-md border border-border bg-card px-1 text-xs" value="" onChange={(e) => pick([...chosen, ...vehicles.filter((v) => v.vehicle_type.id === e.target.value).map((v) => v.id)])}>
+          <option value="">By type…</option>
+          {types.map((t) => (
+            <option key={t.id} value={t.id}>
+              {t.name}
+            </option>
+          ))}
+        </select>
+        <select aria-label="By group" className="h-7 rounded-md border border-border bg-card px-1 text-xs" value="" onChange={(e) => pick([...chosen, ...vehicles.filter((v) => v.group.id === e.target.value).map((v) => v.id)])}>
+          <option value="">By group…</option>
+          {groups.map((g) => (
+            <option key={g.id} value={g.id}>
+              {g.path ?? g.name}
+            </option>
+          ))}
+        </select>
+        <Button type="button" size="sm" variant="ghost" onClick={() => setChosen([])}>
+          Clear
+        </Button>
+      </div>
+      <div className="grid max-h-48 gap-1 overflow-y-auto rounded-md border border-border p-2 sm:grid-cols-3">
+        {vehicles.map((v) => (
+          <label key={v.id} className="flex items-center gap-2 text-[13px]">
+            <input type="checkbox" checked={chosen.includes(v.id)} onChange={() => setChosen(chosen.includes(v.id) ? chosen.filter((x) => x !== v.id) : [...chosen, v.id])} />
+            {v.name}
+          </label>
+        ))}
+      </div>
+      <div className="flex flex-wrap items-end gap-2">
+        <div className="grid gap-1">
+          <Label htmlFor="sv-every">Every</Label>
+          <Input id="sv-every" className="w-16" inputMode="numeric" value={every} onChange={(e) => setEvery(e.target.value)} />
+        </div>
+        <select aria-label="Unit" value={unit} onChange={(e) => setUnit(e.target.value)} className="h-9 rounded-md border border-border bg-card px-2">
+          <option value="days">day(s)</option>
+          <option value="weeks">week(s)</option>
+          <option value="months">month(s)</option>
+          <option value="years">year(s)</option>
+        </select>
+        <div className="grid gap-1">
+          <Label htmlFor="sv-start">Starts on</Label>
+          <Input id="sv-start" type="date" value={starts} onChange={(e) => setStarts(e.target.value)} />
+        </div>
+      </div>
+      <p className="text-[13px] text-muted-foreground">
+        {chosen.length} vehicles: {chosen.filter((c) => !have.includes(c)).length} new, {chosen.filter((c) => have.includes(c)).length} change · {everyText(Number(every) || 1, unit)}
+      </p>
+      {error && (
+        <p role="alert" className="rounded-md bg-red-50 p-2 text-red-800">
+          {error}
+        </p>
+      )}
+      <div className="flex justify-end gap-2">
+        <Button type="button" variant="outline" onClick={onDone}>
+          Cancel
+        </Button>
+        <Button type="submit" disabled={!form || chosen.length === 0}>
+          Save schedules
+        </Button>
+      </div>
+    </form>
+  );
+});
+
+// ---------- forms ----------
+
+function appliesTo(f: InspectionForms) {
+  const parts = [f["vehicle_type.name"], f["group.name"]].filter(Boolean);
+  return parts.length ? parts.join(" · ") : "All vehicles";
+}
+
+export const FormList = observer(() => {
+  const db = useDb();
+  const user = useUser();
+  const navigate = useNavigate();
+  const [tab, setTab] = useState("active");
+  const page = useWindow(db.inspection_forms.all.sort("title", "asc"), 0, 300);
+  const all = page.items.flatMap((f) => (f ? [f] : []));
+  const rows = all.filter((f) => (tab === "active") === !f.archived_at);
+  return (
+    <div>
+      <PageHeader title="Inspection Forms">
+        <Button size="sm" variant="outline" onClick={() => navigate("/inspections/start")}>
+          <ClipboardCheck /> Start inspection
+        </Button>
+        {canManage(user) && (
+          <Button
+            size="sm"
+            onClick={async () => {
+              const out = await db.run.save_inspection_form.start({ title: `New form ${new Date().toLocaleDateString("en-GB")}` }).done;
+              if (out.ok) navigate(`/inspection-forms/${encodeURIComponent(fullId("inspection_form", (out.value as { form?: string } | null)?.form))}`);
+            }}
+          >
+            <Plus /> Add inspection form
+          </Button>
+        )}
+      </PageHeader>
+      <div className="px-4 pb-3 md:px-6">
+        <Tabs value={tab} onValueChange={setTab}>
+          <TabsList>
+            <TabsTrigger value="active">Active</TabsTrigger>
+            <TabsTrigger value="archived">Archived</TabsTrigger>
+          </TabsList>
+        </Tabs>
+      </div>
+      <div className="border-y border-border bg-card md:mx-6 md:rounded-lg md:border">
+        <FormTable
+          rows={rows.map((f) => ({
+            id: f.id,
+            title: f.title,
+            description: f.description,
+            color: f.color,
+            items: f.item_count,
+            submissions: f.submission_count,
+            schedules: f.schedule_count,
+            appliesTo: appliesTo(f),
+            archived: !!f.archived_at,
+          }))}
+          loading={!page.settled}
+          error={page.error}
+          onOpen={(r) => navigate(`/inspection-forms/${encodeURIComponent(r.id)}`)}
+          emptyText={tab === "archived" ? "No archived forms." : "Easily customise forms, and schedule recurring inspections."}
+        />
+      </div>
+    </div>
+  );
+});
+
+export const FormBuilder = observer(() => {
+  const { id = "" } = useParams();
+  const db = useDb();
+  const user = useUser();
+  const navigate = useNavigate();
+  const rec = useRecord(useMemo(() => db.inspection_forms.ref(id), [db, id]));
+  const items = useCollection(db.inspection_items.where({ form: id }).sort("position", "asc"));
+  const types = useCollection(db.vehicle_types.all).items;
+  const groups = useCollection(db.vehicle_groups.all).items;
+  const schedules = useCollection(db.inspection_schedules.where({ form: id })).items;
+  const [problem, setProblem] = useState<string | null>(null);
+  const [tab, setTab] = useState("items");
+  const [scheduling, setScheduling] = useState(false);
+  const [showOff, setShowOff] = useState(false);
+  const f = rec.value;
+  if (rec.status === "error") return <ErrorNote message={rec.error ?? "This form can't be opened"} />;
+  if (!f) return <Loading label="Loading form…" />;
+  const may = canManage(user);
+  const all = items.items;
+  const active = all.filter((x) => x.active !== false);
+  const off = all.filter((x) => x.active === false);
+  const save = async (args: Record<string, unknown>) => {
+    setProblem(null);
+    const out = await db.run.save_inspection_form.start({ id, ...args }).done;
+    if (!out.ok) setProblem(out.error?.message ?? "The form could not be saved");
+  };
+  const edit = (x: (typeof all)[number]): ItemEdit => ({
+    id: x.id,
+    position: x.position,
+    active: x.active !== false,
+    kind: x.kind ?? "text",
+    label: x.label ?? "",
+    required: x.required,
+    short_description: x.short_description,
+    instructions: x.instructions,
+    pass_label: x.pass_label,
+    fail_label: x.fail_label,
+    allow_na: x.allow_na,
+    min: x.min,
+    max: x.max,
+    unit: x.unit,
+    choices: x.choices,
+    fail_choices: x.fail_choices,
+    remark_on_fail: x.remark_on_fail,
+    remark_on_pass: x.remark_on_pass,
+  });
+  const card = (x: (typeof all)[number], k: number, list: typeof all) => (
+    <ItemEditor
+      key={x.id}
+      item={edit(x)}
+      first={k === 0}
+      last={k === list.length - 1}
+      onSave={async (patch) => {
+        // the action takes "" for an emptied text; an emptied number is left as it was
+        const args: Record<string, unknown> = { id: x.id };
+        for (const [k, val] of Object.entries(patch)) args[k] = val === null ? (["min", "max"].includes(k) ? undefined : "") : val;
+        return msg(await db.run.save_inspection_item.start(args as never).done, "The item could not be saved");
+      }}
+      onMove={may ? (dir) => void x.move_inspection_item({ direction: dir }) : undefined}
+      onRemove={may ? () => void x.delete_inspection_item() : undefined}
+    />
+  );
+  return (
+    <div className="p-4 md:p-6">
+      <Link to="/inspection-forms" className="mb-3 inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
+        <ArrowLeft className="size-3.5" /> Inspection Forms
+      </Link>
+      <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+        <h1 className="text-xl font-semibold">
+          {f.title} {f.archived_at && <Badge>Archived</Badge>}
+        </h1>
+        {may && (
+          <div className="flex gap-2">
+            <Button size="sm" variant="outline" onClick={async () => { const out = await f.$run.copy_inspection_form.start({}).done; if (out.ok) navigate(`/inspection-forms/${encodeURIComponent(fullId("inspection_form", (out.value as unknown as { form?: string } | null)?.form))}`); }}>
+              <Copy /> Duplicate
+            </Button>
+            {f.archived_at ? (
+              <Button size="sm" variant="outline" onClick={() => void f.restore_inspection_form()}>
+                <RotateCcw /> Restore
+              </Button>
+            ) : (
+              <Button size="sm" variant="outline" onClick={() => void f.archive_inspection_form()}>
+                <Archive /> Archive
+              </Button>
+            )}
+          </div>
+        )}
+      </div>
+      {problem && <ErrorNote message={problem} />}
+      <Card className="mb-4">
+        <CardHeader>
+          <CardTitle>Settings</CardTitle>
+        </CardHeader>
+        <CardContent className="grid gap-3 sm:grid-cols-2">
+          <div className="grid gap-1">
+            <Label htmlFor="ff-title">Title *</Label>
+            <Input id="ff-title" disabled={!may} defaultValue={f.title ?? ""} onBlur={(e) => e.target.value !== f.title && void save({ title: e.target.value })} />
+          </div>
+          <div className="grid gap-1">
+            <Label htmlFor="ff-desc">Description</Label>
+            <Input id="ff-desc" disabled={!may} defaultValue={f.description ?? ""} onBlur={(e) => e.target.value !== (f.description ?? "") && void save({ description: e.target.value })} />
+          </div>
+          <div className="grid gap-1">
+            <Label htmlFor="ff-type">Only for vehicle type</Label>
+            <select id="ff-type" disabled={!may} value={f.vehicle_type.id ?? ""} onChange={(e) => void save({ vehicle_type: e.target.value })} className="h-9 rounded-md border border-border bg-card px-2">
+              <option value="">All vehicle types</option>
+              {types.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="grid gap-1">
+            <Label htmlFor="ff-group">Only for group</Label>
+            <select id="ff-group" disabled={!may} value={f.group.id ?? ""} onChange={(e) => void save({ group: e.target.value })} className="h-9 rounded-md border border-border bg-card px-2">
+              <option value="">All groups</option>
+              {groups.map((g) => (
+                <option key={g.id} value={g.id}>
+                  {g.path ?? g.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="grid gap-1">
+            <Label htmlFor="ff-color">Colour</Label>
+            <select id="ff-color" disabled={!may} value={f.color ?? ""} onChange={(e) => void save({ color: e.target.value })} className="h-9 rounded-md border border-border bg-card px-2">
+              <option value="">—</option>
+              {["blue", "green", "orange", "red", "purple", "teal", "grey"].map((c) => (
+                <option key={c}>{c}</option>
+              ))}
+            </select>
+          </div>
+          <label className="flex items-center gap-2 self-end pb-2 text-[13px]">
+            <input type="checkbox" disabled={!may} checked={f.creates_issues !== false} onChange={(e) => void save({ creates_issues: e.target.checked })} /> Create an issue for each failed item
+          </label>
+        </CardContent>
+      </Card>
+      <Tabs value={tab} onValueChange={setTab}>
+        <TabsList>
+          <TabsTrigger value="items">Inspection Items ({active.length})</TabsTrigger>
+          <TabsTrigger value="schedules">Vehicles &amp; Schedules ({schedules.length})</TabsTrigger>
+        </TabsList>
+      </Tabs>
+      {tab === "items" ? (
+        <div className="mt-4 grid gap-2">
+          {may && <KindPalette onAdd={async (kind) => setProblem(msg(await db.run.save_inspection_item.start({ form: id, kind, label: kind === "meter" ? "Odometer" : kind === "signature" ? "Driver signature" : "New item" }).done, "The item could not be added"))} />}
+          {items.loadState === "loading" && all.length === 0 ? <Loading /> : active.length === 0 ? <Empty>No items yet. Add the first one above.</Empty> : active.map((x, k) => card(x, k, active))}
+          {off.length > 0 && (
+            <div className="mt-2">
+              <button type="button" className="text-[13px] text-muted-foreground hover:text-foreground" onClick={() => setShowOff(!showOff)}>
+                Switched off ({off.length}) {showOff ? "▴" : "▾"}
+              </button>
+              {showOff && <div className="mt-2 grid gap-2">{off.map((x, k) => card(x, k, off))}</div>}
+            </div>
+          )}
+        </div>
+      ) : (
+        <Card className="mt-4">
+          <div className="flex justify-end p-2">
+            {may && (
+              <Button size="sm" onClick={() => setScheduling(true)}>
+                <Plus /> Schedule vehicles
+              </Button>
+            )}
+          </div>
+          <ScheduleTable rows={schedules.map(scheduleRow)} emptyText="No vehicle has a schedule for this form; it can still be used as needed." />
+        </Card>
+      )}
+      <Dialog open={scheduling} onOpenChange={setScheduling}>
+        <DialogContent title={`Schedule ${f.title}`}>
+          <ScheduleVehiclesForm formId={id} onDone={() => setScheduling(false)} />
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+});
+
+// ---------- the phone: start ----------
+
+export const StartInspection = observer(() => {
+  const db = useDb();
+  const user = useUser();
+  const navigate = useNavigate();
+  const [params, setParams] = useSearchParams();
+  const vehicles = useVehicleOptions();
+  const vehicle = params.get("vehicle") ?? vehicles.find((v) => v.label.endsWith("(mine)"))?.value ?? "";
+  const formParam = params.get("form") ?? "";
+  const forms = useCollection(db.inspection_forms.all.sort("title", "asc")).items.filter((f) => !f.archived_at);
+  const vrec = useRecord(useMemo(() => db.vehicles.ref(vehicle || "none"), [db, vehicle]));
+  const sch = useCollection(db.inspection_schedules.where({ vehicle: vehicle || "none", active: true })).items;
+  const [problem, setProblem] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const start = async (form: string) => {
+    setBusy(true);
+    setProblem(null);
+    const out = await db.run.start_inspection.start({ vehicle, form }).done;
+    setBusy(false);
+    if (!out.ok) return setProblem(out.error?.message ?? "The inspection could not be started");
+    const r = out.value as { inspection?: string } | null;
+    navigate(`/inspections/${encodeURIComponent(fullId("inspection", r?.inspection))}/run`, { replace: true });
+  };
+  useEffect(() => {
+    if (vehicle && formParam) void start(formParam);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [vehicle, formParam]);
+  const v = vrec.value;
+  const fits = forms.filter((f) => !v || ((!f.vehicle_type.id || f.vehicle_type.id === v.vehicle_type.id) && (!f.group.id || f.group.id === v.group.id || (v["group.path"] ?? "").startsWith(`${f["group.name"]} /`))));
+  const due = (fid: string) => sch.find((s) => s.form.id === fid);
+  fits.sort((a, b) => (due(b.id)?.days_left != null ? 1 : 0) - (due(a.id)?.days_left != null ? 1 : 0) || (due(a.id)?.days_left ?? 99) - (due(b.id)?.days_left ?? 99));
+  return (
+    <div className="mx-auto max-w-lg p-4">
+      <h1 className="mb-3 text-xl font-semibold">Start inspection</h1>
+      <Label htmlFor="si-vehicle">Vehicle</Label>
+      <select id="si-vehicle" value={vehicle} onChange={(e) => setParams({ vehicle: e.target.value }, { replace: true })} className="mb-4 h-12 w-full rounded-lg border border-border bg-card px-3 text-[15px]">
+        <option value="">Pick a vehicle…</option>
+        {vehicles.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+      {problem && <ErrorNote message={problem} />}
+      {vehicle && (
+        <div className="grid gap-2">
+          <div className="text-[13px] text-muted-foreground">
+            {v ? `${v.name} · ${fmtMeter(v.current_meter, v.meter_unit)}` : "Loading…"} · pick a form
+          </div>
+          {fits.length === 0 && <Empty>No inspection form is used for this vehicle.</Empty>}
+          {fits.map((f) => {
+            const s = due(f.id);
+            return (
+              <button key={f.id} type="button" disabled={busy} onClick={() => void start(f.id)} className="flex items-center justify-between gap-2 rounded-xl border border-border bg-card p-4 text-left hover:bg-muted disabled:opacity-60">
+                <span>
+                  <span className="block text-[15px] font-semibold">{f.title}</span>
+                  <span className="text-xs text-muted-foreground">{f.item_count ?? 0} items{f.description ? ` · ${f.description}` : ""}</span>
+                </span>
+                {s && <ScheduleStatusChip status={s.status} daysLeft={s.days_left} />}
+              </button>
+            );
+          })}
+        </div>
+      )}
+      {user?.role === "driver" && !vehicle && <p className="text-[13px] text-muted-foreground">Your assigned vehicles are marked “(mine)”.</p>}
+    </div>
+  );
+});
+
+/** Driver home: "Start inspection" and the inspections due today on my vehicles. */
+export const DueInspections = observer(({ vehicles }: { vehicles: string[] }) => {
+  const db = useDb();
+  const navigate = useNavigate();
+  const sch = useCollection(db.inspection_schedules.where({ active: true }).sort("next_due_date", "asc")).items.filter(
+    (s) => vehicles.includes(s.vehicle.id ?? "") && (s.status === "due_soon" || s.status === "overdue"),
+  );
+  return (
+    <div className="mx-4 mb-4 grid gap-2 md:mx-6">
+      <Button size="lg" className="h-12 text-[15px]" onClick={() => navigate("/inspections/start")}>
+        <ClipboardCheck /> Start inspection
+      </Button>
+      {sch.map((s) => (
+        <button
+          key={s.id}
+          type="button"
+          onClick={() => navigate(`/inspections/start?vehicle=${encodeURIComponent(s.vehicle.id ?? "")}&form=${encodeURIComponent(s.form.id ?? "")}`)}
+          className="flex items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-left"
+        >
+          <span>
+            <span className="block font-medium">{s["form.title"]}</span>
+            <span className="text-xs text-muted-foreground">{s["vehicle.name"]}</span>
+          </span>
+          <ScheduleStatusChip status={s.status} daysLeft={s.days_left} />
+        </button>
+      ))}
+    </div>
+  );
+});
+
+// ---------- the phone: the inspection ----------
+
+async function shrink(file: File): Promise<Blob> {
+  if (file.size < 1_500_000 || !file.type.startsWith("image/") || file.type === "image/heic") return file;
+  try {
+    const bmp = await createImageBitmap(file);
+    const k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+    const c = document.createElement("canvas");
+    c.width = Math.round(bmp.width * k);
+    c.height = Math.round(bmp.height * k);
+    c.getContext("2d")?.drawImage(bmp, 0, 0, c.width, c.height);
+    return await new Promise<Blob>((res) => c.toBlob((b) => res(b ?? file), "image/jpeg", 0.8));
+  } catch {
+    return file;
+  }
+}
+
+function position(): Promise<{ latitude?: number; longitude?: number }> {
+  return new Promise((res) => {
+    if (!navigator.geolocation) return res({});
+    navigator.geolocation.getCurrentPosition(
+      (p) => res({ latitude: p.coords.latitude, longitude: p.coords.longitude }),
+      () => res({}),
+      { timeout: 4000, maximumAge: 300000 },
+    );
+  });
+}
+
+function stateOf(a: InspectionAnswers): AnswerState {
+  return { result: a.result, value_text: a.value_text, value_number: a.value_number, value_date: a.value_date, remark: a.remark, has_file: a.has_file === true };
+}
+
+export const InspectionRun = observer(() => {
+  const { id = "" } = useParams();
+  const db = useDb();
+  const navigate = useNavigate();
+  const rec = useRecord(useMemo(() => db.inspections.ref(id), [db, id]));
+  const answers = useCollection(db.inspection_answers.where({ inspection: id }).sort("position", "asc"));
+  const i = rec.value;
+  const formId = i?.form.id ?? "none";
+  const items = useCollection(db.inspection_items.where({ form: formId }));
+  const vrec = useRecord(useMemo(() => db.vehicles.ref(i?.vehicle.id ?? "none"), [db, i?.vehicle.id]));
+  const openIssues = useCollection(db.issues.where({ vehicle: i?.vehicle.id ?? "none", status: "open" }).sort("number", "desc")).items;
+  const [saving, setSaving] = useState<Record<string, "saving" | "saved">>({});
+  const [notes, setNotes] = useState<Record<string, string>>({});
+  const [problems, setProblems] = useState<Record<string, string>>({});
+  const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [showIssues, setShowIssues] = useState(false);
+  if (rec.status === "error") return <ErrorNote message={rec.error ?? "This inspection can't be opened"} />;
+  if (rec.status === "missing") return <ErrorNote message="This inspection was discarded, or isn't yours." />;
+  if (!i) return <Loading label="Loading inspection…" />;
+  if (i.status === "submitted") return <Navigate to={`/inspections/${encodeURIComponent(id)}`} replace />;
+  const v = vrec.value;
+  const def = (a: InspectionAnswers): ItemDef => {
+    const it = items.items.find((x) => x.id === a.item.id);
+    return {
+      kind: a.kind ?? it?.kind ?? "text",
+      label: a.label ?? it?.label ?? "",
+      required: it?.required,
+      pass_label: it?.pass_label,
+      fail_label: it?.fail_label,
+      allow_na: it?.allow_na,
+      min: it?.min,
+      max: it?.max,
+      unit: it?.unit,
+      choices: it?.choices,
+      fail_choices: it?.fail_choices,
+      remark_on_fail: it?.remark_on_fail,
+      remark_on_pass: it?.remark_on_pass,
+      short_description: it?.short_description,
+      instructions: it?.instructions,
+    };
+  };
+  const list = answers.items;
+  const answered = list.filter((a) => a.result != null || a.value_text || a.value_number != null || a.has_file).length;
+  const saveAnswer = async (a: InspectionAnswers, args: Record<string, unknown>) => {
+    setSaving((s) => ({ ...s, [a.id]: "saving" }));
+    setProblems((p) => ({ ...p, [a.id]: "" }));
+    const out = await db.run.save_answer.start({ answer: a.id, ...args } as never).done;
+    if (!out.ok) {
+      setProblems((p) => ({ ...p, [a.id]: out.error?.message ?? "Not saved; try again" }));
+      setSaving((s) => ({ ...s, [a.id]: undefined as never }));
+      return;
+    }
+    setSaving((s) => ({ ...s, [a.id]: "saved" }));
+  };
+  const upload = async (a: InspectionAnswers, blob: Blob, type: string) => {
+    setSaving((s) => ({ ...s, [a.id]: "saving" }));
+    setNotes((n) => ({ ...n, [a.id]: "" }));
+    const started = await a.$run.start_answer_upload.start({ content_type: type, size: blob.size }).done;
+    if (!started.ok) {
+      setSaving((s) => ({ ...s, [a.id]: undefined as never }));
+      setNotes((n) => ({ ...n, [a.id]: `The ${a.kind === "signature" ? "drawn signature" : "photo"} wasn't stored: ${started.error?.message ?? "uploads are unavailable"}.${a.kind === "signature" ? " Your typed name signs the inspection." : ""}` }));
+      return;
+    }
+    const put = started.value as unknown as { url: string; headers: Record<string, string> };
+    const u = new URL(put.url);
+    const res = await fetch(u.pathname + u.search, { method: "PUT", headers: put.headers, body: blob });
+    if (!res.ok) {
+      setSaving((s) => ({ ...s, [a.id]: undefined as never }));
+      return setNotes((n) => ({ ...n, [a.id]: `The upload failed (${res.status}); try again.` }));
+    }
+    const done = await a.confirm_answer_upload();
+    setSaving((s) => ({ ...s, [a.id]: done.ok ? "saved" : (undefined as never) }));
+    if (!done.ok) setNotes((n) => ({ ...n, [a.id]: done.error?.message ?? "The upload wasn't confirmed" }));
+  };
+  const submit = async () => {
+    setError(null);
+    const found: Record<string, string> = {};
+    for (const a of list) {
+      const p = answerProblem(def(a), stateOf(a));
+      if (p) found[a.id] = p;
+    }
+    setProblems(found);
+    const first = list.findIndex((a) => found[a.id]);
+    if (first >= 0) {
+      document.getElementById(`item-${first}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+      return;
+    }
+    setSubmitting(true);
+    const where = await position();
+    const out = await i.$run.submit_inspection.start(where).done;
+    setSubmitting(false);
+    if (!out.ok) return setError(out.error?.message ?? "The inspection could not be submitted");
+    const r = out.value as unknown as { failed?: number; issues?: number } | null;
+    navigate(`/inspections/${encodeURIComponent(id)}?submitted=${r?.failed ?? 0},${r?.issues ?? 0}`, { replace: true });
+  };
+  return (
+    <div className="mx-auto max-w-lg pb-28">
+      <div className="sticky top-0 z-10 border-b border-border bg-card/95 px-4 py-3 backdrop-blur">
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <div className="truncate text-[15px] font-semibold">{i["form.title"]}</div>
+            <div className="truncate text-xs text-muted-foreground">
+              {i["vehicle.name"]} · {v ? fmtMeter(v.current_meter, v.meter_unit) : "…"}
+            </div>
+          </div>
+          <span className="shrink-0 text-xs tabular-nums text-muted-foreground" aria-live="polite">
+            {answered} of {list.length}
+          </span>
+        </div>
+        <div className="mt-2 h-1 overflow-hidden rounded bg-muted" aria-hidden>
+          <div className="h-full bg-brand transition-all" style={{ width: `${list.length ? (answered * 100) / list.length : 0}%` }} />
+        </div>
+      </div>
+      <div className="grid gap-3 p-4">
+        {openIssues.length > 0 && (
+          <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-[13px]">
+            <button type="button" className="flex w-full items-center gap-2 font-medium" onClick={() => setShowIssues(!showIssues)} aria-expanded={showIssues}>
+              <CircleAlert className="size-4 text-amber-700" /> {openIssues.length} open issue{openIssues.length === 1 ? "" : "s"} on this vehicle {showIssues ? "▴" : "▾"}
+            </button>
+            {showIssues && (
+              <ul className="mt-2 grid gap-1">
+                {openIssues.slice(0, 10).map((x) => (
+                  <li key={x.id}>
+                    #{x.number} {x.summary}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+        {answers.loadState === "loading" && list.length === 0 && <Loading label="Loading items…" />}
+        {list.map((a, k) => (
+          <ItemCard
+            key={a.id}
+            index={k}
+            item={def(a)}
+            answer={stateOf(a)}
+            problem={problems[a.id] || null}
+            saving={saving[a.id] === "saving"}
+            saved={saving[a.id] === "saved"}
+            photoUrl={a.has_file ? fileUrl(a.id, a.updated_at) : null}
+            meterHint={v ? `Last reading ${fmtMeter(v.current_meter, v.meter_unit)} (${date(v.current_meter_date)})` : null}
+            uploadNote={notes[a.id] || null}
+            onChoice={(c) => void saveAnswer(a, { choice: c })}
+            onText={(t) => void saveAnswer(a, { value_text: t })}
+            onNumber={(n) => void saveAnswer(a, { value_number: n ?? undefined })}
+            onDate={(d) => void saveAnswer(a, { value_date: d ? new Date(d).toISOString() : undefined })}
+            onRemark={(r) => void saveAnswer(a, { remark: r })}
+            onPhoto={async (f) => {
+              const b = await shrink(f);
+              void upload(a, b, b.type || f.type || "image/jpeg");
+            }}
+            onSignature={(png) => void upload(a, png, "image/png")}
+          />
+        ))}
+      </div>
+      <div className="fixed inset-x-0 bottom-0 z-20 border-t border-border bg-card/95 p-3 backdrop-blur md:left-56">
+        <div className="mx-auto flex max-w-lg items-center gap-2">
+          {error && (
+            <p role="alert" className="flex-1 text-[13px] text-red-700">
+              {error}
+            </p>
+          )}
+          {!error && Object.values(problems).some(Boolean) && <p className="flex-1 text-[13px] text-red-700">{Object.values(problems).filter(Boolean).length} items need attention</p>}
+          <Button
+            variant="ghost"
+            onClick={async () => {
+              if (!window.confirm("Discard this inspection?")) return;
+              const out = await i.discard_inspection();
+              if (out.ok) navigate("/inspections/start", { replace: true });
+            }}
+          >
+            <Trash2 /> Discard
+          </Button>
+          <Button size="lg" className="ml-auto h-12 px-6 text-[15px]" disabled={submitting} onClick={() => void submit()}>
+            <Send /> {submitting ? "Submitting…" : "Submit"}
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+});
+
+export type { Inspections };

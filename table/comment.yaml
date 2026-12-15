@@ -25,6 +25,9 @@ columns:
   work_order: { type: string, label: Work order, references: { table: work_order, kind: has_one, name: work_order } }
   service_entry: { type: string, label: Service entry, references: { table: service_entry, kind: has_one, name: service_entry } }
   service_reminder: { type: string, label: Service reminder, references: { table: service_reminder, kind: has_one, name: service_reminder } }
+  # chunks 08/09
+  renewal: { type: string, references: { table: renewal, kind: has_one, name: renewal } }
+  inspection: { type: string, references: { table: inspection, kind: has_one, name: inspection } }
   edited_at: { type: timestamp, label: Edited, time_precision: minutes }
   source: { type: string, enum: [fleeto, fleetio], default: fleeto }
   fleetio_id: { type: int, label: Fleetio ID }
@@ -72,6 +75,11 @@ invariants:
       - { type: action, name: save_service_entry }
       - { type: action, name: delete_service_entry }
       - { type: action, name: snooze_reminder }
+      # chunks 08/09
+      - { type: action, name: renew }
+      - { type: action, name: submit_inspection }
+      - { type: action, name: create_issue_from_failure }
+      - { type: action, name: delete_inspection }
 hook:
   normalise: |
     import "stamp" as s;

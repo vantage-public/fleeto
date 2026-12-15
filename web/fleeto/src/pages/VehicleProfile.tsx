@@ -2,7 +2,9 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { observer, useAction, useRecord, useWindow } from "@vantage-ui/client/react";
-import { ArrowLeft, CircleAlert, Fuel, RefreshCw, UserMinus, UserPlus } from "lucide-react";
+import { ArrowLeft, CircleAlert, ClipboardCheck, Fuel, RefreshCw, UserMinus, UserPlus } from "lucide-react";
+import { FailureBadge, VehicleInspections } from "./Inspections";
+import { RenewalOverdueBadge, SubjectRenewals } from "./Renewals";
 import { canLogFuel, canManage, canPull, canSeeExpenses, canService, useUser } from "@/auth";
 import { reminderRow, serviceEntryRow, workOrderRow } from "@/data";
 import { ServiceEntryTable, WorkOrderTable } from "@/components/Service";
@@ -243,6 +245,13 @@ export const VehicleProfile = observer(() => {
             </Button>
           )}
           {!r.archived && (
+            <Button size="sm" asChild>
+              <Link to={`/inspections/start?vehicle=${encodeURIComponent(v.id)}`}>
+                <ClipboardCheck /> Start inspection
+              </Link>
+            </Button>
+          )}
+          {!r.archived && (
             <Button size="sm" variant="outline" asChild>
               <Link to={`/issues/new?vehicle=${encodeURIComponent(v.id)}`}>
                 <CircleAlert /> Report issue
@@ -281,7 +290,30 @@ export const VehicleProfile = observer(() => {
           )}
           <TabsTrigger value="fuel">Fuel History</TabsTrigger>
           {canSeeExpenses(user) && <TabsTrigger value="expenses">Expenses</TabsTrigger>}
+          <TabsTrigger value="inspections">
+            Inspections <FailureBadge vehicle={v.id} />
+          </TabsTrigger>
+          <TabsTrigger value="renewals">
+            Renewals <RenewalOverdueBadge kind="vehicle" id={v.id} />
+          </TabsTrigger>
         </TabsList>
+        <TabsContent value="inspections" className="pt-4">
+          <Card>
+            <VehicleInspections vehicle={v.id} />
+          </Card>
+        </TabsContent>
+        <TabsContent value="renewals" className="pt-4">
+          <Card>
+            {canManage(user) && (
+              <div className="flex justify-end border-b border-border p-2">
+                <Button size="sm" variant="outline" asChild>
+                  <Link to={`/vehicle-renewals/new?vehicle=${encodeURIComponent(v.id)}`}>Add renewal</Link>
+                </Button>
+              </div>
+            )}
+            <SubjectRenewals kind="vehicle" id={v.id} />
+          </Card>
+        </TabsContent>
         {canService(user) && (
           <>
             <TabsContent value="reminders" className="pt-4">

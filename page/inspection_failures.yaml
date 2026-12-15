@@ -1,0 +1,37 @@
+# yaml-language-server: $schema=./page-schema-1.json
+# Inspection Item Failures (admin): every failed answer with its status (needs action, open
+# issue, acknowledged, resolved). Acknowledge or open an issue from the row menu.
+title: Item Failures
+body:
+  - kind: binder
+    name: inspection_failures
+    observe: { script: 'scenery("inspection_answer").where("result", "fail")' }
+    params:
+      allow_add: false
+      allow_edit: false
+      allow_delete: false
+      default_sort: { column: submitted_at, direction: desc }
+      filter: [failure_status, label]
+      columns:
+        submitted_at: { label: Submitted, pin: true }
+        vehicle_name: { label: Vehicle }
+        label: { label: Item }
+        value_text: { label: Answer }
+        value_number: { label: Number }
+        remark: { label: Remark, width: 220 }
+        form_title: { label: Inspection form }
+        failure_status:
+          label: Status
+          labels: { needs_action: Needs action, open_issue: Open issue, acknowledged: Acknowledged, resolved: Resolved }
+          color: { danger: [needs_action], warning: [open_issue], muted: [acknowledged], success: [resolved] }
+        issue_number: { label: Issue }
+        acknowledge_note: { label: Acknowledgement }
+      row_actions:
+        - label: Acknowledge
+          icon: Check
+          when: 'row.failure_status == "needs_action"'
+          action: |
+            let f = actions.acknowledge_form(row);
+            actions.acknowledge_failure(#{ id: row.id, note: f.note });
+            toast("Failure acknowledged");
+        - create_issue_from_failure

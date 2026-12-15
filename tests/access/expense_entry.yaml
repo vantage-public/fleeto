@@ -4,7 +4,8 @@ table: expense_entry
 cases:
   - name: the admin reads every expense
     as: office.admin
-    list: { count: 40 }
+    # 40 imported, plus costs booked by renewals (chunk 08)
+    list: { count: { min: 40 } }
 
   - name: technicians and drivers see no expenses
     as: field.*

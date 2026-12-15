@@ -73,6 +73,9 @@ references:
   assignments: { table: vehicle_assignment, kind: has_many, foreign_key: contact }
   # chunk 06: work orders assigned to this person
   work_orders: { table: work_order, kind: has_many, foreign_key: assigned_to }
+  # chunks 08/09: their renewals (licence, medical card) and the inspections they did
+  renewals: { table: renewal, kind: has_many, foreign_key: contact }
+  inspections: { table: inspection, kind: has_many, foreign_key: inspector }
 hook:
   normalise: |
     import "stamp" as s;
