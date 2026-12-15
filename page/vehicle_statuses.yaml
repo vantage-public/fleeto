@@ -1,0 +1,20 @@
+# yaml-language-server: $schema=./page-schema-1.json
+title: Vehicle Statuses
+body:
+  - kind: binder
+    name: statuses
+    observe: vehicle_status
+    params:
+      default_sort: { column: name, direction: asc }
+      columns:
+        name: { label: Status, pin: true }
+        color:
+          label: Colour
+          labels: { green: Green, blue: Blue, orange: Orange, red: Red, gray: Gray, yellow: Yellow, purple: Purple }
+          color: { green: [green], blue: [blue], warning: [orange], red: [red], muted: [gray], yellow: [yellow], magenta: [purple] }
+        is_default: { label: Default }
+        vehicle_count: { label: Vehicles }
+        source:
+          label: Source
+          labels: { fleeto: Fleeto, fleetio: Fleetio }
+          color: { muted: [fleetio] }

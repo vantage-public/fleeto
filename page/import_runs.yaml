@@ -1,0 +1,33 @@
+# yaml-language-server: $schema=./page-schema-1.json
+title: Import Runs
+body:
+  - kind: binder
+    name: runs
+    observe: import_run
+    params:
+      allow_add: false
+      default_sort: { column: started_at, direction: desc }
+      filter: [area, status, scope]
+      columns:
+        started_at: { label: Started, pin: true }
+        area:
+          label: Area
+          labels:
+            vehicle_groups: Groups
+            vehicle_statuses: Vehicle statuses
+            vehicle_types: Vehicle types
+            fuel_types: Fuel types
+            vehicles: Vehicles
+            meter_entries: Meter entries
+            pull_vehicle: Pull one vehicle
+        scope: { label: Scope }
+        status:
+          label: Status
+          labels: { running: Running, ok: OK, partial: Partial, failed: Failed }
+          color: { blue: [running], success: [ok], warning: [partial], danger: [failed] }
+        fetched: { label: Fetched }
+        created: { label: New }
+        updated: { label: Updated }
+        failed: { label: Failed, color: { danger: [">0"] } }
+        finished_at: { label: Finished }
+        message: { label: Message, width: 300 }

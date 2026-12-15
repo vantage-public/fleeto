@@ -1,0 +1,18 @@
+# yaml-language-server: $schema=./page-schema-1.json
+title: Groups
+body:
+  - kind: binder
+    name: groups
+    observe: vehicle_group
+    params:
+      default_sort: { column: path, direction: asc }
+      columns:
+        path: { label: Group, pin: true, width: 260 }
+        name: { label: Name }
+        parent.path: { label: Parent group }
+        vehicle_count: { label: Vehicles }
+        source:
+          label: Source
+          labels: { fleeto: Fleeto, fleetio: Fleetio }
+          color: { muted: [fleetio] }
+        updated_at: { label: Updated, render: relative }

@@ -1,0 +1,74 @@
+# yaml-language-server: $schema=./table-schema-1.json
+# Read-only, straight from the Fleetio API (import source only). Values are Fleetio's own units
+# (see system_of_measurement); lib/fleetio_import.rhai converts them.
+# Conditions: id (one vehicle), updated_after (ISO time: rows changed since).
+datasource: fleetio
+title: Fleetio vehicle
+columns:
+  id: { type: int, flags: [id] }
+  name: { type: string, flags: [title, searchable] }
+  vin: { type: string, flags: [searchable] }
+  license_plate: { type: string }
+  year: { type: int }
+  make: { type: string }
+  model: { type: string }
+  trim: { type: string }
+  color: { type: string }
+  registration_state: { type: string }
+  ownership: { type: string }
+  vehicle_status_id: { type: int }
+  vehicle_type_id: { type: int }
+  group_id: { type: int }
+  fuel_type_id: { type: int }
+  system_of_measurement: { type: string }
+  primary_meter_unit: { type: string }
+  primary_meter_value: { type: float }
+  primary_meter_date: { type: string }
+  secondary_meter_unit: { type: string }
+  secondary_meter_value: { type: float }
+  in_service_date: { type: string }
+  in_service_meter_value: { type: float }
+  out_of_service_date: { type: string }
+  out_of_service_meter_value: { type: float }
+  estimated_service_months: { type: int }
+  estimated_replacement_mileage: { type: float }
+  estimated_resale_price_cents: { type: float }
+  default_image_url_small: { type: string }
+  archived_at: { type: string }
+  updated_at: { type: string }
+  updated_after: { type: string }
+cmd:
+  rhai: |
+    fn num(v) {
+      if v == () { return (); }
+      if type_of(v) == "string" { return parse_float(v); }
+      v.to_float()
+    }
+    let one = ();
+    let params = [];
+    for c in conditions {
+      if c.field == "id" { one = c.value.to_string(); }
+      if c.field == "updated_after" && c.value != () { params += [`filter[updated_at][gt]=${c.value}`]; }
+    }
+    let rows = [];
+    if one != () {
+      let out = run(["get", `vehicles/${one}`]);
+      if out.exit_code != 0 { throw out.stderr; }
+      rows = [parse_json(out.stdout)];
+    } else {
+      // vehicles/archived knows no updated_at filter: it is read whole (it is short)
+      for path in ["vehicles", "vehicles/archived"] {
+        let p = if path == "vehicles" { params } else { [] };
+        let out = run(["list", path] + p);
+        if out.exit_code != 0 { throw out.stderr; }
+        rows += parse_json(out.stdout);
+      }
+    }
+    for i in 0..rows.len() {
+      for k in ["primary_meter_value", "secondary_meter_value", "in_service_meter_value",
+                "out_of_service_meter_value", "estimated_replacement_mileage",
+                "estimated_resale_price_cents"] {
+        rows[i][k] = num(rows[i][k]);
+      }
+    }
+    rows

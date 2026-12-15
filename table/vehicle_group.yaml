@@ -1,0 +1,45 @@
+# yaml-language-server: $schema=./table-schema-1.json
+datasource: fleeto
+title: Group
+columns:
+  id: { type: string, flags: [id] }
+  name: { type: string, flags: [mandatory, searchable] }
+  path: { type: string, label: Group, flags: [title, searchable, calculated] }
+  parent: { type: string, label: Parent group, references: { table: vehicle_group, kind: has_one, name: parent } }
+  parent.path: { type: string, label: Parent group }
+  vehicle_count: { type: int, label: Vehicles, rollup: { relation: vehicles, op: count } }
+  source: { type: string, enum: [fleeto, fleetio], default: fleeto }
+  fleetio_id: { type: int, label: Fleetio ID }
+  fleetio_synced_at: { type: timestamp, label: Synced from Fleetio, time_precision: minutes }
+  created_at: { type: timestamp, label: Created, time_precision: minutes }
+  updated_at: { type: timestamp, label: Updated, time_precision: minutes }
+references:
+  vehicles: { table: vehicle, kind: has_many, foreign_key: group }
+  subgroups: { table: vehicle_group, kind: has_many, foreign_key: parent }
+hook:
+  normalise: |
+    import "stamp" as s;
+    s::stamp(record, op, now())
+  before_insert: |
+    import "stamp" as s;
+    let p = s::group_path(table("vehicle_group"), record.parent, record.name, ());
+    if p.error != "" { throw p.error; }
+    record.path = p.path;
+    record
+  before_update: |
+    import "stamp" as s;
+    let p = s::group_path(table("vehicle_group"), record.parent, record.name, id);
+    if p.error != "" { throw p.error; }
+    record.path = p.path;
+    record
+  before_patch: |
+    import "stamp" as s;
+    let name = if patch.name != () { patch.name } else { stored.name };
+    let parent = if "parent" in patch { patch.parent } else { stored.parent };
+    let p = s::group_path(table("vehicle_group"), parent, name, id);
+    if p.error != "" { throw p.error; }
+    patch.path = p.path;
+    patch
+  before_delete: |
+    if table("vehicle_group").where("parent", id).count() > 0 { throw `"${row.path}" has subgroups` }
+    if table("vehicle").where("group", id).count() > 0 { throw `"${row.path}" has vehicles` }

@@ -1,0 +1,20 @@
+# yaml-language-server: $schema=./table-schema-1.json
+datasource: fleeto
+title: Vehicle type
+columns:
+  id: { type: string, flags: [id] }
+  name: { type: string, flags: [mandatory, title, searchable] }
+  vehicle_count: { type: int, label: Vehicles, rollup: { relation: vehicles, op: count } }
+  source: { type: string, enum: [fleeto, fleetio], default: fleeto }
+  fleetio_id: { type: int, label: Fleetio ID }
+  fleetio_synced_at: { type: timestamp, label: Synced from Fleetio, time_precision: minutes }
+  created_at: { type: timestamp, label: Created, time_precision: minutes }
+  updated_at: { type: timestamp, label: Updated, time_precision: minutes }
+references:
+  vehicles: { table: vehicle, kind: has_many, foreign_key: vehicle_type }
+hook:
+  normalise: |
+    import "stamp" as s;
+    s::stamp(record, op, now())
+  before_delete: |
+    if table("vehicle").where("vehicle_type", id).count() > 0 { throw `Vehicles still have the type "${row.name}"` }

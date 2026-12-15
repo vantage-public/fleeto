@@ -1,0 +1,17 @@
+# yaml-language-server: $schema=./table-schema-1.json
+# How many records Fleetio holds at one API path (one request). Read with
+# `table("fleetio_count").where("path", "vehicles").first()`; with no path it returns nothing.
+datasource: fleetio
+title: Fleetio count
+columns:
+  path: { type: string, flags: [id, title] }
+  count: { type: int }
+cmd:
+  rhai: |
+    let path = ();
+    for c in conditions { if c.field == "path" { path = c.value; } }
+    if path == () { return []; }
+    let out = run(["count", path]);
+    if out.exit_code != 0 { throw out.stderr; }
+    let r = parse_json(out.stdout);
+    [#{ path: path, count: r.count }]

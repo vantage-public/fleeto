@@ -1,0 +1,73 @@
+# yaml-language-server: $schema=./page-schema-1.json
+title: Import from Fleetio
+body:
+  - kind: markdown
+    text: >-
+      Copies Fleetio's records into Fleeto. **Import** reads only what changed since the area's
+      last good run; **Full re-import** reads everything again. Records keep their Fleetio
+      number, so importing twice updates instead of duplicating. **Check Fleetio** counts the
+      records in Fleetio (one request per area: Fleetio allows 50 a minute; counts above 500
+      are Fleetio's estimate).
+  - kind: row
+    children:
+      - kind: button
+        params:
+          label: Import all
+          icon: Download
+          style: primary
+          action: 'actions.import_all(#{});'
+      - kind: button
+        params:
+          label: Full re-import
+          icon: RotateCcw
+          action: 'actions.import_all(#{ full: true });'
+      - kind: button
+        params:
+          label: Check Fleetio
+          icon: Search
+          action: 'actions.check_fleetio(#{});'
+  - kind: grid
+    name: areas
+    observe: import_area_status
+    params:
+      refresh_interval: 5
+      columns:
+        label: { label: Area, pin: true, width: 140 }
+        here: { label: In Fleeto }
+        fleetio_count: { label: In Fleetio }
+        checked_at: { label: Checked, render: relative }
+        last_started_at: { label: Last run, render: relative }
+        last_status:
+          label: Status
+          labels: { running: Running, ok: OK, partial: Partial, failed: Failed }
+          color: { blue: [running], success: [ok], warning: [partial], danger: [failed] }
+        last_fetched: { label: Fetched }
+        last_created: { label: New }
+        last_updated: { label: Updated }
+        last_failed: { label: Failed, color: { danger: [">0"] } }
+        last_message: { label: Message, width: 320 }
+      row_actions:
+        - label: Import
+          icon: Download
+          primary: true
+          action: |
+            actions.import_area(#{ area: row.area });
+        - label: Full re-import
+          icon: RotateCcw
+          action: |
+            actions.import_area(#{ area: row.area, full: true });
+  - kind: label
+    params: { text: Records that failed to import, style: heading }
+  - kind: binder
+    name: errors
+    observe: import_error
+    params:
+      allow_add: false
+      details: false
+      default_sort: { column: created_at, direction: desc }
+      filter: [area]
+      columns:
+        created_at: { label: At, pin: true }
+        area: { label: Area }
+        fleetio_id: { label: Fleetio ID }
+        message: { label: Message, width: 480 }

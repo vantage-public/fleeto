@@ -4,6 +4,17 @@ Covers "User access: give a contact a sign-in, revoke it", "Fixed roles" and "Dr
 own assigned vehicles and entries on the web". Studied 2026-12-15: contact edit form, Settings →
 Roles (each default role's permission sheet), Record Sets.
 
+> **Revised by the user, 2026-12-15. This overrides the design below where they differ.**
+> Keep roles simple and native: use Vantage's own roles (`vantage-queries/references/roles.md`),
+> a fixed set (admin, manager, technician, driver) declared in the app. To change what a role may
+> do, the admin edits the app; there is no role matrix in `lib/roles.rhai` beyond what the native
+> role rules need, and no permission tables. User administration is plain desktop binder editing
+> of `app_user` (role column, a disabled flag), plus the one action Vantage needs to set a
+> password. Drop `grant_user_access` / `revoke_user_access` / `set_user_role` if a desktop edit
+> does the same. Managers (and other roles where it fits) can be limited to their group/region.
+> The web admin is limited; the Vantage desktop user is the unlimited, company-wide admin.
+> The web sign-in page has one demo button per role that fills that demo account's credentials.
+
 ## What the user sees
 - A user in Fleetio is a contact with user access. Contact edit form, "User Access": radio
   "Enable Access to Fleetio" / "No Access" ("This Contact will not have access to your Fleetio

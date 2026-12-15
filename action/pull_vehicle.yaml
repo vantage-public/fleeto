@@ -1,0 +1,20 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# Refreshes one imported vehicle and its meter history from Fleetio. Not atomic: each record
+# lands on its own and failures go to import_error (see lib/fleetio_import.rhai).
+kind: script
+table: vehicle
+label: Pull from Fleetio
+icon: RefreshCw
+when: 'row.fleetio_id != ()'
+body: |
+  import "fleetio_import" as fi;
+  if row.fleetio_id == () { fail("This vehicle was created in Fleeto; there is nothing to pull from Fleetio"); }
+  let t = #{
+    runs: table("import_run"), errors: table("import_error"),
+    vehicle: table("vehicle"), meter_entry: table("meter_entry"),
+    f_vehicle: table("fleetio_vehicle"), f_meter_entry: table("fleetio_meter_entry"),
+  };
+  let r = fi::pull_vehicle(t, row.id, row.fleetio_id);
+  if r.status == "failed" { fail(`Pull from Fleetio failed: ${r.message}`); }
+  toast(`${row.name}: ${r.created} new, ${r.updated} updated, ${r.failed} failed`);
+  r

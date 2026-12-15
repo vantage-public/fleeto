@@ -1,0 +1,28 @@
+{
+  "fleetio_vehicle_group": [
+    { "id": 12, "name": "Tampa", "parent_id": 11, "ancestry": "Florida / Tampa", "created_at": "2026-01-05T10:00:00.000+00:00", "updated_at": "2026-01-05T10:00:00.000+00:00" },
+    { "id": 11, "name": "Florida", "parent_id": null, "ancestry": "Florida", "created_at": "2026-01-05T10:00:00.000+00:00", "updated_at": "2026-01-05T10:00:00.000+00:00" }
+  ],
+  "fleetio_vehicle_status": [
+    { "id": 21, "name": "Active", "color": "green", "default": true, "created_at": "2026-01-05T10:00:00.000+00:00", "updated_at": "2026-01-05T10:00:00.000+00:00" }
+  ],
+  "fleetio_vehicle_type": [
+    { "id": 31, "name": "Semi Truck", "created_at": "2026-01-05T10:00:00.000+00:00", "updated_at": "2026-01-05T10:00:00.000+00:00" }
+  ],
+  "fleetio_fuel_type": [
+    { "id": 41, "name": "Diesel", "created_at": "2026-01-05T10:00:00.000+00:00", "updated_at": "2026-01-05T10:00:00.000+00:00" }
+  ],
+  "fleetio_vehicle": [
+    { "id": 51, "name": "MV107TRNS", "vin": "1HTMMMM17KHMMXBS3", "year": 2026, "make": "International", "model": "MV607",
+      "ownership": "owned", "vehicle_status_id": 21, "vehicle_type_id": 31, "group_id": 12, "fuel_type_id": 41,
+      "system_of_measurement": "imperial", "primary_meter_unit": "mi", "primary_meter_value": 160.0,
+      "secondary_meter_unit": null, "in_service_date": "2025-12-26", "in_service_meter_value": 100.0,
+      "estimated_service_months": 51, "estimated_replacement_mileage": 500000.0, "estimated_resale_price_cents": 1250000,
+      "created_at": "2025-12-26T06:00:00.000000+00:00", "updated_at": "2026-12-15T12:46:04.101779+00:00" }
+  ],
+  "fleetio_meter_entry": [
+    { "id": 61, "vehicle_id": 51, "date": "2026-12-14", "value": 150.0, "meter_type": "primary", "void": false, "created_at": "2026-12-14T08:00:00+00:00", "updated_at": "2026-12-14T08:00:00+00:00" },
+    { "id": 62, "vehicle_id": 51, "date": "2026-12-15", "value": 160.0, "meter_type": "primary", "void": false, "created_at": "2026-12-15T08:00:00+00:00", "updated_at": "2026-12-15T08:00:00+00:00" },
+    { "id": 63, "vehicle_id": 99, "date": "2026-12-15", "value": 10.0, "meter_type": "primary", "void": false, "created_at": "2026-12-15T08:00:00+00:00", "updated_at": "2026-12-15T08:00:00+00:00" }
+  ]
+}

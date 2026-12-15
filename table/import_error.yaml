@@ -1,0 +1,12 @@
+# yaml-language-server: $schema=./table-schema-1.json
+# One Fleetio record an import run could not write, with the reason.
+datasource: fleeto
+title: Import error
+columns:
+  id: { type: string, flags: [id] }
+  run: { type: string, flags: [mandatory], references: { table: import_run, kind: has_one, name: run } }
+  run.started_at: { type: timestamp, label: Run started, time_precision: seconds }
+  area: { type: string, flags: [searchable] }
+  fleetio_id: { type: int, label: Fleetio ID }
+  message: { type: string, flags: [title, searchable] }
+  created_at: { type: timestamp, label: At, time_precision: seconds }

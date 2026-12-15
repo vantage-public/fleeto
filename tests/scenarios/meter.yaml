@@ -1,0 +1,52 @@
+# Meter readings: a reading may not go backwards (table/meter_entry.yaml `validate`,
+# lib/meter.rhai). The vehicle's current meter is an `expr:` over these rows, which scenario
+# tests don't compute; it is checked live instead.
+fixtures: meter-truck
+vars:
+  truck: { record: vehicle, id: "vehicle:truck" }
+  readings: { vista: meter_entry, where: { vehicle: $truck } }
+
+scenarios:
+  add-reading:
+    clock: 2026-12-01T09:00:00Z
+    steps:
+      - step: The driver records today's reading, higher than the last one
+        do: |
+          table("meter_entry").insert(#{ vehicle: "vehicle:truck", date: "2026-12-01", value: 1620.0 })
+        assert:
+          - readings.count() == 3
+          - readings.where("date", "2026-12-01").first().value == 1620.0
+          - readings.where("date", "2026-12-01").first().source == "fleeto"
+          - readings.where("date", "2026-12-01").first()["void"] == false
+        what_if: [lower-reading, backdated-higher, void-lower, imported-lower]
+
+  lower-reading:
+    steps:
+      - step: The driver types a reading lower than the last one
+        do: |
+          table("meter_entry").insert(#{ vehicle: "vehicle:truck", date: "2026-12-01", value: 1400.0 })
+        fails: "is lower than 1500 recorded on 2026-11-20"
+
+  backdated-higher:
+    steps:
+      - step: The driver back-dates a reading higher than a later one
+        do: |
+          table("meter_entry").insert(#{ vehicle: "vehicle:truck", date: "2026-11-10", value: 1600.0 })
+        fails: "is higher than 1500 recorded later"
+
+  void-lower:
+    steps:
+      - step: A lower reading marked void is kept for the record
+        do: |
+          table("meter_entry").insert(#{ vehicle: "vehicle:truck", date: "2026-12-01", value: 900.0, "void": true })
+        assert:
+          - readings.count() == 3
+          - readings.where("void", true).count() == 1
+
+  imported-lower:
+    steps:
+      - step: Fleetio history is taken as Fleetio recorded it
+        do: |
+          table("meter_entry").insert(#{ vehicle: "vehicle:truck", date: "2026-12-01", value: 1400.0, source: "fleetio", fleetio_id: 77 })
+        assert:
+          - readings.count() == 3
