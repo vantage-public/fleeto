@@ -31,11 +31,17 @@ surreal:
       if !ok { throw `${k}: "${s}" isn't a date (YYYY-MM-DD)`; }
       s
     };
+    // a record id arg ("vehicle:f123", "vehicle:⟨01a2…⟩" or the bare key) as its bare key
     let rid = |k| {
-      let s = args.get(k) ?? "";
-      for i in 0..s.len() { if !"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_:-".contains(s.sub_string(i, 1)) { throw `${k}: not a record id`; } }
+      let s = (args.get(k) ?? "").to_string();
+      let i = s.index_of(":");
+      if i >= 0 { s = s.sub_string(i + 1); }
+      for c in ["⟨", "⟩", "`"] { s.replace(c, ""); }
+      for i in 0..s.len() { if !"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-".contains(s.sub_string(i, 1)) { throw `${k}: not a record id`; } }
       s
     };
+    // a record link column whose key is `k`
+    let link_is = |col, k| `(${col} != NONE AND ${col} != NULL AND <string> record::id(${col}) = '${k}')`;
     let from = day.call("from");
     let to = day.call("to");
     let month = "time::group(time::now(), 'month')";
@@ -43,7 +49,7 @@ surreal:
     let p_to = if to == "" { month } else { `(d'${to}T00:00:00Z' + 1d)` };
     let group = rid.call("group");
     let vehicle = rid.call("vehicle");
-    let vf = |v, g| `('${vehicle}' = '' OR <string> ${v} = '${vehicle}') AND ('${group}' = '' OR <string> ${g} = '${group}' OR string::starts_with(${g}.path ?? '', ((SELECT VALUE path FROM vehicle_group WHERE <string> id = '${group}')[0] ?? '~') + ' / '))`;
+    let vf = |v, g| `('${vehicle}' = '' OR ${link_is.call(v, vehicle)}) AND ('${group}' = '' OR ${link_is.call(g, group)} OR string::starts_with(${g}.path ?? '', ((SELECT VALUE path FROM vehicle_group WHERE <string> record::id(id) = '${group}')[0] ?? '~') + ' / '))`;
     // ---- this report ----
     let svc = "{ LET $rows = (SELECT tax_type AS tt, tax_value ?? 0 AS tv, discount_type AS dt, discount_value ?? 0 AS dv, math::sum((SELECT VALUE labor_cost ?? 0 FROM service_entry_line WHERE service_entry = $parent.id)) ?? 0 AS l, math::sum((SELECT VALUE parts_cost ?? 0 FROM service_entry_line WHERE service_entry = $parent.id)) ?? 0 AS p, count((SELECT VALUE id FROM service_entry_line WHERE service_entry = $parent.id)) AS k FROM service_entry WHERE vehicle = $parent.vehicle AND completed_at >= $parent.pf AND completed_at < $parent.pt); LET $m = $rows.map(|$e| { LET $d = IF $e.dt = 'fixed' THEN $e.dv ELSE math::round(($e.l + $e.p) * $e.dv) / 100 END; LET $x = IF $e.tt = 'fixed' THEN $e.tv ELSE math::round(($e.l + $e.p - $d) * $e.tv) / 100 END; RETURN { tax: $x, total: $e.l + $e.p - $d + $x }; }); RETURN { n: array::len($rows), tasks: math::sum($rows.k) ?? 0, labor: math::sum($rows.l) ?? 0, parts: math::sum($rows.p) ?? 0, tax: math::sum($m.tax) ?? 0, total: math::sum($m.total) ?? 0 }; }";
     let grid = surreal::select()

@@ -47,4 +47,15 @@ body {
   main {
     overflow: visible !important;
   }
+  /* chunk 13: reports are wide; small type, rows kept whole, links as plain text */
+  table {
+    font-size: 10px;
+  }
+  tr {
+    break-inside: avoid;
+  }
+  a {
+    color: inherit !important;
+    text-decoration: none !important;
+  }
 }

@@ -1,0 +1,7 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# The desktop's "are you sure?" before the final full re-sync from Fleetio (chunk 12, cut-over).
+kind: confirm
+dialog:
+  title: Final full re-sync from Fleetio?
+  description: Ask everyone to stop entering data in Fleetio first. This re-reads every area from Fleetio, at 50 requests a minute, and can take several minutes. Then check the cut-over again.
+  confirm_label: Re-sync everything

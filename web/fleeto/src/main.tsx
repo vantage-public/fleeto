@@ -34,6 +34,9 @@ import { PartEdit, PartList, PartLocationList, PartPage, PartSettingsList } from
 import { PurchaseOrderEdit, PurchaseOrderList, PurchaseOrderPage } from "./pages/PurchaseOrders";
 import { DocumentList } from "./pages/Documents";
 import { setMediaCookie } from "./auth";
+import { Home } from "./pages/Home";
+import { Cutover } from "./pages/Cutover";
+import { ReportScreen, ReportsIndex } from "./pages/Reports";
 import "./index.css";
 
 // chunk 09: photos and signatures load through the API's media routes, which read the session
@@ -62,11 +65,9 @@ function Gate({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
-// chunk 02: a driver's home is "My vehicles"; everyone else starts on the vehicle list. Read
-// when the route renders (after sign-in), not when the app first mounted.
-function Home() {
-  const home = useUser()?.role === "driver" ? "/my-vehicles" : "/vehicles";
-  return <Navigate to={home} replace />;
+// chunk 12: `/` is the role's home (pages/Home.tsx); an unknown path goes there.
+function ToHome() {
+  return <Navigate to="/" replace />;
 }
 
 function App() {
@@ -163,7 +164,11 @@ function App() {
           <Route path="/settings/types" element={<SettingsList kind="types" />} />
           <Route path="/settings/fuel-types" element={<SettingsList kind="fuel-types" />} />
           <Route path="/migration" element={<Migration />} />
-          <Route path="*" element={<Home />} />
+          {/* chunks 12 / 13 */}
+          <Route path="/cutover" element={<Cutover />} />
+          <Route path="/reports" element={<ReportsIndex />} />
+          <Route path="/reports/:key" element={<ReportScreen />} />
+          <Route path="*" element={<ToHome />} />
         </Routes>
       </AppShell>
     </Gate>

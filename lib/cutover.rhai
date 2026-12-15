@@ -11,6 +11,8 @@ fn area_verdict(a, at) {
     let t = if at == () { now() } else { date(at) };
     let run = a.full_run;
     let fleetio = if run == () { () } else { run.fetched };
+    // a failed run's count isn't Fleetio's: compare counts only after a run that read everything
+    let counted = run != () && run.status != "failed";
     let reasons = [];
     let notes = [];
     if a.running { reasons.push("An import is running"); }
@@ -24,11 +26,11 @@ fn area_verdict(a, at) {
     }
     let fails = a.open_failures ?? 0;
     if fails > 0 { reasons.push(`${plural(fails, "record", "records")} failed to import`); }
-    if fleetio != () && a.here < fleetio {
+    if counted && a.here < fleetio {
         let n = fleetio - a.here;
         reasons.push(`${plural(n, "record", "records")} from Fleetio ${if n == 1 { "is" } else { "are" }} missing here`);
     }
-    if fleetio != () && a.here > fleetio {
+    if counted && a.here > fleetio {
         let n = a.here - fleetio;
         notes.push(`${plural(n, "record", "records")} here ${if n == 1 { "was" } else { "were" }} deleted in Fleetio`);
     }

@@ -1,0 +1,88 @@
+# The cut-over check: is every area over from Fleetio, so it can be switched off?
+# (agents/chunks/12-dashboard/notes/cutover-check.md). lib/cutover.rhai holds the rule;
+# check_cutover gathers each area's inputs from import_run, import_error and the area's own
+# table (rows with source "fleetio") and returns the verdict. Nothing is written.
+fixtures: cutover
+
+scenarios:
+  rule:
+    session: desktop
+    clock: 2026-12-15T10:00:00Z
+    steps:
+      - step: The rule judges one area at a time
+        do: |
+          import "cutover" as c;
+          let ok_run = #{ status: "ok", fetched: 3, finished_at: "2026-12-15T08:00:00Z" };
+          #{
+            ready: c::area_verdict(#{ area: "vehicles", label: "Vehicles", here: 3, full_run: ok_run, running: false, open_failures: 0 }, ()),
+            never: c::area_verdict(#{ area: "vendors", label: "Vendors", here: 0, full_run: (), running: false, open_failures: 0 }, ()),
+            old: c::area_verdict(#{ area: "vehicles", label: "Vehicles", here: 3, running: false, open_failures: 0,
+                                    full_run: #{ status: "ok", fetched: 3, finished_at: "2026-12-14T09:59:00Z" } }, ()),
+            failed: c::area_verdict(#{ area: "vehicles", label: "Vehicles", here: 3, running: false, open_failures: 0,
+                                       full_run: #{ status: "failed", fetched: 0, finished_at: "2026-12-15T08:00:00Z" } }, ()),
+            failures: c::area_verdict(#{ area: "vehicles", label: "Vehicles", here: 3, full_run: ok_run, running: false, open_failures: 2 }, ()),
+            missing: c::area_verdict(#{ area: "vehicles", label: "Vehicles", here: 2, full_run: ok_run, running: false, open_failures: 0 }, ()),
+            deleted: c::area_verdict(#{ area: "vehicles", label: "Vehicles", here: 4, full_run: ok_run, running: false, open_failures: 0 }, ()),
+            running: c::area_verdict(#{ area: "vehicles", label: "Vehicles", here: 3, full_run: ok_run, running: true, open_failures: 0 }, ())
+          }
+        assert:
+          - result.ready.ready == true
+          - result.ready.reasons.len() == 0
+          - result.ready.fleetio == 3
+          - result.never.ready == false
+          - result.never.reasons == ["No full re-import yet"]
+          # finished 24 h 1 min before the clock
+          - result.old.reasons == ["The last full re-import is older than 24 hours"]
+          - result.failed.reasons == ["The last full re-import ended failed"]
+          - result.failures.reasons == ["2 records failed to import"]
+          - result.missing.reasons == ["1 record from Fleetio is missing here"]
+          # rows deleted in Fleetio don't block; they are noted
+          - result.deleted.ready == true
+          - result.deleted.notes == ["1 record here was deleted in Fleetio"]
+          - result.running.ready == false
+          - result.running.reasons[0] == "An import is running"
+
+      - step: The whole verdict is ready only when every area is
+        do: |
+          import "cutover" as c;
+          let ok_run = #{ status: "ok", fetched: 3, finished_at: "2026-12-15T08:00:00Z" };
+          let good = #{ area: "vehicles", label: "Vehicles", here: 3, full_run: ok_run, running: false, open_failures: 0 };
+          let bad = #{ area: "vendors", label: "Vendors", here: 0, full_run: (), running: false, open_failures: 0 };
+          #{ all: c::verdict([good], ()), one_bad: c::verdict([good, bad], ()) }
+        assert:
+          - result.all.ready == true
+          - result.all.summary == "Ready to switch off Fleetio"
+          - result.one_bad.ready == false
+          - 'result.one_bad.summary == "Not ready: 1 area needs attention"'
+
+  check:
+    session: desktop
+    clock: 2026-12-15T10:00:00Z
+    steps:
+      - step: The admin checks the cut-over after a full re-import of vehicles and meter entries
+        do:
+          action: check_cutover
+          args: {}
+        assert:
+          - result.ready == false
+          # Fleetio-sourced vehicles only: the van typed in Fleeto doesn't count
+          - result.areas.filter(|a| a.area == "vehicles")[0].here == 3
+          - result.areas.filter(|a| a.area == "vehicles")[0].fleetio == 3
+          - result.areas.filter(|a| a.area == "vehicles")[0].ready == true
+          # 501 failed in the full run and came in later; 502 never did
+          - result.areas.filter(|a| a.area == "meter_entries")[0].open_failures == 1
+          - result.areas.filter(|a| a.area == "meter_entries")[0].reasons == ["The last full re-import ended partial", "1 record failed to import", "1 record from Fleetio is missing here"]
+          - result.areas.filter(|a| a.area == "vendors")[0].reasons == ["No full re-import yet"]
+          - result.manual.len() > 0
+        what_if: [a-day-later]
+
+  a-day-later:
+    steps:
+      - step: Two days pass without another full re-import
+        clock: +2d
+        do:
+          action: check_cutover
+          args: {}
+        assert:
+          - result.areas.filter(|a| a.area == "vehicles")[0].ready == false
+          - result.areas.filter(|a| a.area == "vehicles")[0].reasons == ["The last full re-import is older than 24 hours"]

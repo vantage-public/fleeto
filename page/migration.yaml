@@ -26,6 +26,12 @@ body:
           label: Check Fleetio
           icon: Search
           action: 'actions.check_fleetio(#{});'
+      # chunk 12: the cut-over verdict, on its own page next to this one
+      - kind: button
+        params:
+          label: Check cut-over
+          icon: ClipboardCheck
+          action: 'navigate("cutover");'
   - kind: grid
     name: areas
     observe: import_area_status

@@ -272,9 +272,10 @@ export interface CostMonth {
 }
 
 const KINDS = [
-  { key: "fuel", label: "Fuel and energy", color: "#0f766e" },
+  // the same three slots everywhere (dashboard, reports); validated for colour vision (chunk 12)
+  { key: "fuel", label: "Fuel and energy", color: "#0d9488" },
   { key: "expenses", label: "Expenses", color: "#6366f1" },
-  { key: "service", label: "Service", color: "#f59e0b" },
+  { key: "service", label: "Service", color: "#d97706" },
 ] as const;
 
 /** Bars per month by kind, the total and the cost per km over the shown months. */

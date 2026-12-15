@@ -35,7 +35,8 @@ surreal:
     // floored to its month), with the next month's start as the end
     let list = `array::sort::asc(array::slice(array::sort::desc(array::distinct(array::range(0, 745).map(|$i| time::group(time::now() - duration::from_days($i), 'month')))), 0, ${months})).map(|$s| { s: $s, e: time::group($s + 32d, 'month') })`;
     let groups = if fleet { "[NONE]" } else { "array::concat((SELECT VALUE id FROM vehicle_group), [NONE])" };
-    // which rows belong to the grid row's group: through the entry's vehicle
+    // which rows belong to the grid row's group: through the entry's vehicle (tried: the group's
+    // vehicle ids read once and `vehicle INSIDE`, slower and matched nothing)
     let g = if fleet { "true" } else { "(vehicle.group ?? NONE) = $parent.group" };
     let span = |col| `${col} >= $parent.month AND ${col} < $parent.until`;
     let svc = `{ LET $rows = (SELECT tax_type AS tt, tax_value ?? 0 AS tv, discount_type AS dt, discount_value ?? 0 AS dv, math::sum((SELECT VALUE (labor_cost ?? 0) + (parts_cost ?? 0) FROM service_entry_line WHERE service_entry = $parent.id)) ?? 0 AS sub FROM service_entry WHERE ${g} AND ${span.call("completed_at")}); RETURN math::sum($rows.map(|$e| { LET $d = IF $e.dt = 'fixed' THEN $e.dv ELSE math::round($e.sub * $e.dv) / 100 END; RETURN $e.sub - $d + (IF $e.tt = 'fixed' THEN $e.tv ELSE math::round(($e.sub - $d) * $e.tv) / 100 END); })) ?? 0; }`;

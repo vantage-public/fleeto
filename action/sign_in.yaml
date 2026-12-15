@@ -40,5 +40,6 @@ body: |
     limited: if person.group != () { "yes" } else { "" },
     expires_at: now().add_hours(12),
   });
-  // The caller's own name, email, role and contact, for the web app's user menu.
-  #{ token: token, name: name, email: person.email, role: person.role, contact: contact }
+  // The caller's own name, email, role and contact, for the web app's user menu; `limited`
+  // (chunk 12): limited to a vehicle group, so the web hides its group picker.
+  #{ token: token, name: name, email: person.email, role: person.role, contact: contact, limited: person.group != () }
