@@ -1,0 +1,69 @@
+# Issues (chunk 05): everyone reports and reads; technicians edit and resolve; drivers edit only
+# open issues they reported; only the admin deletes. #1 "Dead battery" is on BSA100TRNS
+# (Nashville, reported by nobody in Fleetio); #30 is closed, on BSA104TRNS (Georgia).
+app: fleeto
+table: issue
+cases:
+  - name: everyone but the limited manager reads every issue
+    as: field.*
+    list: { count: { min: 33 } }
+
+  - name: the Tennessee manager doesn't see a Georgia issue
+    as: office.manager
+    record: { number: 30 }
+    read: { visible: false }
+
+  - name: technicians resolve an open issue
+    as: field.technician
+    record: { number: 2 }
+    patch: { status: resolved, resolution_note: Jump-started }
+    expect: allowed
+
+  - name: drivers can't change issues they didn't report
+    as: field.driver
+    record: { number: 1 }
+    patch: { description: Battery dead again }
+    expect: { refused: "issues you reported" }
+
+  - name: a closed issue is read-only until reopened
+    as: office.admin
+    record: { number: 30 }
+    patch: { summary: Wipers }
+    expect: { refused: "Reopen it to make changes" }
+
+  - name: managers can't delete issues
+    as: office.manager
+    record: { number: 1 }
+    delete: true
+    expect: { refused: "Only an admin can delete issues" }
+
+  - name: technicians and drivers can't delete issues
+    as: field.*
+    record: { number: 1 }
+    delete: true
+    expect: refused
+
+  - name: drivers can't change issue priorities
+    as: field.driver
+    table: issue_priority
+    record: { name: High }
+    patch: { color: red }
+    expect: refused
+
+  - name: drivers read faults but can't change them
+    as: field.driver
+    table: fault
+    record: { fleetio_id: 124485835 }
+    patch: { status: ignored }
+    expect: { refused: "can't change faults" }
+
+  - name: technicians act on faults
+    as: field.technician
+    table: fault
+    record: { fleetio_id: 124485835 }
+    patch: { status: ignored }
+    expect: allowed
+
+  - name: a limited manager without resolvable groups sees no issues
+    as: limits.broken_manager
+    list: { count: 0 }

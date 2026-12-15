@@ -66,6 +66,13 @@ string methods change the string in place. It produced wrong refusals ("can't ch
 access test caught it. Asked for: a load-time warning when the result of an in-place string method
 is used, or value-returning variants.
 
+## Sign-in tables need their own datasource, so the local credentials appear twice (2026-12-15)
+
+`datasource/fleeto.yaml` and `datasource/auth.yaml` both point at the same local SurrealDB with the
+stack's fixed `root:root` in the URL, as the connect wizard writes it. A security review flags each
+copy. Asked for: the wizard writes `${secret.*}` with a local profile pre-filled, so a project never
+starts with credentials in a committed file.
+
 ## MCP `run_data_script` stuck on "no project is open yet" (2026-12-15, chunk 02)
 
 After about an hour of edits, including a moment when the project's rules failed to load (an
@@ -73,3 +80,31 @@ action's `log_events` without `into:`), `run_data_script` answered "no project i
 every call. Meanwhile `ui_navigate`, `ui_tree`, `test_run`, `list_logs` and live pages kept working
 on the same project. Fixing the YAML didn't bring it back. Asked for: the data tools follow the open
 project as the UI tools do, or say what is closed instead.
+
+## `actions.x(map)` with a row read by `list()` / `first()` doesn't bind `row` (2026-12-15, chunks 04/05)
+
+`actions.delete_fuel_entry(table("fuel_entry").where(...).first())` and a scenario's
+`actions.delete_fuel_entry(r2)` (a `record` variable) fail with "unknown name `row` in scope": the
+map is taken as `args`, not as the row. Every row action that a body or scenario calls now also
+takes an `id` param and does `let row = if is_def_var("row") { row } else { table(..).get(args.id) }`.
+Asked for: a map that is a record of the action's `table:` binds as `row`.
+
+## Query-table Rhai has no `now()` (2026-12-15, chunk 04)
+
+`vehicle_cost_month`'s default "last 24 months" couldn't be computed in its `surreal: rhai:` script
+("Function not found: now ()"), so the months are built in SurrealQL from `time::now()`. A first
+nested form of that expression hit SurrealDB's "Exceeded query recursion depth limit". Asked for:
+`now()` (and `today()`) in query-table scripts.
+
+## An API can't pass a query table's args (2026-12-15, chunk 04)
+
+`args` is refused in `api/*.yaml`, so the web's vehicle cost card reads `vehicle_cost_month`
+through a read-only script action (`vehicle_cost_summary`) instead of an entity. It works, but
+loses live updates and typed rows. Asked for: entity `args` a client may set, whitelisted like
+`filter`.
+
+## A rule's `before_delete` sees only the id (2026-12-15, chunks 04/05)
+
+"A driver may delete only their own fuel entry" and "only the author deletes a comment" can't be
+written in a rule script: `table.before_delete(|id| …)` gets no row and the script can't read
+tables. We refuse those deletes for the role instead. Asked for: `before_delete(|id, stored| …)`.

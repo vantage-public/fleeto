@@ -28,6 +28,8 @@ body: |
       }
       groups = ids.reduce(|acc, x| if acc == () { x } else { acc + "," + x });
     }
+    // Fail closed: a sign-in limited to a group that no longer resolves gets no session.
+    if groups == "" { fail("Your sign-in is limited to a vehicle group that no longer exists; ask an admin"); }
   }
   let contact = if person.contact == () { "" } else { person.contact.to_string() };
   let token = session.create(id, #{
@@ -35,6 +37,7 @@ body: |
     role: person.role,
     contact_id: contact,
     group_ids: groups,
+    limited: if person.group != () { "yes" } else { "" },
     expires_at: now().add_hours(12),
   });
   // The caller's own name, email, role and contact, for the web app's user menu.

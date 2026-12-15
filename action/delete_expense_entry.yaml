@@ -1,0 +1,16 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# Deletes one expense entry and its comments. Admin and manager.
+kind: script
+table: expense_entry
+label: Delete
+icon: Trash2
+atomic: true
+returns:
+  deleted: { type: string }
+body: |
+  if !(session.is_desktop() || session.role == "admin" || session.role == "manager") {
+    fail("Only an admin or a fleet manager can delete expenses");
+  }
+  for c in table("comment").where("expense_entry", row.id).list() { table("comment").delete(c.id); }
+  table("expense_entry").delete(row.id);
+  #{ deleted: row.id.to_string() }

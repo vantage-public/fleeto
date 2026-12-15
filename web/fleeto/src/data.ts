@@ -1,6 +1,22 @@
 // The typed client and the mapping from API models to the components' plain rows.
 import { useVantage } from "@vantage-ui/client/react";
-import type { Contacts, ImportAreas, MeterEntries, Schema, VehicleAssignments, Vehicles } from "./vantage.gen";
+import type {
+  Comments,
+  Contacts,
+  ExpenseEntries,
+  FuelEntries,
+  ImportAreas,
+  Issues,
+  MeterEntries,
+  Schema,
+  VehicleAssignments,
+  Vehicles,
+} from "./vantage.gen";
+import type { FuelRow } from "./components/FuelTable";
+import type { VehicleOption } from "./components/FuelEntryForm";
+import type { ExpenseRow } from "./components/Expenses";
+import type { IssueRow } from "./components/Issues";
+import type { TimelineItem } from "./components/Timeline";
 import type { VehicleRow } from "./components/VehicleTable";
 import type { ContactRow } from "./components/ContactTable";
 import type { AssignmentRow } from "./components/AssignmentTable";
@@ -75,6 +91,91 @@ export function meterRow(m: MeterEntries): MeterRow {
     void: m.void === true,
     source: m.source,
     note: m.note,
+  };
+}
+
+// ---------- chunk 04 ----------
+export function fuelRow(f: FuelEntries, avg?: number | null): FuelRow {
+  return {
+    id: f.id,
+    vehicleId: f.vehicle.id ?? null,
+    vehicleName: f["vehicle.name"],
+    unit: f["vehicle.meter_unit"],
+    date: f.date,
+    vendorName: f["vendor.name"],
+    meter: f.meter,
+    usage: f.usage,
+    volume: f.volume,
+    total: f.total,
+    price: f.price_per_litre,
+    economy: f.economy,
+    costPer: f.cost_per_usage,
+    econDistance: f.economy_distance,
+    note: f.economy_note,
+    partial: f.is_partial === true,
+    reset: f.is_reset === true,
+    personal: f.is_personal === true,
+    avg,
+  };
+}
+
+export function expenseRow(e: ExpenseEntries): ExpenseRow {
+  return {
+    id: e.id,
+    vehicleId: e.vehicle.id ?? null,
+    vehicleName: e["vehicle.name"],
+    date: e.date,
+    typeName: e["expense_type.name"],
+    vendorName: e["vendor.name"],
+    amount: e.amount,
+    notes: e.notes,
+    recurring: e.series ? (e.frequency ?? "monthly") : null,
+    imported: e.source === "fleetio",
+  };
+}
+
+export function vehicleOption(v: Vehicles): VehicleOption {
+  return {
+    value: v.id,
+    label: v.name ?? v.id,
+    unit: v.meter_unit,
+    meter: v.current_meter,
+    meterDate: v.current_meter_date,
+    fuelType: v.fuel_type.id ?? null,
+  };
+}
+
+// ---------- chunk 05 ----------
+export function issueRow(i: Issues): IssueRow {
+  return {
+    id: i.id,
+    number: i.number,
+    priorityName: i["priority.name"],
+    priorityColor: i["priority.color"],
+    vehicleId: i.vehicle.id ?? null,
+    vehicleName: i["vehicle.name"],
+    unit: i["vehicle.meter_unit"],
+    summary: i.summary,
+    status: i.status,
+    origin: i.origin,
+    reportedAt: i.reported_at,
+    reportedBy: i.reported_by_name,
+    assigned: i.assignee_names,
+    dueDate: i.due_date,
+    dueMeter: i.due_meter,
+    overdue: i.is_overdue === true,
+    labels: i.label_names,
+  };
+}
+
+export function timelineItem(c: Comments): TimelineItem {
+  return {
+    id: c.id,
+    kind: c.kind === "event" ? "event" : "comment",
+    body: c.body ?? "",
+    author: c.author_name || null,
+    at: c.created_at,
+    edited: c.edited_at != null,
   };
 }
 

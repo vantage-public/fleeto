@@ -1,0 +1,27 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# Adds a comment to a record (web comment box). `parent` is the commentable table
+# (lib/comment.rhai parents()) and `record` its id; the author is the signed-in person. Anyone who
+# can read the record comments; the role rule and the comment hook check the rest.
+kind: script
+label: Add comment
+icon: MessageSquare
+params:
+  parent: { type: string, label: Record type }
+  record: { type: string, label: Record }
+  body: { type: string, required: false, label: Comment }
+returns:
+  comment: { type: string }
+body: |
+  import "comment" as c;
+  import "issue" as i;
+  if !(session.is_desktop() || ["admin", "manager", "technician", "driver"].contains(session.role)) {
+    fail("This sign-in can't comment");
+  }
+  if !c::parents().contains(args.parent) { fail("Comments can't be added to that record"); }
+  if i::blank(args.body) { fail("Write a comment"); }
+  // the record must be visible to the person (the role rule narrows the read)
+  if table(args.parent).get(args.record) == () { fail("That record doesn't exist"); }
+  let row = #{ body: args.body };
+  row[args.parent] = args.record;
+  let id = table("comment").insert(row);
+  #{ comment: id.to_string() }

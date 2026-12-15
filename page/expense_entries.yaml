@@ -1,0 +1,39 @@
+# yaml-language-server: $schema=./page-schema-1.json
+# Expense History (admin). Single expenses: the built-in Add and the Details tab; a recurring
+# expense creates all its entries at once.
+title: Expense History
+body:
+  - kind: binder
+    name: expense_entries
+    observe: expense_entry
+    params:
+      default_sort: { column: date, direction: desc }
+      filter: [vehicle, expense_type, vendor, is_future, source, ">=date", "<=date", "~notes"]
+      columns:
+        date: { label: Date, pin: true }
+        vehicle.name: { label: Vehicle }
+        expense_type.name: { label: Type }
+        vendor.name: { label: Vendor }
+        amount: { label: Amount, color: { danger: ["<0"] } }
+        frequency: { label: Recurring, labels: { monthly: Monthly, annually: Annually } }
+        notes: { label: Notes, width: 300 }
+        source:
+          label: Source
+          labels: { fleeto: Fleeto, fleetio: Fleetio }
+          color: { muted: [fleetio] }
+      toolbar:
+        - label: Add recurring expense
+          icon: RefreshCcw
+          action: |
+            let f = actions.recurring_expense_form();
+            actions.add_recurring_expense(f);
+        - import_expense_entries
+      row_actions:
+        - label: Delete this and later entries
+          icon: CalendarDays
+          when: 'row.series != ()'
+          action: |
+            if actions.confirm_delete(row) {
+              let r = actions.delete_expense_series(#{ id: row.id });
+              toast(`${r.deleted} entries deleted`);
+            }

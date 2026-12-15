@@ -9,6 +9,7 @@ import { QuickFilter, StatusDot, VehicleMark } from "@/components/fleet";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 import { GalleryPeople } from "./GalleryPeople";
 import { GalleryVendors } from "./GalleryVendors";
+import { GalleryFuelIssues } from "./GalleryFuelIssues";
 
 const STATUSES = [
   ["Active", "green"],
@@ -169,6 +170,7 @@ export function Gallery() {
       </Section>
       <GalleryPeople />
       <GalleryVendors />
+      <GalleryFuelIssues />
 
     </div>
   );

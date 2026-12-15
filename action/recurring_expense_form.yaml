@@ -1,0 +1,18 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# The desktop "Add recurring expense" dialog; its values go to add_recurring_expense.
+kind: form
+dialog:
+  title: Recurring expense
+  description: One entry per month or year from the start date to the end date, created now.
+  confirm_label: Create entries
+form:
+  table: expense_entry
+  fields:
+    - { name: vehicle, widget: dropdown, references: vehicle }
+    - { name: expense_type, widget: dropdown, references: expense_type }
+    - { name: vendor, widget: dropdown, references: vendor, required: false }
+    - { name: amount, type: float, label: Amount (€) }
+    - { name: start_date, type: date, label: Start date }
+    - { name: end_date, type: date, label: End date }
+    - { name: frequency, type: string, choices: [monthly, annually] }
+    - { name: notes, type: string, multiline: true, required: false }

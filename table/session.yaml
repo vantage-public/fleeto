@@ -11,4 +11,6 @@ columns:
   role: { type: string }
   contact_id: { type: string }
   group_ids: { type: string }
+  # "yes" when the sign-in carries a group: the rule then fails closed if group_ids is empty
+  limited: { type: string }
   expires_at: { type: timestamp }

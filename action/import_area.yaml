@@ -25,6 +25,13 @@ body: |
     f_contact: table("fleetio_contact"), f_vehicle_assignment: table("fleetio_vehicle_assignment"),
     vendor: table("vendor"), place: table("place"),
     f_vendor: table("fleetio_vendor"), f_place: table("fleetio_place"),
+    expense_type: table("expense_type"), expense_entry: table("expense_entry"), fuel_entry: table("fuel_entry"),
+    f_expense_type: table("fleetio_expense_entry_type"), f_expense_entry: table("fleetio_expense_entry"),
+    f_fuel_entry: table("fleetio_fuel_entry"),
+    issue_priority: table("issue_priority"), issue: table("issue"), issue_assignee: table("issue_assignee"),
+    issue_label: table("issue_label"), label: table("label"), fault: table("fault"), comment: table("comment"),
+    f_issue_priority: table("fleetio_issue_priority"), f_issue: table("fleetio_issue"),
+    f_fault: table("fleetio_fault"), f_comment: table("fleetio_comment"),
   };
   if !fi::areas().contains(args.area) { fail(`Unknown import area "${args.area}"`); }
   let full = args.full == true;

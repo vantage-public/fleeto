@@ -12,7 +12,9 @@ cmd:
     for c in conditions { if c.field == "path" { path = c.value; } }
     // Only the list paths the import knows (lib/fleetio_import.rhai fleetio_path); later chunks add theirs.
     let known = ["groups", "vehicle_statuses", "vehicle_types", "fuel_types", "vehicles", "meter_entries",
-                 "contacts", "vehicle_assignments", "vendors", "places"];
+                 "contacts", "vehicle_assignments", "vendors", "places",
+                 "expense_entry_types", "expense_entries", "fuel_entries",
+                 "issue_priorities", "faults", "issues", "comments"];
     if path == () || !known.contains(path.to_string()) { return []; }
     path = path.to_string();
     let out = run(["count", path]);

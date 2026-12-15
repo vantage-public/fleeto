@@ -1,11 +1,16 @@
 // Vehicle profile: header, Overview (details and lifecycle) and Meter History tabs.
-import { useMemo, useState, type ReactNode } from "react";
-import { Link, useParams } from "react-router";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { Link, useNavigate, useParams } from "react-router";
 import { observer, useAction, useRecord, useWindow } from "@vantage-ui/client/react";
-import { ArrowLeft, RefreshCw, UserMinus, UserPlus } from "lucide-react";
-import { canManage, canPull, useUser } from "@/auth";
+import { ArrowLeft, CircleAlert, Fuel, RefreshCw, UserMinus, UserPlus } from "lucide-react";
+import { canLogFuel, canManage, canPull, canSeeExpenses, useUser } from "@/auth";
 import { date, dateTime, meter, money, vehicleLine } from "@/lib/format";
-import { assignmentRow, meterRow, useDb, vehicleRow } from "@/data";
+import { costPer, economy } from "@/lib/fuel";
+import { assignmentRow, expenseRow, fuelRow, issueRow, meterRow, useDb, vehicleRow } from "@/data";
+import { FuelTable } from "@/components/FuelTable";
+import { CostCard, ExpenseTable, type CostMonth } from "@/components/Expenses";
+import { IssueTable } from "@/components/Issues";
+import { useExpenseDelete } from "./Expenses";
 import { AssignmentTable, type AssignmentRow } from "@/components/AssignmentTable";
 import { AssignVehicleButton, UnassignFlow } from "@/components/AssignmentFlows";
 import type { Vehicles } from "@/vantage.gen";
@@ -38,6 +43,63 @@ const AssignmentsTab = observer(({ v, onUnassign }: { v: Vehicles; onUnassign?: 
   const page = useWindow(v.assignments.sort("started_at", "desc"), 0, 100);
   const rows = page.items.flatMap((a) => (a ? [assignmentRow(a)] : []));
   return <AssignmentTable rows={rows} loading={!page.settled} error={page.error} show="contact" onUnassign={onUnassign} />;
+});
+
+// chunk 04: the vehicle's fuel entries with its 90-day averages; its expenses; its cost card.
+const FuelTab = observer(({ v }: { v: Vehicles }) => {
+  const navigate = useNavigate();
+  const page = useWindow(v.fuel_entries.sort("date", "desc"), 0, 200);
+  const rows = page.items.flatMap((f) => (f ? [fuelRow(f, v.avg_economy)] : []));
+  return (
+    <>
+      <p className="px-4 pt-3 text-[13px] text-muted-foreground">
+        Last 90 days: {economy(v.avg_economy, v.meter_unit)} on average, {costPer(v.avg_cost_per_km, v.meter_unit)}. Amber: more than 25% off the average.
+      </p>
+      <FuelTable rows={rows} loading={!page.settled} error={page.error} showVehicle={false} onOpen={(r) => navigate(`/fuel/${encodeURIComponent(r.id)}`)} />
+    </>
+  );
+});
+
+const ExpensesTab = observer(({ v }: { v: Vehicles }) => {
+  const page = useWindow(v.expense_entries.sort("date", "desc"), 0, 200);
+  const del = useExpenseDelete();
+  const rows = page.items.flatMap((e) => (e ? [expenseRow(e)] : []));
+  return (
+    <>
+      {del.problem && <ErrorNote message={del.problem} />}
+      <ExpenseTable rows={rows} loading={!page.settled} error={page.error} showVehicle={false} onDelete={(r, s) => void del.run(r, s)} />
+    </>
+  );
+});
+
+function CostSummary({ vehicle }: { vehicle: string }) {
+  const db = useDb();
+  const [state, setState] = useState<{ months: CostMonth[]; error: string | null; loading: boolean }>({ months: [], error: null, loading: true });
+  useEffect(() => {
+    let live = true;
+    const to = new Date();
+    const from = new Date(Date.UTC(to.getUTCFullYear(), to.getUTCMonth() - 11, 1));
+    void db.run.vehicle_cost_summary
+      .start({ vehicle, from: from.toISOString().slice(0, 10), to: to.toISOString().slice(0, 10) })
+      .done.then((out) => {
+        if (!live) return;
+        if (!out.ok) return setState({ months: [], error: out.error?.message ?? "Costs can't be read", loading: false });
+        setState({ months: ((out.value as { months?: CostMonth[] } | null)?.months ?? []), error: null, loading: false });
+      });
+    return () => {
+      live = false;
+    };
+  }, [db, vehicle]);
+  return <CostCard months={state.months} loading={state.loading} error={state.error} />;
+}
+
+// chunk 05: the vehicle's issues, open ones first.
+const IssuesTab = observer(({ v }: { v: Vehicles }) => {
+  const navigate = useNavigate();
+  const page = useWindow(v.issues.sort("number", "desc"), 0, 200);
+  const rows = page.items.flatMap((i) => (i ? [issueRow(i)] : []));
+  rows.sort((a, b) => Number(b.status === "open") - Number(a.status === "open"));
+  return <IssueTable rows={rows} loading={!page.settled} error={page.error} showVehicle={false} onOpen={(r) => navigate(`/issues/${encodeURIComponent(r.id)}`)} emptyText="No issues reported for this vehicle." />;
 });
 
 // chunk 02: the current assignment as a row, for "Unassign" in the header.
@@ -138,6 +200,20 @@ export const VehicleProfile = observer(() => {
               }
             />
           ))}
+          {canLogFuel(user) && !r.archived && (
+            <Button size="sm" variant="outline" asChild>
+              <Link to={`/fuel/new?vehicle=${encodeURIComponent(v.id)}`}>
+                <Fuel /> Add fuel entry
+              </Link>
+            </Button>
+          )}
+          {!r.archived && (
+            <Button size="sm" variant="outline" asChild>
+              <Link to={`/issues/new?vehicle=${encodeURIComponent(v.id)}`}>
+                <CircleAlert /> Report issue
+              </Link>
+            </Button>
+          )}
           <AddMeterEntryDialog
             unit={r.meterUnit}
             current={r.meter}
@@ -154,6 +230,12 @@ export const VehicleProfile = observer(() => {
           <TabsTrigger value="overview">Overview</TabsTrigger>
           <TabsTrigger value="meter">Meter History</TabsTrigger>
           <TabsTrigger value="assignments">Vehicle Assignments</TabsTrigger>
+          <TabsTrigger value="issues">
+            Issues
+            {(v.open_issues ?? 0) > 0 && <Badge tone="warning" className="ml-1.5">{v.open_issues}</Badge>}
+          </TabsTrigger>
+          <TabsTrigger value="fuel">Fuel History</TabsTrigger>
+          {canSeeExpenses(user) && <TabsTrigger value="expenses">Expenses</TabsTrigger>}
         </TabsList>
         <TabsContent value="overview" className="grid gap-4 pt-4 lg:grid-cols-2">
           <Card>
@@ -195,6 +277,14 @@ export const VehicleProfile = observer(() => {
                 </dl>
               </CardContent>
             </Card>
+            {canSeeExpenses(user) && (
+              <Card>
+                <CardHeader>
+                  <CardTitle>Cost, last 12 months</CardTitle>
+                </CardHeader>
+                <CostSummary vehicle={v.id} />
+              </Card>
+            )}
             <Card>
               <CardHeader>
                 <CardTitle>Lifecycle</CardTitle>
@@ -237,6 +327,23 @@ export const VehicleProfile = observer(() => {
             <AssignmentsTab v={v} onUnassign={canManage(user) ? setUnassign : undefined} />
           </Card>
         </TabsContent>
+        <TabsContent value="issues" className="pt-4">
+          <Card>
+            <IssuesTab v={v} />
+          </Card>
+        </TabsContent>
+        <TabsContent value="fuel" className="pt-4">
+          <Card>
+            <FuelTab v={v} />
+          </Card>
+        </TabsContent>
+        {canSeeExpenses(user) && (
+          <TabsContent value="expenses" className="pt-4">
+            <Card>
+              <ExpensesTab v={v} />
+            </Card>
+          </TabsContent>
+        )}
       </Tabs>
       {unassign && <UnassignFlow row={unassign} currentMeter={r.meter} onClose={() => setUnassign(null)} />}
     </div>

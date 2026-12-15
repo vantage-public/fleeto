@@ -1,0 +1,23 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# Recomputes a vehicle's stored fuel and charging usage, economy and cost per km
+# (lib/fuel.rhai). save/delete actions and the import call the same function; this row action
+# repairs a vehicle by hand. Idempotent.
+kind: script
+table: vehicle
+label: Recalculate fuel economy
+icon: Calculator
+# `id`: the vehicle, when a body calls this with the vehicle as a map instead of a row
+params:
+  id: { type: string, required: false }
+returns:
+  changed: { type: int }
+body: |
+  import "fuel" as f;
+  if !(session.is_desktop() || session.role == "admin" || session.role == "manager") {
+    fail("Only an admin or a fleet manager can recalculate fuel economy");
+  }
+  let row = if is_def_var("row") { row } else { table("vehicle").get(args.id) };
+  if row == () { fail("That vehicle doesn't exist"); }
+  let n = f::recalc_vehicle(table("fuel_entry"), row.id, row.meter_unit, false)
+        + f::recalc_vehicle(table("charging_entry"), row.id, row.meter_unit, true);
+  #{ changed: n }

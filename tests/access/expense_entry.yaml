@@ -1,0 +1,33 @@
+# Expenses (chunk 04): admin and manager only; technicians and drivers don't see them.
+app: fleeto
+table: expense_entry
+cases:
+  - name: the admin reads every expense
+    as: office.admin
+    list: { count: 40 }
+
+  - name: technicians and drivers see no expenses
+    as: field.*
+    list: { count: 0 }
+
+  - name: technicians and drivers see no expense types
+    as: field.*
+    table: expense_type
+    list: { count: 0 }
+
+  - name: drivers can't add expenses
+    as: field.driver
+    insert: { vehicle: "vehicle:f6031747", expense_type: "expense_type:f2592615", amount: 10.0, date: "2026-12-01" }
+    expect: refused
+
+  - name: managers add an expense for a Tennessee vehicle
+    as: office.manager
+    insert: { vehicle: "vehicle:f6031747", expense_type: "expense_type:f2592615", amount: 10.0, date: "2026-12-01" }
+    expect: allowed
+
+  - name: managers can't delete expense types
+    as: office.manager
+    table: expense_type
+    record: { name: Tolls }
+    delete: true
+    expect: refused

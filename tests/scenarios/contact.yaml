@@ -53,6 +53,22 @@ scenarios:
           table("contact").delete("contact:f3908339");
         fails: "Archive the contact before deleting it"
 
+  # Security review of chunk 02: a group-limited manager can't half-archive a contact who also
+  # drives a vehicle outside their groups (the action sees every assignment and refuses).
+  limited-manager-archive:
+    session: desktop
+    clock: 2026-12-15T09:00:00Z
+    steps:
+      - step: Jacob drives BSA100TRNS, which is in another region
+        do: |
+          actions.assign_vehicle(#{ vehicle: "vehicle:f6031747", contact: "contact:f3908338" });
+        assert:
+          - jacob_assignments.count() == 1
+      - step: A manager limited to another group tries to archive Jacob
+        as: { app: fleeto, role: manager, contact_id: "", user_name: "Region Manager", group_ids: "vehicle_group:elsewhere", limited: "yes" }
+        do: { record: $jacob, action: archive_contact }
+        fails: "drives vehicles outside your region"
+
   archive-last-admin:
     steps:
       - step: The only admin's contact can't be archived

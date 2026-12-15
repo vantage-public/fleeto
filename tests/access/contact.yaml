@@ -33,3 +33,15 @@ cases:
     as: field.driver
     insert: { first_name: Nobody }
     expect: refused
+
+  # Security review of chunk 02: current_vehicles reads assignments past the row scope, so a
+  # group-limited manager does not get it; an unlimited admin does.
+  - name: the limited manager does not get the assigned vehicles column
+    as: office.manager
+    record: { first_name: Jacob, last_name: Silva }
+    read: { visible: true, columns: { first_name: shown, current_vehicles: hidden } }
+
+  - name: the admin gets the assigned vehicles column
+    as: office.admin
+    record: { first_name: Jacob, last_name: Silva }
+    read: { visible: true, columns: { current_vehicles: shown } }

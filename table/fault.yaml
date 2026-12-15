@@ -1,0 +1,35 @@
+# yaml-language-server: $schema=./table-schema-1.json
+# A fault code raised by a vehicle's telematics device (imported from Fleetio now; a telematics
+# provider later writes rows with its own `source`). Many faults may share one issue
+# (`fault.issue`); issue actions move the fault's status. agents/chunks/05-issues/notes/faults.md
+datasource: fleeto
+title: Fault
+columns:
+  id: { type: string, flags: [id] }
+  vehicle: { type: string, flags: [mandatory], references: { table: vehicle, kind: has_one, name: vehicle } }
+  vehicle.name: { type: string, label: Vehicle }
+  vehicle.group: { type: string, label: Group id }
+  code: { type: string, flags: [mandatory, title, searchable] }
+  name: { type: string, flags: [searchable] }
+  description: { type: string }
+  is_critical: { type: bool, label: Critical, default: false }
+  status: { type: string, enum: [open, pending, resolved, ignored], default: open }
+  occurrences: { type: int, default: 1 }
+  first_occurred_at: { type: timestamp, label: First occurred, time_precision: minutes }
+  last_occurred_at: { type: timestamp, label: Last occurred, time_precision: minutes }
+  issue: { type: string, references: { table: issue, kind: has_one, name: issue } }
+  issue.number: { type: int, label: Issue }
+  issue.status: { type: string, label: Issue status }
+  external_id: { type: string, label: Device or event id }
+  provider: { type: string, label: Telematics provider }
+  source: { type: string, default: fleeto }
+  fleetio_id: { type: int, label: Fleetio ID }
+  fleetio_synced_at: { type: timestamp, label: Synced from Fleetio, time_precision: minutes }
+  created_at: { type: timestamp, label: Created, time_precision: minutes }
+  updated_at: { type: timestamp, label: Updated, time_precision: minutes }
+hook:
+  normalise: |
+    import "stamp" as s;
+    if record.status == () || record.status == "" { record.status = "open"; }
+    if record.is_critical == () { record.is_critical = false; }
+    s::stamp(record, op, now())

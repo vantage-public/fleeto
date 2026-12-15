@@ -1,0 +1,37 @@
+# yaml-language-server: $schema=./table-schema-1.json
+# A cost of a vehicle that isn't fuel or service: insurance, tolls, fines… EUR, may be negative
+# (a refund). Rows of one recurring expense share `series` (add_recurring_expense creates them
+# all at once). agents/chunks/04-fuel-expenses/notes/expenses.md
+datasource: fleeto
+title: Expense entry
+columns:
+  id: { type: string, flags: [id] }
+  vehicle: { type: string, flags: [mandatory], references: { table: vehicle, kind: has_one, name: vehicle } }
+  vehicle.name: { type: string, label: Vehicle }
+  vehicle.group: { type: string, label: Group id }
+  date: { type: date, flags: [mandatory, title] }
+  expense_type: { type: string, label: Type, flags: [mandatory], references: { table: expense_type, kind: has_one, name: expense_type } }
+  expense_type.name: { type: string, label: Type }
+  vendor: { type: string, references: { table: vendor, kind: has_one, name: vendor } }
+  vendor.name: { type: string, label: Vendor }
+  amount: { type: float, flags: [mandatory], unit: { currency: "€" } }
+  notes: { type: string, flags: [searchable] }
+  series: { type: string, label: Series }
+  frequency: { type: string, enum: [monthly, annually] }
+  is_future:
+    type: bool
+    label: Future
+    expr: 'surreal::expr("date > time::now()")'
+  source: { type: string, enum: [fleeto, fleetio], default: fleeto }
+  fleetio_id: { type: int, label: Fleetio ID }
+  fleetio_synced_at: { type: timestamp, label: Synced from Fleetio, time_precision: minutes }
+  created_at: { type: timestamp, label: Created, time_precision: minutes }
+  updated_at: { type: timestamp, label: Updated, time_precision: minutes }
+references:
+  comments: { table: comment, kind: has_many, foreign_key: expense_entry }
+hook:
+  normalise: |
+    import "stamp" as s;
+    s::stamp(record, op, now())
+  validate: |
+    if record.amount == () || record.amount.to_float() == 0.0 { throw "Enter an amount"; }

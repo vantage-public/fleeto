@@ -1,0 +1,39 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# Adds a single expense entry, or edits one when `id` is given (the web form; a recurring
+# expense is add_recurring_expense). Admin and manager.
+kind: script
+label: Save expense entry
+icon: Receipt
+params:
+  id: { type: string, required: false }
+  vehicle: { type: string, label: Vehicle }
+  expense_type: { type: string, label: Expense type }
+  vendor: { type: string, required: false, label: Vendor }
+  amount: { type: float, label: Amount }
+  date: { type: string, label: Date }
+  notes: { type: string, required: false, label: Notes }
+returns:
+  expense_entry: { type: string }
+body: |
+  import "fuel" as f;
+  import "issue" as i;
+  if !(session.is_desktop() || session.role == "admin" || session.role == "manager") {
+    fail("Only an admin or a fleet manager can add expenses");
+  }
+  if i::blank(args.vehicle) { fail("Pick a vehicle"); }
+  if i::blank(args.expense_type) { fail("Pick an expense type"); }
+  if args.amount == () || args.amount.to_float() == 0.0 { fail("Enter an amount"); }
+  if i::blank(args.date) { fail("Enter the date"); }
+  let e = #{ vehicle: args.vehicle, expense_type: args.expense_type, amount: args.amount.to_float(),
+             date: f::day(args.date), vendor: if i::blank(args.vendor) { () } else { args.vendor },
+             notes: if i::blank(args.notes) { () } else { args.notes } };
+  let rows = table("expense_entry");
+  if i::blank(args.id) {
+    for k in e.keys() { if e[k] == () { e.remove(k); } }
+    let id = rows.insert(e);
+    #{ expense_entry: id.to_string() }
+  } else {
+    if rows.get(args.id) == () { fail("That expense entry doesn't exist"); }
+    rows.patch(args.id, e);
+    #{ expense_entry: args.id }
+  }

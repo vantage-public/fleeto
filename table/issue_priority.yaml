@@ -1,0 +1,33 @@
+# yaml-language-server: $schema=./table-schema-1.json
+# Settings > Issue Priorities, seeded like Fleetio (tests/seed.surql): No Priority (default), Low,
+# Medium, High, Critical. Exactly one is the default.
+datasource: fleeto
+title: Issue priority
+columns:
+  id: { type: string, flags: [id] }
+  name: { type: string, flags: [mandatory, title, searchable] }
+  description: { type: string }
+  color: { type: string, label: Colour, enum: [grey, blue, yellow, orange, red, green, purple], default: grey }
+  position: { type: int, label: Order, default: 0 }
+  is_default: { type: bool, label: Default, default: false }
+  source: { type: string, enum: [fleeto, fleetio], default: fleeto }
+  fleetio_id: { type: int, label: Fleetio ID }
+  fleetio_synced_at: { type: timestamp, label: Synced from Fleetio, time_precision: minutes }
+  created_at: { type: timestamp, label: Created, time_precision: minutes }
+  updated_at: { type: timestamp, label: Updated, time_precision: minutes }
+hook:
+  normalise: |
+    import "stamp" as s;
+    if record.is_default == () { record.is_default = false; }
+    s::stamp(record, op, now())
+  validate: |
+    import "stamp" as s;
+    if record.is_default == true {
+      let me = if op == "insert" { "" } else { s::bare(stored.id) };
+      for p in table("issue_priority").where("is_default", true).list() {
+        if s::bare(p.id) != me { throw `${p.name} is already the default`; }
+      }
+    }
+  before_delete: |
+    let n = table("issue").where("priority", id).count();
+    if n > 0 { throw `${row.name} is used by ${n} issues`; }

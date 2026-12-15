@@ -68,6 +68,20 @@ columns:
     type: bool
     label: Assigned
     expr: 'surreal::expr("count((SELECT VALUE id FROM vehicle_assignment WHERE vehicle = $parent.id AND (started_at = NONE OR started_at = NULL OR started_at <= time::now()) AND (ended_at = NONE OR ended_at = NULL OR ended_at > time::now()))) > 0")'
+  # chunk 04: average economy over the last 90 days of full fill-ups (litres / distance), and
+  # chunk 05: open issues (badge on the profile's Issues tab)
+  avg_economy:
+    type: float
+    label: Avg. fuel economy
+    expr: 'surreal::expr("IF count((SELECT VALUE economy FROM fuel_entry WHERE vehicle = $parent.id AND economy != NONE AND economy != NULL AND date > time::now() - 90d)) > 0 THEN math::mean((SELECT VALUE economy FROM fuel_entry WHERE vehicle = $parent.id AND economy != NONE AND economy != NULL AND date > time::now() - 90d)) END")'
+  avg_cost_per_km:
+    type: float
+    label: Avg. cost per km
+    expr: 'surreal::expr("IF count((SELECT VALUE cost_per_usage FROM fuel_entry WHERE vehicle = $parent.id AND cost_per_usage != NONE AND cost_per_usage != NULL AND date > time::now() - 90d)) > 0 THEN math::mean((SELECT VALUE cost_per_usage FROM fuel_entry WHERE vehicle = $parent.id AND cost_per_usage != NONE AND cost_per_usage != NULL AND date > time::now() - 90d)) END")'
+  open_issues:
+    type: int
+    label: Open issues
+    expr: 'surreal::expr("count((SELECT VALUE id FROM issue WHERE vehicle = $parent.id AND status = ''open''))")'
   source: { type: string, enum: [fleeto, fleetio], default: fleeto }
   fleetio_id: { type: int, label: Fleetio ID }
   fleetio_synced_at: { type: timestamp, label: Synced from Fleetio, time_precision: minutes }
@@ -76,6 +90,13 @@ columns:
 references:
   meter_entries: { table: meter_entry, kind: has_many, foreign_key: vehicle }
   assignments: { table: vehicle_assignment, kind: has_many, foreign_key: vehicle }
+  fuel_entries: { table: fuel_entry, kind: has_many, foreign_key: vehicle }
+  charging_entries: { table: charging_entry, kind: has_many, foreign_key: vehicle }
+  expense_entries: { table: expense_entry, kind: has_many, foreign_key: vehicle }
+  issues: { table: issue, kind: has_many, foreign_key: vehicle }
+  faults: { table: fault, kind: has_many, foreign_key: vehicle }
+  recalls: { table: recall, kind: has_many, foreign_key: vehicle }
+  comments: { table: comment, kind: has_many, foreign_key: vehicle }
 hook:
   normalise: |
     import "stamp" as s;

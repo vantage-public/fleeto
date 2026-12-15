@@ -1,0 +1,29 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# Reopens a resolved or closed issue: the resolution and close fields are cleared (the timeline
+# keeps the history); its faults go back to pending and its recall to open. Admin, manager and
+# technician. The web asks "Reopen issue #N?" first.
+kind: script
+table: issue
+label: Reopen
+icon: RotateCcw
+when: 'row.status != "open"'
+atomic: true
+params:
+  id: { type: string, required: false }
+returns:
+  issue: { type: string }
+body: |
+  import "issue" as i;
+  if !(session.is_desktop() || ["admin", "manager", "technician"].contains(session.role)) {
+    fail(`Your role (${session.role}) can't reopen issues`);
+  }
+  let issue = if is_def_var("row") { row } else { table("issue").get(args.id) };
+  if issue == () { fail("That issue doesn't exist"); }
+  if issue.status == "open" { fail(`Issue #${issue.number} is already open`); }
+  table("issue").patch(issue.id, #{
+    status: "open", resolved_at: (), resolved_by: (), resolution_note: (), resolved_meter: (),
+    closed_at: (), closed_by: (), close_note: (),
+  });
+  table("comment").insert(i::event(issue.id, "reopened this issue", i::actor(session)));
+  i::move_linked(table("fault"), table("recall"), issue.id, "reopen");
+  #{ issue: issue.id.to_string() }
