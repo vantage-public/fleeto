@@ -222,3 +222,120 @@ reads one repeats it (`db: *anchor`). A scenario- or file-level `db:` would say 
 `table("fleetio_part").where("detail", true)` passed the condition to the cmd script and then
 dropped every row, because the rows have no `detail` column. A condition the script consumed
 (a flag, an output path) has to be echoed into each row or it filters everything out.
+
+## SurrealDB roll-ups and `$parent` sub-queries skip the indexes (2026-12-15, phase 7)
+
+SurrealDB 3.3.5 doesn't use an index for `WHERE x = $parent.y` inside a projected sub-query: each
+row scans. Bound first with `LET`, the same sub-query uses the index. Measured on 120 service
+reminders: the page's window query took 888 ms (`$parent`) and 49 ms (`LET`), same values; 105
+service entries 414 → 18 ms; 106 work orders 696 → 16 ms; 53 contacts 513 → 7 ms. The roll-ups
+Vantage generates (`rollup: { relation, op: count }`) render `count((SELECT VALUE id FROM child
+WHERE fk = $parent.id))` and pay the same: 3 roll-ups on service_reminder cost 40 ms of the 100
+rows vs 6 ms with LET. We replaced the roll-ups with `expr:` blocks. Asked for: render roll-ups
+(and dotted has_many sub-queries) as `{ LET $p = $this.id; … WHERE fk = $p }`.
+
+Also: in a WHERE, a block with `RETURN` ends the whole statement in SurrealDB 3.3 (`SELECT
+count() … WHERE ({ LET $x = 1; RETURN 'ok'; }) = 'ok'` answers `"ok"`, and Vantage's count then
+fails "get_count: expected i64"). Blocks without RETURN work. Worth a line in the SurrealDB skill.
+
+## Every write re-lists open API lists, one query per write (2026-12-15, phase 7)
+
+During one "Pull from Fleetio" on a vehicle (about 420 row writes over ~25 s), the `api:fleeto`
+feed logged `meter_entries` 411, `work_order_items` 156, `inspection_answers` 132,
+`fuel_entries` 121 background queries in the minute, and `import_errors` 62 although no
+import_error row was written (it had a dotted column `run.started_at`; after we dropped that
+column the warning went away, so a dotted column seems to make a list re-query on writes to
+other tables). A web list seems to be re-queried once per write, not once per burst. We now
+skip writes of unchanged rows in the import (meter_entries no longer warns; the pull writes
+~35 rows), but any bulk job still costs one re-list per open list per row.
+Asked for: coalesce change events per table (e.g. one re-list per 250 ms), and re-list an entity
+only for writes to the tables it reads.
+
+## Building an API entity takes 100–700 ms on the caller thread (2026-12-15, phase 7)
+
+`slow entity open on caller thread what=build_entity` shows up for small lookup tables when a
+web client signs in or the API reloads: `vehicle_group` 614 ms, `issue_priority` 642 ms,
+`vehicle_type` 451 ms, `part_category` 555 ms (5–25 rows each). The tables are cheap to query
+(< 40 ms); the time goes to building the entity (the datasource's role-rule script runs per
+table). On a reload with five web clients connected this stacks up. Not fixable in YAML.
+
+# Review of the build run (2026-12-15, written by a reviewer from the session logs)
+
+The run: 12:24 to about 19:35, all 13 parts built (110 tables, 49 pages, 144 actions, 219
+scenario steps, 200 access cases). Main agent 300 tool calls; 35 sub-agents, 8,752 tool calls.
+
+## Title bar stays at "Build 0%" although every part is built
+
+Two checklists are registered: `PROGRESS.md` ("Build", 9 phase steps) and
+`agents/progress/2026-12-15-rebuild.md` ("Rebuild", 13 parts). The agent ticks only the parts
+list. Since 1.19.4 the title bar shows the list that still has an open step, so once "Rebuild"
+was complete the label fell back to "Build", 0 of 9, although phases 1–3 were done. Asked for:
+the rebuild skill tells the agent to tick the phase list as phases finish, or a phase step that
+names another registered list takes its state from that list.
+
+## Commits failed from 14:44 on: 1Password signing
+
+`git commit` failed with "failed to fill whole buffer" (1Password SSH signing) five times; the
+agent copied the tree into `.snapshots/` instead. Parts 04–13 (445 files) are uncommitted on
+`05-fuel-issues` and have no pull request. The agent's shell has no `SSH_AUTH_SOCK` pointing at
+the 1Password agent socket. Asked for: the app's agent shell gets the socket, or the devops skill
+says how to recover.
+
+## A message typed while sub-agents run cancels them
+
+The 13:13 message stopped the analyst and the part 01 implementer (265 calls in); both restarted
+from scratch at 13:18. Asked for: a message to the main agent leaves running sub-agents alone.
+
+## `run_data_script` "no project is open yet" lasted over two hours
+
+32 failures between about 13:49 and 16:03, in the main agent and sub-agents, while the UI tools
+kept working. It came back after the datasource file was saved again. (Same as the two entries
+above; this is the total.)
+
+## The user's command guards cost 131 calls
+
+65 shell-write blocks, 58 shell-read blocks and 8 commit blocks, about half of all tool errors:
+every sub-agent relearned the guards. Asked for: the main agent passes the machine's guard rules
+to each sub-agent in its brief.
+
+## "Nothing new" wake-ups
+
+Between 17:36 and 17:56 the main agent was woken 12 times by notifications from one background
+implementer that had started its own helper; each time it only answered "nothing new", at full
+context.
+
+## Context size is the main cost
+
+Sub-agents read 1.08 billion cached input tokens (main agent: 71 million). Five implementers ran
+700–790 calls each in one context, 100–150 million cached tokens apiece. Everything ran on Opus,
+including helpers whose only job was to run the tests. Asked for: one implementer per part (not
+two parts), and a cheaper model for run-the-tests helpers.
+
+## Skills reloaded by every sub-agent
+
+`vantage-rebuild` loaded 25 times, its `roles.md` 25 times, `vantage-app-builder` 19 times, and
+142 greps into the skills folder.
+
+## The "lists cut at 100" entry above is wrong
+
+The import stopped at 100 records because `scripts/fleetio` never asked for page 2 on the
+page-numbered endpoints, and those endpoints take `q[...]` filters. The main agent fixed both at
+16:02; the entry "Fleetio API: filters ignored and lists cut at 100" still blames Fleetio. The
+part 06/07 implementer accepted the wrong explanation without checking the paging.
+
+## Security gaps came from the background review, not the build
+
+Nine review notices, among them privilege escalation on `app_user`, a path traversal in the
+Fleetio file import, and region leaks for limited managers. The agent reports them fixed, except
+`root:root` in the datasource files (deferred as PROGRESS step 10). Asked for: the role-rule and
+import skills carry these checks, so they are built in rather than found afterwards.
+
+## A write outside a SurrealDB rule's `with_condition` "fails", not "refused"
+
+A limited manager inserting an expense for another region's vehicle is stopped by the rule's
+`surreal::expr` condition, but the error is "record does not belong to this set" (a patch: "patch
+would move the record out of this set") and the access-test runner reports `the write failed,
+not refused`, although `access-tests.md` promises `refused: outside ben's set`. A rule script also
+can't read the row's vehicle (no `table()` in its closures, and `where(|t| …)` relation rules are
+refused on SurrealDB), so a clear per-row refusal needs a table hook (`lib/scope.rhai`). Asked
+for: classify the SurrealDB set error as a refusal, and let rule write checks follow a has_one.

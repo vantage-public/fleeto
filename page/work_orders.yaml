@@ -18,7 +18,7 @@ body:
         vehicle.name: { label: Vehicle }
         status.name:
           label: Status
-          color: { teal: [Open], warning: [Pending], success: [Completed] }
+          color: { blue: [Open], warning: [Pending], success: [Completed] }
         repair_priority:
           label: Repair priority
           labels: { scheduled: Scheduled, non_scheduled: Non-scheduled, emergency: Emergency }
@@ -71,7 +71,7 @@ body:
           icon: Trash2
           when: 'row.is_completed != true'
           action: |
-            if actions.confirm_delete(row) {
+            if actions.confirm_delete(#{ what: `work order #${row.number}` }) {
               actions.delete_work_order(#{ id: row.id });
               toast("Work order deleted");
             }

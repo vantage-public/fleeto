@@ -21,7 +21,7 @@ body:
         next_due_date: { label: Due date }
         days_left: { label: Days left }
         due_soon: { label: Warn }
-        due_soon_unit: { label: "" }
+        due_soon_unit: { label: "", labels: { days: day(s) before, weeks: week(s) before, months: month(s) before } }
         last_renewed_on: { label: Last renewed }
         notify: { label: Notifications }
       toolbar:

@@ -10,4 +10,7 @@ body:
         name: { label: Name, pin: true, width: 200 }
         description: { label: Description, width: 260 }
         part_count: { label: Parts }
-        source: { label: Source }
+        source:
+          label: Source
+          labels: { fleeto: Fleeto, fleetio: Fleetio }
+          color: { muted: [fleetio] }

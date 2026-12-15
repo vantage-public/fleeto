@@ -64,6 +64,36 @@ cases:
     patch: { status: ignored }
     expect: allowed
 
+  # Security review: only the office names who reported an issue.
+  - name: drivers can't change who reported an issue
+    as: field.driver
+    record: { number: 1 }
+    patch: { reported_by: "contact:demo_driver" }
+    expect: { refused: "can't change who reported an issue" }
+
+  - name: technicians can't change who reported an issue
+    as: field.technician
+    record: { number: 2 }
+    patch: { reported_by: "contact:demo_technician" }
+    expect: { refused: "can't change who reported an issue" }
+
+  - name: drivers can't report an issue as someone else
+    as: field.driver
+    insert: { vehicle: "vehicle:f6031747", number: 99001, summary: Horn quiet, status: open, reported_by: "contact:demo_technician" }
+    expect: { refused: "report issues as yourself" }
+
+  - name: managers change who reported an issue
+    as: office.manager
+    record: { number: 1 }
+    patch: { reported_by: "contact:demo_driver" }
+    expect: allowed
+
+  # Security review: a group-limited manager writes only for vehicles in their groups.
+  - name: the Tennessee manager can't report an issue on a Georgia vehicle
+    as: office.manager
+    insert: { vehicle: "vehicle:f6031751", number: 99002, summary: Horn quiet, status: open }
+    expect: { refused: "isn't in your groups" }
+
   - name: a limited manager without resolvable groups sees no issues
     as: limits.broken_manager
     list: { count: 0 }

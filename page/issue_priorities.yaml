@@ -9,6 +9,9 @@ body:
       columns:
         name: { label: Name, pin: true }
         description: { label: Description, width: 280 }
-        color: { label: Colour }
+        color:
+          label: Colour
+          labels: { grey: Grey, blue: Blue, yellow: Yellow, orange: Orange, red: Red, green: Green, purple: Purple }
+          color: { muted: [grey], blue: [blue], yellow: [yellow], warning: [orange], red: [red], green: [green], magenta: [purple] }
         position: { label: Order }
         is_default: { label: Default }

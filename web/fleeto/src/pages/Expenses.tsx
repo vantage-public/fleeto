@@ -8,24 +8,42 @@ import { canSeeExpenses, useUser } from "@/auth";
 import { expenseRow, useDb } from "@/data";
 import { vendorLabel } from "@/lib/fuel";
 import type { ExpenseEntries } from "@/vantage.gen";
-import { ErrorNote, Loading, PageHeader, QuickFilter } from "@/components/fleet";
+import { date, money } from "@/lib/format";
+import { ConfirmDialog, ErrorNote, Loading, PageHeader, QuickFilter } from "@/components/fleet";
 import { ExpenseForm, ExpenseTable, emptyExpense, type ExpenseRow, type ExpenseValues } from "@/components/Expenses";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useVehicleOptions } from "./Fuel";
 
-/** Delete one entry, or it and the later entries of its series (asks first). */
+/** Delete one entry, or it and the later entries of its series: `run` asks in `dialog` first. */
 export function useExpenseDelete() {
   const db = useDb();
   const [problem, setProblem] = useState<string | null>(null);
-  const run = async (r: ExpenseRow, series: boolean) => {
-    const what = series ? "this entry and the later entries of its series" : "this expense entry";
-    if (!window.confirm(`Delete ${what}?`)) return;
-    const rec = await db.expense_entries.ref(r.id).load();
-    const out = series ? await rec?.delete_expense_series() : await rec?.delete_expense_entry();
-    setProblem(out && !out.ok ? out.error.message : null);
+  const [asking, setAsking] = useState<{ r: ExpenseRow; series: boolean } | null>(null);
+  const run = (r: ExpenseRow, series: boolean) => {
+    setProblem(null);
+    setAsking({ r, series });
   };
-  return { run, problem };
+  const what = asking ? `${asking.r.typeName ?? "expense"} of ${money(asking.r.amount)} on ${asking.r.vehicleName ?? "this vehicle"} (${date(asking.r.date)})` : "";
+  const dialog = (
+    <ConfirmDialog
+      open={asking != null}
+      title={asking?.series ? "Delete the rest of this recurring expense?" : `Delete the ${what}?`}
+      confirmLabel={asking?.series ? "Delete entries" : "Delete entry"}
+      onClose={() => setAsking(null)}
+      onConfirm={async () => {
+        if (!asking) return null;
+        const rec = await db.expense_entries.ref(asking.r.id).load();
+        const out = asking.series ? await rec?.delete_expense_series() : await rec?.delete_expense_entry();
+        if (out && !out.ok) return out.error.message;
+        setAsking(null);
+        return null;
+      }}
+    >
+      {asking?.series ? `The ${what} and the later entries of its series go.` : "The entry goes from Expense History and the vehicle's costs."}
+    </ConfirmDialog>
+  );
+  return { run, problem, dialog };
 }
 
 export const ExpenseList = observer(() => {
@@ -79,12 +97,13 @@ export const ExpenseList = observer(() => {
         </div>
       </div>
       {del.problem && <ErrorNote message={del.problem} />}
+      {del.dialog}
       <div className="border-y border-border bg-card md:mx-6 md:rounded-lg md:border">
         <ExpenseTable
           rows={rows}
           loading={!page.settled}
           error={page.error}
-          onDelete={(r, s) => void del.run(r, s)}
+          onDelete={(r, s) => del.run(r, s)}
           emptyText={tab === "future" ? "No future expenses. A recurring expense creates them." : "No expenses match these filters."}
         />
       </div>

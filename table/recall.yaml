@@ -30,6 +30,9 @@ hook:
     if record.status == () || record.status == "" { record.status = "needs_action"; }
     s::stamp(record, op, now())
   validate: |
+    import "scope" as sc;
+    let sp = sc::vehicle_problem(table("vehicle"), record, session);
+    if sp != "" { throw sp; }
     import "stamp" as s;
     if record.summary == () || record.summary == "" { throw "Enter the recall's summary"; }
     let me = if op == "insert" { "" } else { s::bare(stored.id) };

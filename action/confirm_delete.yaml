@@ -1,8 +1,10 @@
 # yaml-language-server: $schema=./action-schema-1.json
-# The desktop's "are you sure?" before a delete action (fuel entries, expenses, issues).
+# The desktop's "are you sure?" before a delete action (fuel entries, expenses, issues, …).
+# Callers pass `#{ what: "<the record in words>" }` so the title names the record.
 kind: confirm
 dialog:
-  title: Delete for good?
-  description: This deletes the record with its comments and meter reading. It can't be undone.
+  title: Delete ${row.what}?
+  description: It is deleted for good, with what belongs to it (comments, lines, the meter reading it wrote). This can't be undone.
   confirm_label: Delete
+  cancel_label: Keep
   confirm_style: danger

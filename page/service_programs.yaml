@@ -28,4 +28,10 @@ body:
             let r = actions.save_service_program(#{ id: row.id, name: row.name, description: row.description,
               meter_unit: row.meter_unit, tasks: tasks, vehicles: vehicles });
             toast(`Applied: ${r.added} reminders added, ${r.changed} changed, ${r.switched_off} switched off`);
-        - delete_service_program
+        - label: Delete
+          icon: Trash2
+          action: |
+            if actions.confirm_delete(#{ what: `the service program "${row.name}"` }) {
+              let r = actions.delete_service_program(#{ id: row.id });
+              toast(`Program deleted; ${r.switched_off} reminders switched off`);
+            }

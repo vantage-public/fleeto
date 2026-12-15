@@ -60,6 +60,9 @@ hook:
     record.next_due_date = i::next_due(record);
     s::stamp(record, op, now())
   validate: |
+    import "scope" as sc;
+    let sp = sc::vehicle_problem(table("vehicle"), record, session);
+    if sp != "" { throw sp; }
     import "inspection" as i;
     let t = #{ schedules: table("inspection_schedule"), forms: table("inspection_form"), vehicles: table("vehicle"),
                types: table("vehicle_type"), groups: table("vehicle_group") };

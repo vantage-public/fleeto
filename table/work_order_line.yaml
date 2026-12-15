@@ -16,13 +16,14 @@ columns:
   vmrs_reason: { type: string, label: Reason for repair, references: { table: vmrs_code, kind: has_one, name: vmrs_reason } }
   vmrs_reason.name: { type: string, label: Reason for repair }
   service_reminder: { type: string, label: Service reminder, references: { table: service_reminder, kind: has_one, name: service_reminder } }
-  labor_cost: { type: float, label: Labour, unit: { currency: "€" }, rollup: { relation: items, op: sum, column: amount, where: { kind: labor } } }
-  parts_cost: { type: float, label: Parts, unit: { currency: "€" }, rollup: { relation: items, op: sum, column: amount, where: { kind: part } } }
+  # roll-up sums written with LET so SurrealDB uses the `line` index (NOTES.md)
+  labor_cost: { type: float, label: Labour, unit: { currency: "€" }, expr: 'surreal::expr("{ LET $p_id = $this.id; math::sum((SELECT VALUE amount FROM work_order_item WHERE line = $p_id AND kind = ''labor'')) }")' }
+  parts_cost: { type: float, label: Parts, unit: { currency: "€" }, expr: 'surreal::expr("{ LET $p_id = $this.id; math::sum((SELECT VALUE amount FROM work_order_item WHERE line = $p_id AND kind = ''part'')) }")' }
   subtotal:
     type: float
     label: Subtotal
     unit: { currency: "€" }
-    expr: 'surreal::expr("math::sum((SELECT VALUE amount FROM work_order_item WHERE line = $parent.id))")'
+    expr: 'surreal::expr("{ LET $p_id = $this.id; math::sum((SELECT VALUE amount FROM work_order_item WHERE line = $p_id)) }")'
   source: { type: string, enum: [fleeto, fleetio], default: fleeto }
   fleetio_id: { type: int, label: Fleetio ID }
   fleetio_synced_at: { type: timestamp, label: Synced from Fleetio, time_precision: minutes }

@@ -33,3 +33,7 @@ hook:
     if record.status == () || record.status == "" { record.status = "open"; }
     if record.is_critical == () { record.is_critical = false; }
     s::stamp(record, op, now())
+  validate: |
+    import "scope" as sc;
+    let sp = sc::vehicle_problem(table("vehicle"), record, session);
+    if sp != "" { throw sp; }

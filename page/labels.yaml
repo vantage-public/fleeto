@@ -8,4 +8,7 @@ body:
       default_sort: { column: name, direction: asc }
       columns:
         name: { label: Name, pin: true, width: 220 }
-        color: { label: Colour }
+        color:
+          label: Colour
+          labels: { grey: Grey, blue: Blue, yellow: Yellow, orange: Orange, red: Red, green: Green, purple: Purple }
+          color: { muted: [grey], blue: [blue], yellow: [yellow], warning: [orange], red: [red], green: [green], magenta: [purple] }

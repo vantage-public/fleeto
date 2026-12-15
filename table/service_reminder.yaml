@@ -40,38 +40,42 @@ columns:
   program: { type: string, label: Service program, references: { table: service_program, kind: has_one, name: program } }
   program.name: { type: string, label: Program }
   program_task: { type: string, label: Program schedule, references: { table: service_program_task, kind: has_one, name: program_task } }
+  # Performance: every sub-query binds the row's keys with LET first. SurrealDB 3.3 skips the
+  # index for `WHERE x = $parent.y` (a scan per row: 0.9 s for 100 reminders); with a LET it
+  # uses the index (19 ms), same values (NOTES.md). No RETURN in these blocks: inside a WHERE,
+  # SurrealDB 3.3 lets a RETURN end the whole statement.
   vehicle_meter:
     type: float
     label: Vehicle meter
-    expr: 'surreal::expr("(SELECT VALUE ⟨value⟩ FROM meter_entry WHERE vehicle = $parent.vehicle AND void = false AND is_secondary = false ORDER BY date DESC, ⟨value⟩ DESC LIMIT 1)[0]")'
+    expr: 'surreal::expr("{ LET $v = $this.vehicle; (SELECT VALUE ⟨value⟩ FROM meter_entry WHERE vehicle = $v AND void = false AND is_secondary = false ORDER BY date DESC, ⟨value⟩ DESC LIMIT 1)[0] }")'
   status:
     type: string
     enum: [overdue, due_soon, ok, snoozed, inactive]
     expr: |
       {
-        let m = "((SELECT VALUE ⟨value⟩ FROM meter_entry WHERE vehicle = $parent.vehicle AND void = false AND is_secondary = false ORDER BY date DESC, ⟨value⟩ DESC LIMIT 1)[0] ?? -1)";
-        surreal::expr(`IF active = false THEN 'inactive' ELSE IF snooze_until != NONE AND snooze_until != NULL AND snooze_until > time::now() THEN 'snoozed' ELSE IF (next_due_date != NONE AND next_due_date != NULL AND time::now() >= next_due_date) OR (next_due_meter != NONE AND next_due_meter != NULL AND ${m} >= next_due_meter) THEN 'overdue' ELSE IF (due_soon_date != NONE AND due_soon_date != NULL AND time::now() >= due_soon_date) OR (due_soon_meter != NONE AND due_soon_meter != NULL AND ${m} >= due_soon_meter) THEN 'due_soon' ELSE 'ok' END`)
+        let m = "LET $v = $this.vehicle; LET $m = (SELECT VALUE ⟨value⟩ FROM meter_entry WHERE vehicle = $v AND void = false AND is_secondary = false ORDER BY date DESC, ⟨value⟩ DESC LIMIT 1)[0] ?? -1;";
+        surreal::expr(`{ ${m} IF active = false THEN 'inactive' ELSE IF snooze_until != NONE AND snooze_until != NULL AND snooze_until > time::now() THEN 'snoozed' ELSE IF (next_due_date != NONE AND next_due_date != NULL AND time::now() >= next_due_date) OR (next_due_meter != NONE AND next_due_meter != NULL AND $m >= next_due_meter) THEN 'overdue' ELSE IF (due_soon_date != NONE AND due_soon_date != NULL AND time::now() >= due_soon_date) OR (due_soon_meter != NONE AND due_soon_meter != NULL AND $m >= due_soon_meter) THEN 'due_soon' ELSE 'ok' END }`)
       }
   needs_notification:
     type: bool
     label: Notice due
     expr: |
       {
-        let m = "((SELECT VALUE ⟨value⟩ FROM meter_entry WHERE vehicle = $parent.vehicle AND void = false AND is_secondary = false ORDER BY date DESC, ⟨value⟩ DESC LIMIT 1)[0] ?? -1)";
-        let st = `(IF snooze_until != NONE AND snooze_until != NULL AND snooze_until > time::now() THEN 'snoozed' ELSE IF (next_due_date != NONE AND next_due_date != NULL AND time::now() >= next_due_date) OR (next_due_meter != NONE AND next_due_meter != NULL AND ${m} >= next_due_meter) THEN 'overdue' ELSE IF (due_soon_date != NONE AND due_soon_date != NULL AND time::now() >= due_soon_date) OR (due_soon_meter != NONE AND due_soon_meter != NULL AND ${m} >= due_soon_meter) THEN 'due_soon' ELSE 'ok' END)`;
-        surreal::expr(`active != false AND notify != false AND ${st} IN ['due_soon', 'overdue'] AND (notified_status = NONE OR notified_status = NULL OR notified_status != ${st} OR notified_at = NONE OR notified_at = NULL OR notified_at < time::now() - 7d)`)
+        let m = "LET $v = $this.vehicle; LET $m = (SELECT VALUE ⟨value⟩ FROM meter_entry WHERE vehicle = $v AND void = false AND is_secondary = false ORDER BY date DESC, ⟨value⟩ DESC LIMIT 1)[0] ?? -1;";
+        let st = "LET $st = IF snooze_until != NONE AND snooze_until != NULL AND snooze_until > time::now() THEN 'snoozed' ELSE IF (next_due_date != NONE AND next_due_date != NULL AND time::now() >= next_due_date) OR (next_due_meter != NONE AND next_due_meter != NULL AND $m >= next_due_meter) THEN 'overdue' ELSE IF (due_soon_date != NONE AND due_soon_date != NULL AND time::now() >= due_soon_date) OR (due_soon_meter != NONE AND due_soon_meter != NULL AND $m >= due_soon_meter) THEN 'due_soon' ELSE 'ok' END;";
+        surreal::expr(`{ ${m} ${st} active != false AND notify != false AND $st IN ['due_soon', 'overdue'] AND (notified_status = NONE OR notified_status = NULL OR notified_status != $st OR notified_at = NONE OR notified_at = NULL OR notified_at < time::now() - 7d) }`)
       }
   open_work_order:
     type: string
     label: Open work order id
-    expr: 'surreal::expr("<string> ((SELECT VALUE id FROM work_order WHERE vehicle = $parent.vehicle AND (service_entry = NONE OR service_entry = NULL) AND $parent.service_task INSIDE (SELECT VALUE service_task FROM work_order_line WHERE work_order = $parent.id) LIMIT 1)[0] ?? '''')")'
+    expr: 'surreal::expr("{ LET $v = $this.vehicle; LET $t = $this.service_task; LET $wos = (SELECT VALUE id FROM work_order WHERE vehicle = $v AND (service_entry = NONE OR service_entry = NULL)); IF array::len($wos) = 0 THEN '''' ELSE <string> ((SELECT VALUE work_order FROM work_order_line WHERE work_order IN $wos AND service_task = $t LIMIT 1)[0] ?? '''') END }")'
   open_work_order_number:
     type: int
     label: Incomplete work order
-    expr: 'surreal::expr("(SELECT VALUE ⟨number⟩ FROM work_order WHERE vehicle = $parent.vehicle AND (service_entry = NONE OR service_entry = NULL) AND $parent.service_task INSIDE (SELECT VALUE service_task FROM work_order_line WHERE work_order = $parent.id) LIMIT 1)[0]")'
-  occurrences: { type: int, label: Completed, rollup: { relation: lines, op: count } }
-  on_time_count: { type: int, label: On time, rollup: { relation: lines, op: count, where: { on_time: true } } }
-  late_count: { type: int, label: Late, rollup: { relation: lines, op: count, where: { on_time: false } } }
+    expr: 'surreal::expr("{ LET $v = $this.vehicle; LET $t = $this.service_task; LET $wos = (SELECT VALUE id FROM work_order WHERE vehicle = $v AND (service_entry = NONE OR service_entry = NULL)); IF array::len($wos) = 0 THEN NONE ELSE (SELECT VALUE work_order.⟨number⟩ FROM work_order_line WHERE work_order IN $wos AND service_task = $t LIMIT 1)[0] END }")'
+  occurrences: { type: int, label: Completed, expr: 'surreal::expr("{ LET $r = $this.id; count((SELECT VALUE id FROM service_entry_line WHERE service_reminder = $r)) }")' }
+  on_time_count: { type: int, label: On time, expr: 'surreal::expr("{ LET $r = $this.id; count((SELECT VALUE id FROM service_entry_line WHERE service_reminder = $r AND on_time = true)) }")' }
+  late_count: { type: int, label: Late, expr: 'surreal::expr("{ LET $r = $this.id; count((SELECT VALUE id FROM service_entry_line WHERE service_reminder = $r AND on_time = false)) }")' }
   # over the completions that answered a known due point (imported history has none)
   compliance:
     type: int
@@ -113,6 +117,9 @@ hook:
     }
     record
   validate: |
+    import "scope" as sc;
+    let sp = sc::vehicle_problem(table("vehicle"), record, session);
+    if sp != "" { throw sp; }
     import "reminder" as rm;
     let p = rm::problem(#{ reminders: table("service_reminder"), vehicles: table("vehicle"), tasks: table("service_task") },
                         record, if op == "insert" { () } else { stored.id });

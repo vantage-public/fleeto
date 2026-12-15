@@ -1,0 +1,9 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# The desktop's "are you sure?" before cancel_purchase_order (page/purchase_orders.yaml).
+kind: confirm
+dialog:
+  title: Cancel PO-${row.number}?
+  description: The order is marked cancelled and can't be ordered or received any more.
+  confirm_label: Cancel order
+  cancel_label: Keep order
+  confirm_style: danger

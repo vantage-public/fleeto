@@ -38,6 +38,9 @@ body: |
              may_change_readings: session.is_desktop() || session.role == "admin" || session.role == "manager" };
   let a = args;
   a.origin = "manual";
+  // Only the office names who reported an issue; a technician or driver reports as themselves
+  // (lib/issue.rhai uses the session's contact on a new issue and keeps it on an edit).
+  if !(session.is_desktop() || session.role == "admin" || session.role == "manager") { a.reported_by = (); }
   let r = i::save(t, a, i::actor(session));
   if r.error != "" { fail(r.error); }
   table("vehicle").patch(args.vehicle, #{ updated_at: now() });

@@ -32,6 +32,9 @@ hook:
     import "stamp" as s;
     s::stamp(record, op, now())
   validate: |
+    import "scope" as sc;
+    let sp = sc::vehicle_problem(table("vehicle"), record, session);
+    if sp != "" { throw sp; }
     import "assignment" as a;
     let t = #{ assignments: table("vehicle_assignment"), contacts: table("contact"), vehicles: table("vehicle") };
     let problem = a::problem(t, record, if op == "insert" { () } else { stored.id });

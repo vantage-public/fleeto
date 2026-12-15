@@ -33,6 +33,9 @@ hook:
     if record.is_secondary == () { record.is_secondary = false; }
     s::stamp(record, op, now())
   validate: |
+    import "scope" as sc;
+    let sp = sc::vehicle_problem(table("vehicle"), record, session);
+    if sp != "" { throw sp; }
     import "meter" as m;
     let self_id = if op == "insert" { () } else { stored.id };
     let problem = m::reading_problem(table("meter_entry"), record, self_id);

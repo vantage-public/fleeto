@@ -9,4 +9,7 @@ body:
       columns:
         name: { label: Name, pin: true, width: 220 }
         part_count: { label: Parts }
-        source: { label: Source }
+        source:
+          label: Source
+          labels: { fleeto: Fleeto, fleetio: Fleetio }
+          color: { muted: [fleetio] }
