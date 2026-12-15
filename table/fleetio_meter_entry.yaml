@@ -1,0 +1,31 @@
+# yaml-language-server: $schema=./table-schema-1.json
+# Read-only, straight from the Fleetio API (import source only). Values in the vehicle's own
+# meter unit (mi, km or hr). Conditions: vehicle_id, updated_after (ISO time).
+datasource: fleetio
+title: Fleetio meter entry
+columns:
+  id: { type: int, flags: [id] }
+  vehicle_id: { type: int }
+  date: { type: string, flags: [title] }
+  value: { type: float }
+  meter_type: { type: string }
+  void: { type: bool }
+  type: { type: string }
+  gps_provider: { type: string }
+  updated_at: { type: string }
+  updated_after: { type: string }
+cmd:
+  rhai: |
+    let params = [];
+    for c in conditions {
+      if c.field == "vehicle_id" { params += [`filter[vehicle_id][eq]=${c.value}`]; }
+      if c.field == "updated_after" && c.value != () { params += [`filter[updated_at][gt]=${c.value}`]; }
+    }
+    let out = run(["list", "meter_entries"] + params);
+    if out.exit_code != 0 { throw out.stderr; }
+    let rows = parse_json(out.stdout);
+    for i in 0..rows.len() {
+      let v = rows[i].value;
+      if type_of(v) == "string" { rows[i].value = parse_float(v); }
+    }
+    rows

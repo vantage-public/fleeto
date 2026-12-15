@@ -1,0 +1,13 @@
+# yaml-language-server: $schema=./table-schema-1.json
+# Read-only, straight from the Fleetio API (import source only). A small list: fetched whole.
+datasource: fleetio
+title: Fleetio vehicle type
+columns:
+  id: { type: int, flags: [id] }
+  name: { type: string, flags: [title, searchable] }
+  updated_at: { type: string }
+cmd:
+  rhai: |
+    let out = run(["list", "vehicle_types"]);
+    if out.exit_code != 0 { throw out.stderr; }
+    parse_json(out.stdout)

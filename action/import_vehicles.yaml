@@ -1,0 +1,17 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# Imports vehicles from Fleetio (incremental unless full). Groups, statuses, types and fuel
+# types are imported first when Fleeto has none yet, so the vehicles' links resolve.
+kind: script
+label: Import vehicles
+icon: Download
+params:
+  full: { type: bool, required: false, label: Full re-import }
+body: |
+  let done = [];
+  for p in [["vehicle_groups", "vehicle_group"], ["vehicle_statuses", "vehicle_status"],
+            ["vehicle_types", "vehicle_type"], ["fuel_types", "fuel_type"]] {
+    if table(p[1]).count() == 0 { done += [actions.import_area(#{ area: p[0] })]; }
+  }
+  let r = actions.import_area(#{ area: "vehicles", full: args.full == true });
+  r.before = done;
+  r

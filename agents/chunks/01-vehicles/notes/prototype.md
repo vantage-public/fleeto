@@ -84,3 +84,22 @@ History), Settings (Groups, Vehicle Statuses, Vehicle Types, Fuel Types, Users),
   Meter History tab with "Add meter entry"; "Pull from Fleetio" button); Meter History (all
   vehicles); Migration (as above, admin only). Phone width: the list becomes cards, the
   profile stacks.
+
+## Decisions during build
+- 2026-12-15: the vehicle's `current_meter`, `current_meter_date` and `secondary_meter` are
+  computed columns (the latest non-void reading in `meter_entry`), not copies a hook writes.
+  Same result as "the hook updates the vehicle", with no stale copy to repair after an edit,
+  a void or a delete. The `meter_entry` hook only checks: a reading lower than an earlier one,
+  or higher than a later one, is refused unless `void`. Imported Fleetio readings are taken as
+  Fleetio recorded them (no check), since Fleetio already auto-voided its outliers.
+- 2026-12-15: "Check Fleetio" keeps each area's count as an `import_run` with `scope: count`,
+  so the Migration page reads Fleetio's count, its time and the last import from one table.
+  Above 500, Fleetio's count is its own estimate.
+- 2026-12-15: Fleetio's `vehicles/archived` endpoint refuses the `updated_at` filter, so the
+  archived list is read whole on every vehicle import (it is short).
+- 2026-12-15: roles are the native `session.role` (copied from `app_user.role`: admin,
+  manager, technician, driver; new people default to driver). Chunk 01 declares them only;
+  their rules come in chunk 02. Demo accounts per role are seeded by `tests/seed.surql`
+  (`docs/demo-accounts.md`), with one shared demo password.
+- 2026-12-15: Fleetio's registration month, VIN decode, specs, labels, usage per day and
+  status-change history are not built in this round (`features.md`).

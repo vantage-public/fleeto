@@ -1,0 +1,62 @@
+# yaml-language-server: $schema=./table-schema-1.json
+# Distances in km, money in EUR. The current meter is derived from meter history (latest
+# non-void reading), never stored: see agents/chunks/01-vehicles/notes/prototype.md.
+datasource: fleeto
+title: Vehicle
+columns:
+  id: { type: string, flags: [id] }
+  name: { type: string, flags: [mandatory, title, searchable] }
+  year: { type: int }
+  make: { type: string, flags: [searchable] }
+  model: { type: string, flags: [searchable] }
+  trim: { type: string }
+  vin: { type: string, label: VIN, flags: [searchable] }
+  license_plate: { type: string, label: License plate, flags: [searchable] }
+  color: { type: string, label: Colour }
+  registration_state: { type: string, label: Registration state }
+  ownership: { type: string, enum: [owned, leased, rented, customer], default: owned }
+  status: { type: string, references: { table: vehicle_status, kind: has_one, name: status } }
+  status.name: { type: string, label: Status }
+  status.color: { type: string, label: Status colour }
+  vehicle_type: { type: string, label: Type, references: { table: vehicle_type, kind: has_one, name: vehicle_type } }
+  vehicle_type.name: { type: string, label: Type }
+  group: { type: string, references: { table: vehicle_group, kind: has_one, name: group } }
+  group.path: { type: string, label: Group }
+  fuel_type: { type: string, label: Fuel type, references: { table: fuel_type, kind: has_one, name: fuel_type } }
+  fuel_type.name: { type: string, label: Fuel type }
+  meter_unit: { type: string, label: Meter unit, enum: [km, hr], default: km }
+  current_meter:
+    type: float
+    label: Current meter
+    expr: 'surreal::expr("(SELECT ⟨value⟩, date FROM meter_entry WHERE vehicle = $parent.id AND void = false AND is_secondary = false ORDER BY date DESC, ⟨value⟩ DESC LIMIT 1)[0].⟨value⟩")'
+  current_meter_date:
+    type: date
+    label: Meter date
+    expr: 'surreal::expr("(SELECT ⟨value⟩, date FROM meter_entry WHERE vehicle = $parent.id AND void = false AND is_secondary = false ORDER BY date DESC, ⟨value⟩ DESC LIMIT 1)[0].date")'
+  secondary_meter_unit: { type: string, label: Secondary meter, enum: [none, hr], default: none }
+  secondary_meter:
+    type: float
+    label: Secondary meter (hr)
+    expr: 'surreal::expr("(SELECT ⟨value⟩, date FROM meter_entry WHERE vehicle = $parent.id AND void = false AND is_secondary = true ORDER BY date DESC, ⟨value⟩ DESC LIMIT 1)[0].⟨value⟩")'
+  in_service_date: { type: date, label: In-service date }
+  in_service_meter: { type: float, label: In-service meter }
+  out_of_service_date: { type: date, label: Out-of-service date }
+  out_of_service_meter: { type: float, label: Out-of-service meter }
+  estimated_service_months: { type: int, label: Est. service life (months) }
+  estimated_replacement_meter: { type: float, label: Est. replacement meter }
+  estimated_resale_price: { type: float, label: Est. resale price, unit: { currency: "€" } }
+  image_url: { type: string, label: Photo }
+  archived_at: { type: timestamp, label: Archived, time_precision: minutes }
+  source: { type: string, enum: [fleeto, fleetio], default: fleeto }
+  fleetio_id: { type: int, label: Fleetio ID }
+  fleetio_synced_at: { type: timestamp, label: Synced from Fleetio, time_precision: minutes }
+  created_at: { type: timestamp, label: Created, time_precision: minutes }
+  updated_at: { type: timestamp, label: Updated, time_precision: minutes }
+references:
+  meter_entries: { table: meter_entry, kind: has_many, foreign_key: vehicle }
+hook:
+  normalise: |
+    import "stamp" as s;
+    s::stamp(record, op, now())
+  before_delete: |
+    if table("meter_entry").where("vehicle", id).count() > 0 { throw `"${row.name}" has meter history; archive it instead` }

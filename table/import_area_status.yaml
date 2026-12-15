@@ -1,0 +1,47 @@
+# yaml-language-server: $schema=./table-schema-1.json
+# The import health report: one row per Fleetio import area with the rows Fleeto holds, the
+# area's last full run and the last "Check Fleetio" count (an import_run with scope `count`).
+# Later chunks append their areas to the array (and to lib/fleetio_import.rhai `areas()`).
+datasource: fleeto
+title: Import area
+id_column: id
+columns:
+  id: { type: string, flags: [id] }
+  pos: { type: int }
+  area: { type: string }
+  label: { type: string, label: Area, flags: [title] }
+  here: { type: int, label: In Fleeto }
+  fleetio_count: { type: int, label: In Fleetio }
+  checked_at: { type: timestamp, label: Checked, time_precision: minutes }
+  last_started_at: { type: timestamp, label: Last run, time_precision: minutes }
+  last_status: { type: string, label: Status }
+  last_fetched: { type: int, label: Fetched }
+  last_created: { type: int, label: New }
+  last_updated: { type: int, label: Updated }
+  last_failed: { type: int, label: Failed }
+  last_message: { type: string, label: Message }
+surreal:
+  rhai: |
+    let area = |key, label, pos, tbl| `{ area: '${key}', label: '${label}', pos: ${pos}, here: count((SELECT VALUE id FROM ${tbl})), last: (SELECT * FROM import_run WHERE area = '${key}' AND scope = 'all' ORDER BY started_at DESC LIMIT 1)[0], chk: (SELECT * FROM import_run WHERE area = '${key}' AND scope = 'count' ORDER BY started_at DESC LIMIT 1)[0] }`;
+    let rows = [
+      area.call("vehicle_groups", "Groups", 1, "vehicle_group"),
+      area.call("vehicle_statuses", "Vehicle statuses", 2, "vehicle_status"),
+      area.call("vehicle_types", "Vehicle types", 3, "vehicle_type"),
+      area.call("fuel_types", "Fuel types", 4, "fuel_type"),
+      area.call("vehicles", "Vehicles", 5, "vehicle"),
+      area.call("meter_entries", "Meter entries", 6, "meter_entry"),
+    ];
+    surreal::select()
+      .from(surreal::expr("[" + rows.reduce(|acc, r| if acc == () { r } else { acc + ", " + r }) + "]"))
+      .expression(surreal::fx("type::record", [surreal::expr("'import_area_status'"), surreal::ident("area")]).alias("id"))
+      .field("pos").field("area").field("label").field("here")
+      .expression(surreal::expr("chk.fetched").alias("fleetio_count"))
+      .expression(surreal::expr("chk.started_at").alias("checked_at"))
+      .expression(surreal::expr("last.started_at").alias("last_started_at"))
+      .expression(surreal::expr("last.status").alias("last_status"))
+      .expression(surreal::expr("last.fetched").alias("last_fetched"))
+      .expression(surreal::expr("last.created").alias("last_created"))
+      .expression(surreal::expr("last.updated").alias("last_updated"))
+      .expression(surreal::expr("last.failed").alias("last_failed"))
+      .expression(surreal::expr("last.message").alias("last_message"))
+      .order_by(surreal::ident("pos"), "asc")

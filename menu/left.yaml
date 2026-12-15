@@ -1,0 +1,21 @@
+# yaml-language-server: $schema=./menu-schema-1.json
+title: Fleeto
+items:
+  - section: Vehicles
+    icon: Truck
+    children:
+      - { page: vehicles, label: Vehicle List, icon: Car }
+      - { page: meter_history, label: Meter History, icon: Gauge }
+  - section: Settings
+    icon: Settings
+    children:
+      - { page: vehicle_groups, label: Groups, icon: Network }
+      - { page: vehicle_statuses, label: Vehicle Statuses, icon: Palette }
+      - { page: vehicle_types, label: Vehicle Types, icon: Tag }
+      - { page: fuel_types, label: Fuel Types, icon: Fuel }
+      - { page: users, label: Users, icon: Users }
+  - section: Migration
+    icon: Database
+    children:
+      - { page: migration, label: Import from Fleetio, icon: Download }
+      - { page: import_runs, label: Import Runs, icon: ListChecks }

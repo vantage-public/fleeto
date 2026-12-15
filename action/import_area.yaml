@@ -1,0 +1,29 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# The one import runner behind every import_<area> action and import_all. Not atomic on
+# purpose: each record lands on its own, and a record that fails is written to import_error
+# while the rest of the area carries on (the run ends `partial`).
+kind: script
+label: Import from Fleetio
+icon: Download
+params:
+  area: { type: string, label: Area }
+  full: { type: bool, required: false, label: Full re-import }
+state:
+  status: { type: string }
+body: |
+  import "fleetio_import" as fi;
+  let t = #{
+    runs: table("import_run"), errors: table("import_error"),
+    vehicle_group: table("vehicle_group"), vehicle_status: table("vehicle_status"),
+    vehicle_type: table("vehicle_type"), fuel_type: table("fuel_type"),
+    vehicle: table("vehicle"), meter_entry: table("meter_entry"),
+    f_vehicle_group: table("fleetio_vehicle_group"), f_vehicle_status: table("fleetio_vehicle_status"),
+    f_vehicle_type: table("fleetio_vehicle_type"), f_fuel_type: table("fleetio_fuel_type"),
+    f_vehicle: table("fleetio_vehicle"), f_meter_entry: table("fleetio_meter_entry"),
+  };
+  if !fi::areas().contains(args.area) { fail(`Unknown import area "${args.area}"`); }
+  let full = args.full == true;
+  state.status = `Importing ${fi::area_label(args.area)}`;
+  let r = fi::run_area(t, args.area, full);
+  state.status = `${fi::area_label(args.area)}: ${r.status}, ${r.created} new, ${r.updated} updated, ${r.failed} failed`;
+  r

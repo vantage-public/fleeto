@@ -1,0 +1,30 @@
+# Groups keep a text path ("Florida / Tampa") worked out on save (table/vehicle_group.yaml
+# hooks, lib/stamp.rhai), and can't be moved under themselves.
+fixtures: groups
+vars:
+  florida: { record: vehicle_group, id: "vehicle_group:fl" }
+  tampa: { record: vehicle_group, id: "vehicle_group:tpa" }
+
+scenarios:
+  add-subgroup:
+    clock: 2026-12-15T09:00:00Z
+    steps:
+      - step: The admin adds a depot under Tampa
+        do: |
+          table("vehicle_group").insert(#{ name: "Port Depot", parent: "vehicle_group:tpa" })
+        assert:
+          - table("vehicle_group").where("name", "Port Depot").first().path == "Florida / Tampa / Port Depot"
+          - table("vehicle_group").where("name", "Port Depot").first().source == "fleeto"
+        what_if: [move-under-own-child]
+      - step: The admin renames Tampa
+        do: |
+          table("vehicle_group").patch("vehicle_group:tpa", #{ name: "Tampa Bay" })
+        assert:
+          - tampa.path == "Florida / Tampa Bay"
+
+  move-under-own-child:
+    steps:
+      - step: The admin tries to put Florida under Tampa
+        do: |
+          table("vehicle_group").patch("vehicle_group:fl", #{ parent: "vehicle_group:tpa" })
+        fails: "can't be its own parent or sit under one of its own subgroups"

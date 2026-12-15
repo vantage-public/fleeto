@@ -1,0 +1,26 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# Every import area in order, parents before children. Later chunks append their areas here.
+kind: script
+label: Import all
+icon: Download
+params:
+  full: { type: bool, required: false, label: Full re-import }
+state:
+  total: { type: int }
+  progress: { type: int }
+  status: { type: string }
+body: |
+  import "fleetio_import" as fi;
+  let areas = fi::areas();
+  state.total = areas.len();
+  let runs = [];
+  let failed = 0;
+  for a in areas {
+    state.status = `Importing ${fi::area_label(a)}`;
+    let r = actions.import_area(#{ area: a, full: args.full == true });
+    runs += [r];
+    failed += r.failed;
+    state.progress = state.progress + 1;
+  }
+  state.status = `Done: ${areas.len()} areas, ${failed} records failed`;
+  #{ runs: runs, failed: failed }

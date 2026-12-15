@@ -1,0 +1,9 @@
+{
+  "vehicle": [
+    { "id": "vehicle:truck", "name": "Truck 7", "meter_unit": "km", "secondary_meter_unit": "none", "ownership": "owned", "source": "fleeto" }
+  ],
+  "meter_entry": [
+    { "id": "meter_entry:m1", "vehicle": "vehicle:truck", "date": "2026-11-01", "value": 1000.0, "is_secondary": false, "void": false, "source": "fleeto" },
+    { "id": "meter_entry:m2", "vehicle": "vehicle:truck", "date": "2026-11-20", "value": 1500.0, "is_secondary": false, "void": false, "source": "fleeto" }
+  ]
+}
