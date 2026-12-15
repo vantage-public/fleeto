@@ -11,6 +11,14 @@ api-client) and waits out HTTP 429. Costs: a wrapper to maintain; no paged loadi
 read fetches the whole list. Asked for: `headers:` on api-client datasources with `${secret.*}`
 values, and cursor paging (`pagination: { cursor_param, next_key }`).
 
+## A cmd table's edited script isn't used until the datasource file changes (2026-12-15)
+
+After editing the `cmd: rhai:` of `table/fleetio_vehicle.yaml`, the log said
+`leaf reloaded ... valid=true` and `preview_query` showed the new script, but
+`run_data_script` reads kept running the old one (a guard that should return `[]` didn't).
+Only after an edit to `datasource/fleetio.yaml` did the new script run. Asked for: a table
+reload rebuilds the cmd table's script.
+
 ## SurrealDB roll-up over a column named `value` doesn't parse (2026-12-15)
 
 A `rollup:` on `vehicle` taking the latest `meter_entry.value` rendered

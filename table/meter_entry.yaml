@@ -7,6 +7,7 @@ columns:
   id: { type: string, flags: [id] }
   vehicle: { type: string, flags: [mandatory], references: { table: vehicle, kind: has_one, name: vehicle } }
   vehicle.name: { type: string, label: Vehicle }
+  vehicle.meter_unit: { type: string, label: Unit }
   date: { type: date, flags: [mandatory, title] }
   value: { type: float, label: Reading, flags: [mandatory] }
   is_secondary: { type: bool, label: Secondary meter, default: false }

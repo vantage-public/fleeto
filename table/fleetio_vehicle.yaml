@@ -47,7 +47,13 @@ cmd:
     let one = ();
     let params = [];
     for c in conditions {
-      if c.field == "id" { one = c.value.to_string(); }
+      if c.field == "id" {
+        // Only a Fleetio integer id reaches the command line.
+        let n = ();
+        try { n = parse_int(c.value.to_string()); } catch { return []; }
+        if type_of(n) != "i64" || n <= 0 { return []; }
+        one = n.to_string();
+      }
       if c.field == "updated_after" && c.value != () { params += [`filter[updated_at][gt]=${c.value}`]; }
     }
     let rows = [];

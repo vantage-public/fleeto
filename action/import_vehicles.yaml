@@ -7,6 +7,7 @@ icon: Download
 params:
   full: { type: bool, required: false, label: Full re-import }
 body: |
+  if !(session.is_desktop() || session.role == "admin") { fail("Only an admin can import from Fleetio"); }
   let done = [];
   for p in [["vehicle_groups", "vehicle_group"], ["vehicle_statuses", "vehicle_status"],
             ["vehicle_types", "vehicle_type"], ["fuel_types", "fuel_type"]] {

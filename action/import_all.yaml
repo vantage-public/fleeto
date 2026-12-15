@@ -10,6 +10,7 @@ state:
   progress: { type: int }
   status: { type: string }
 body: |
+  if !(session.is_desktop() || session.role == "admin") { fail("Only an admin can import from Fleetio"); }
   import "fleetio_import" as fi;
   let areas = fi::areas();
   state.total = areas.len();

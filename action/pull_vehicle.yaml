@@ -7,6 +7,9 @@ label: Pull from Fleetio
 icon: RefreshCw
 when: 'row.fleetio_id != ()'
 body: |
+  if !(session.is_desktop() || session.role == "admin" || session.role == "manager") {
+    fail("Only an admin or a manager can pull from Fleetio");
+  }
   import "fleetio_import" as fi;
   if row.fleetio_id == () { fail("This vehicle was created in Fleeto; there is nothing to pull from Fleetio"); }
   let t = #{
