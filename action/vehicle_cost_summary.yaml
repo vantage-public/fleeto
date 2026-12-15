@@ -1,0 +1,23 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# The vehicle cost card and Costs tab on the web: vehicle_cost_month for one vehicle and a date
+# range (the API can't pass a query table's args, so a read action does). Admin and manager;
+# the role rule narrows the rows like any read.
+kind: script
+label: Vehicle costs
+icon: Receipt
+params:
+  vehicle: { type: string, label: Vehicle }
+  from: { type: string, required: false, label: From }
+  to: { type: string, required: false, label: To }
+body: |
+  if !(session.is_desktop() || session.role == "admin" || session.role == "manager") {
+    fail("Only an admin or a fleet manager can see vehicle costs");
+  }
+  let rows = table("vehicle_cost_month", #{ vehicle: args.vehicle, from: args.from ?? "", to: args.to ?? "" }).list();
+  let out = [];
+  for r in rows {
+    out.push(#{ month: r.month.to_string().sub_string(0, 7), fuel: r.fuel_cost, charging: r.charging_cost,
+                expenses: r.expense_cost, service: r.service_cost, total: r.total_cost,
+                distance: r.distance, cost_per_km: r.cost_per_km });
+  }
+  #{ months: out }

@@ -1,0 +1,79 @@
+# Recurring expenses (agents/chunks/04-fuel-expenses/notes/expenses.md): add_recurring_expense
+# writes one expense_entry per period in one action; delete_expense_series removes a row and the
+# later rows of its series. Single expenses are plain inserts (no rule beyond "Enter an amount").
+fixtures: fuel-van
+vars:
+  van: { record: vehicle, id: "vehicle:van" }
+  van_expenses: { vista: expense_entry, where: { vehicle: $van } }
+
+scenarios:
+  monthly-insurance:
+    clock: 2026-12-15T09:00:00Z
+    steps:
+      - step: The manager adds monthly insurance for the last quarter
+        do:
+          action: add_recurring_expense
+          args: { vehicle: "vehicle:van", expense_type: "expense_type:insurance", amount: 100.0, start_date: "2026-10-01", end_date: "2026-12-31", frequency: monthly, notes: "Policy 123" }
+        assert:
+          - result.created == 3
+          - van_expenses.count() == 3
+          - van_expenses.where("date", "2026-10-01").count() == 1
+          - van_expenses.where("date", "2026-11-01").count() == 1
+          - van_expenses.where("date", "2026-12-01").count() == 1
+          - van_expenses.where("series", result.series).count() == 3
+          - van_expenses.where("date", "2026-11-01").first().frequency == "monthly"
+          - van_expenses.where("date", "2026-11-01").first().amount == 100.0
+        what_if: [month-end, annual, end-before-start, too-many, zero-amount]
+      - step: The policy is cancelled from November
+        do: |
+          actions.delete_expense_series(table("expense_entry").where("date", "2026-11-01").first())
+        assert:
+          - van_expenses.count() == 1
+          - van_expenses.where("date", "2026-10-01").count() == 1
+
+  month-end:
+    steps:
+      - step: A lease paid on the 31st falls on each month's last day
+        do:
+          action: add_recurring_expense
+          args: { vehicle: "vehicle:van", expense_type: "expense_type:insurance", amount: 300.0, start_date: "2027-01-31", end_date: "2027-04-30", frequency: monthly }
+        assert:
+          - result.created == 4
+          - van_expenses.where("date", "2027-01-31").count() == 1
+          - van_expenses.where("date", "2027-02-28").count() == 1
+          - van_expenses.where("date", "2027-03-31").count() == 1
+          - van_expenses.where("date", "2027-04-30").count() == 1
+
+  annual:
+    steps:
+      - step: Annual registration tax for three years
+        do:
+          action: add_recurring_expense
+          args: { vehicle: "vehicle:van", expense_type: "expense_type:insurance", amount: 250.0, start_date: "2026-03-15", end_date: "2028-12-31", frequency: annually }
+        assert:
+          - result.created == 3
+          - van_expenses.where("date", "2028-03-15").count() == 1
+
+  end-before-start:
+    steps:
+      - step: The end date is before the start date
+        do:
+          action: add_recurring_expense
+          args: { vehicle: "vehicle:van", expense_type: "expense_type:insurance", amount: 100.0, start_date: "2026-12-01", end_date: "2026-10-01", frequency: monthly }
+        fails: "The end date must be after the start date"
+
+  too-many:
+    steps:
+      - step: A monthly series over twenty years
+        do:
+          action: add_recurring_expense
+          args: { vehicle: "vehicle:van", expense_type: "expense_type:insurance", amount: 100.0, start_date: "2026-01-01", end_date: "2045-12-31", frequency: monthly }
+        fails: "at most 120 entries"
+
+  zero-amount:
+    steps:
+      - step: The amount is left at zero
+        do:
+          action: add_recurring_expense
+          args: { vehicle: "vehicle:van", expense_type: "expense_type:insurance", amount: 0.0, start_date: "2026-10-01", end_date: "2026-12-31", frequency: monthly }
+        fails: "Enter an amount"

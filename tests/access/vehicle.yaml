@@ -42,3 +42,13 @@ cases:
     as: field.driver
     insert: { name: ZZ-NEW }
     expect: refused
+
+  # Security review of chunk 02: a limited manager whose group ids are missing sees nothing.
+  - name: a limited manager without resolvable groups sees no vehicles
+    as: limits.broken_manager
+    list: { count: 0 }
+
+  - name: a limited manager without resolvable groups sees no meter readings
+    as: limits.broken_manager
+    table: meter_entry
+    list: { count: 0 }

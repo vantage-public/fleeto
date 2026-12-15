@@ -1,0 +1,14 @@
+# yaml-language-server: $schema=./table-schema-1.json
+# Read-only, straight from the Fleetio API (import source only).
+datasource: fleetio
+title: Fleetio expense type
+columns:
+  id: { type: int, flags: [id] }
+  name: { type: string, flags: [title] }
+  created_at: { type: string }
+  updated_at: { type: string }
+cmd:
+  rhai: |
+    let out = run(["list", "expense_entry_types"]);
+    if out.exit_code != 0 { throw out.stderr; }
+    parse_json(out.stdout)

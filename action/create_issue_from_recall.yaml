@@ -1,0 +1,37 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# Makes a High priority issue from a recall: "[Recall] <summary>", the remedy as description; the
+# recall is linked and open. Admin, manager and technician.
+kind: script
+table: recall
+label: Create issue
+icon: Plus
+when: 'row.issue == ()'
+atomic: true
+params:
+  id: { type: string, required: false }
+returns:
+  issue: { type: string }
+  number: { type: int }
+body: |
+  import "issue" as i;
+  if !(session.is_desktop() || ["admin", "manager", "technician"].contains(session.role)) {
+    fail(`Your role (${session.role}) can't create issues from recalls`);
+  }
+  let recall = if is_def_var("row") { row } else { table("recall").get(args.id) };
+  if recall == () { fail("That recall doesn't exist"); }
+  if recall.issue != () {
+    let linked = table("issue").get(recall.issue.to_string());
+    fail(`Recall ${recall.campaign_number} already belongs to issue #${if linked == () { "?" } else { linked.number }}`);
+  }
+  let high = table("issue_priority").where("name", "High").first();
+  let t = #{ issues: table("issue"), readings: table("meter_entry"), assignees: table("issue_assignee"),
+             labels: table("issue_label"), comments: table("comment"), contacts: table("contact"),
+             vehicles: table("vehicle"), priorities: table("issue_priority") };
+  let r = i::save(t, #{
+    vehicle: recall.vehicle.to_string(), origin: "recall",
+    summary: `[Recall] ${recall.summary}`, description: recall.remedy,
+    priority: if high == () { () } else { high.id },
+  }, i::actor(session));
+  if r.error != "" { fail(r.error); }
+  table("recall").patch(recall.id, #{ issue: r.issue, status: "open" });
+  #{ issue: r.issue, number: r.number }

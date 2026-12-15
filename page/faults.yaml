@@ -1,0 +1,42 @@
+# yaml-language-server: $schema=./page-schema-1.json
+# Faults raised by telematics (imported from Fleetio now). An issue made from a fault, or the
+# issue's resolve / close / reopen, moves the fault's status.
+title: Faults
+body:
+  - kind: binder
+    name: faults
+    observe: fault
+    params:
+      default_sort: { column: last_occurred_at, direction: desc }
+      filter: [status, vehicle, is_critical, provider, "~code"]
+      columns:
+        vehicle.name: { label: Vehicle, pin: true }
+        code: { label: Code }
+        is_critical: { label: Critical, color: { danger: [true] } }
+        name: { label: Name, width: 240 }
+        description: { label: Description, width: 280 }
+        last_occurred_at: { label: Last occurred }
+        occurrences: { label: Count }
+        status:
+          label: Status
+          labels: { open: Open, pending: Pending, resolved: Resolved, ignored: Ignored }
+          color: { danger: [open], warning: [pending], success: [resolved], muted: [ignored] }
+        issue.number: { label: Issue }
+        provider: { label: Provider }
+      toolbar:
+        - label: Import faults
+          icon: Download
+          action: |
+            actions.import_area(#{ area: "faults" });
+      row_actions:
+        - create_issue_from_fault
+        - label: Ignore
+          icon: EyeOff
+          when: 'row.status == "open"'
+          action: |
+            actions.set_fault_status(#{ id: row.id, status: "ignored" });
+        - label: Open again
+          icon: RotateCcw
+          when: 'row.status == "ignored" || row.status == "resolved"'
+          action: |
+            actions.set_fault_status(#{ id: row.id, status: "open" });

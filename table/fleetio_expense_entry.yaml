@@ -1,0 +1,26 @@
+# yaml-language-server: $schema=./table-schema-1.json
+# Read-only, straight from the Fleetio API (import source only). Conditions: vehicle_id,
+# updated_after.
+datasource: fleetio
+title: Fleetio expense entry
+columns:
+  id: { type: int, flags: [id] }
+  vehicle_id: { type: int }
+  expense_entry_type_id: { type: int }
+  vendor_id: { type: int }
+  total_amount_cents: { type: int }
+  occurred_at: { type: string, flags: [title] }
+  notes: { type: string }
+  created_at: { type: string }
+  updated_at: { type: string }
+  updated_after: { type: string }
+cmd:
+  rhai: |
+    let params = [];
+    for c in conditions {
+      if c.field == "vehicle_id" { params += [`filter[vehicle_id][eq]=${c.value}`]; }
+      if c.field == "updated_after" && c.value != () { params += [`filter[updated_at][gt]=${c.value}`]; }
+    }
+    let out = run(["list", "expense_entries"] + params);
+    if out.exit_code != 0 { throw out.stderr; }
+    parse_json(out.stdout)

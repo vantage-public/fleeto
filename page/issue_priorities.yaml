@@ -1,0 +1,14 @@
+# yaml-language-server: $schema=./page-schema-1.json
+title: Issue Priorities
+body:
+  - kind: binder
+    name: issue_priorities
+    observe: issue_priority
+    params:
+      default_sort: { column: position, direction: desc }
+      columns:
+        name: { label: Name, pin: true }
+        description: { label: Description, width: 280 }
+        color: { label: Colour }
+        position: { label: Order }
+        is_default: { label: Default }

@@ -1,0 +1,79 @@
+# yaml-language-server: $schema=./page-schema-1.json
+# Issues (admin). Read-only grid: writes go through save_issue, resolve_issue, close_issue,
+# reopen_issue and delete_issue so numbers, meter readings, faults and the timeline stay right.
+# Relation tabs show the assignees, labels, comments (the timeline) and linked faults.
+title: Issues
+body:
+  - kind: binder
+    name: issues
+    observe: issue
+    params:
+      allow_add: false
+      allow_edit: false
+      allow_delete: false
+      default_sort: { column: number, direction: desc }
+      filter: [status, vehicle, priority, origin, is_overdue, source, "~summary", ">=reported_at"]
+      columns:
+        number: { label: "#", pin: true, width: 60 }
+        priority.name:
+          label: Priority
+          color: { danger: [Critical], warning: [High], yellow: [Medium], blue: [Low], muted: [No Priority] }
+        vehicle.name: { label: Vehicle }
+        summary: { label: Summary, width: 260 }
+        status:
+          label: Status
+          labels: { open: Open, resolved: Resolved, closed: Closed }
+          color: { warning: [open], success: [resolved], muted: [closed] }
+        origin:
+          label: Source
+          labels: { manual: Reported, fault: Fault, recall: Recall, inspection: Inspection }
+        reported_at: { label: Reported }
+        reported_by_name: { label: Reported by }
+        assignee_names: { label: Assigned }
+        due_date: { label: Due }
+        is_overdue: { label: Overdue, color: { danger: [true] } }
+        label_names: { label: Labels }
+      toolbar:
+        - label: Add issue
+          icon: Plus
+          action: |
+            let f = actions.issue_form();
+            let r = actions.save_issue(f);
+            toast(`Issue #${r.number} reported`);
+        - import_issues
+      row_actions:
+        - label: Edit
+          icon: Pencil
+          when: 'row.status == "open"'
+          action: |
+            let f = actions.issue_form(row);
+            f.id = row.id;
+            actions.save_issue(f);
+            toast("Issue saved");
+        - label: Resolve with note
+          icon: CircleCheck
+          when: 'row.status == "open"'
+          action: |
+            let f = actions.note_form(row);
+            actions.resolve_issue(#{ id: row.id, note: f.note });
+            toast("Issue resolved");
+        - label: Close
+          icon: CircleX
+          when: 'row.status == "open"'
+          action: |
+            let f = actions.note_form(row);
+            actions.close_issue(#{ id: row.id, note: f.note });
+            toast("Issue closed");
+        - label: Reopen
+          icon: RotateCcw
+          when: 'row.status != "open"'
+          action: |
+            actions.reopen_issue(#{ id: row.id });
+            toast("Issue reopened");
+        - label: Delete
+          icon: Trash2
+          action: |
+            if actions.confirm_delete(row) {
+              actions.delete_issue(row);
+              toast("Issue deleted");
+            }

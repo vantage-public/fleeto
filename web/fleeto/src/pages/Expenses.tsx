@@ -1,0 +1,161 @@
+// Expense History (Past / Future tabs, filters, totals) and the add form (single or recurring).
+// Admin and manager only; the server's role rule hides expenses from everyone else.
+import { useMemo, useState } from "react";
+import { useNavigate, useParams, useSearchParams } from "react-router";
+import { observer, useCollection, useRecord, useWindow } from "@vantage-ui/client/react";
+import { Plus } from "lucide-react";
+import { canSeeExpenses, useUser } from "@/auth";
+import { expenseRow, useDb } from "@/data";
+import { vendorLabel } from "@/lib/fuel";
+import type { ExpenseEntries } from "@/vantage.gen";
+import { ErrorNote, Loading, PageHeader, QuickFilter } from "@/components/fleet";
+import { ExpenseForm, ExpenseTable, emptyExpense, type ExpenseRow, type ExpenseValues } from "@/components/Expenses";
+import { Button } from "@/components/ui/button";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useVehicleOptions } from "./Fuel";
+
+/** Delete one entry, or it and the later entries of its series (asks first). */
+export function useExpenseDelete() {
+  const db = useDb();
+  const [problem, setProblem] = useState<string | null>(null);
+  const run = async (r: ExpenseRow, series: boolean) => {
+    const what = series ? "this entry and the later entries of its series" : "this expense entry";
+    if (!window.confirm(`Delete ${what}?`)) return;
+    const rec = await db.expense_entries.ref(r.id).load();
+    const out = series ? await rec?.delete_expense_series() : await rec?.delete_expense_entry();
+    setProblem(out && !out.ok ? out.error.message : null);
+  };
+  return { run, problem };
+}
+
+export const ExpenseList = observer(() => {
+  const db = useDb();
+  const user = useUser();
+  const navigate = useNavigate();
+  const [params, setParams] = useSearchParams();
+  const tab = params.get("tab") === "future" ? "future" : "past";
+  const vehicle = params.get("vehicle") ?? "";
+  const group = params.get("group") ?? "";
+  const type = params.get("type") ?? "";
+  const vendor = params.get("vendor") ?? "";
+  const set = (k: string, v: string) => {
+    const next = new URLSearchParams(params);
+    if (v) next.set(k, v);
+    else next.delete(k);
+    setParams(next, { replace: true });
+  };
+  const where: Record<string, unknown> = { is_future: tab === "future" };
+  if (vehicle) where.vehicle = vehicle;
+  if (group) where["vehicle.group"] = group;
+  if (type) where.expense_type = type;
+  if (vendor) where.vendor = vendor;
+  const page = useWindow(db.expense_entries.where(where).sort("date", tab === "future" ? "asc" : "desc"), 0, 500);
+  const rows = page.items.flatMap((e) => (e ? [expenseRow(e)] : []));
+  const vehicles = useVehicleOptions();
+  const groups = useCollection(db.vehicle_groups.all).items;
+  const types = useCollection(db.expense_types.all).items;
+  const vendors = useCollection(db.vendors.where({ is_archived: false }).sort("name", "asc")).items;
+  const del = useExpenseDelete();
+  if (!canSeeExpenses(user)) return <ErrorNote message="Expenses are for admins and fleet managers." />;
+  return (
+    <div>
+      <PageHeader title="Expense History">
+        <Button size="sm" onClick={() => navigate("/expenses/new")}>
+          <Plus /> Add expense entry
+        </Button>
+      </PageHeader>
+      <div className="px-4 md:px-6">
+        <Tabs value={tab} onValueChange={(v) => set("tab", v === "past" ? "" : v)}>
+          <TabsList>
+            <TabsTrigger value="past">Past</TabsTrigger>
+            <TabsTrigger value="future">Future</TabsTrigger>
+          </TabsList>
+        </Tabs>
+        <div className="flex flex-wrap items-center gap-2 py-3">
+          <QuickFilter label="Vehicle" value={vehicle} onChange={(v) => set("vehicle", v)} options={vehicles} />
+          <QuickFilter label="Group" value={group} onChange={(v) => set("group", v)} options={groups.map((g) => ({ value: g.id, label: g.path ?? g.name ?? g.id }))} />
+          <QuickFilter label="Type" value={type} onChange={(v) => set("type", v)} options={types.map((t) => ({ value: t.id, label: t.name ?? t.id }))} />
+          <QuickFilter label="Vendor" value={vendor} onChange={(v) => set("vendor", v)} options={vendors.map((v) => ({ value: v.id, label: vendorLabel(v) }))} />
+        </div>
+      </div>
+      {del.problem && <ErrorNote message={del.problem} />}
+      <div className="border-y border-border bg-card md:mx-6 md:rounded-lg md:border">
+        <ExpenseTable
+          rows={rows}
+          loading={!page.settled}
+          error={page.error}
+          onDelete={(r, s) => void del.run(r, s)}
+          emptyText={tab === "future" ? "No future expenses. A recurring expense creates them." : "No expenses match these filters."}
+        />
+      </div>
+    </div>
+  );
+});
+
+function valuesOf(e: ExpenseEntries): ExpenseValues {
+  return {
+    ...emptyExpense(e.vehicle.id ?? ""),
+    expense_type: e.expense_type.id ?? "",
+    vendor: e.vendor.id ?? "",
+    amount: e.amount != null ? String(e.amount) : "",
+    date: (e.date ?? "").slice(0, 10),
+    notes: e.notes ?? "",
+  };
+}
+
+const Editor = observer(({ id, initial }: { id?: string; initial: ExpenseValues }) => {
+  const db = useDb();
+  const navigate = useNavigate();
+  const vehicles = useVehicleOptions();
+  const types = useCollection(db.expense_types.all).items.map((t) => ({ value: t.id, label: t.name ?? t.id }));
+  const vendors = useCollection(db.vendors.where({ is_archived: false }).sort("name", "asc")).items.map((v) => ({ value: v.id, label: vendorLabel(v) }));
+  return (
+    <ExpenseForm
+      initial={initial}
+      editing={!!id}
+      vehicles={vehicles}
+      types={types}
+      vendors={vendors}
+      onCancel={() => navigate("/expenses")}
+      onSubmit={async (v) => {
+        const amount = Number(v.amount.replace(",", "."));
+        const base = { vehicle: v.vehicle, expense_type: v.expense_type, vendor: v.vendor || undefined, amount, notes: v.notes || undefined };
+        const out = v.recurring
+          ? await db.run.add_recurring_expense.start({ ...base, start_date: v.start_date, end_date: v.end_date, frequency: v.frequency }).done
+          : await db.run.save_expense_entry.start({ ...base, id, date: v.date }).done;
+        if (!out.ok) return out.error?.message ?? "The expense could not be saved";
+        navigate(v.recurring ? "/expenses?tab=future" : "/expenses");
+        return null;
+      }}
+    />
+  );
+});
+
+const EditExpense = observer(({ id }: { id: string }) => {
+  const db = useDb();
+  const rec = useRecord(useMemo(() => db.expense_entries.ref(id), [db, id]));
+  if (rec.status === "error") return <ErrorNote message={rec.error ?? "This expense can't be opened"} />;
+  if (!rec.value) return <Loading label="Loading expense…" />;
+  return (
+    <div>
+      <PageHeader title="Edit expense entry" />
+      <div className="px-4 pb-6 md:px-6">
+        <Editor id={id} initial={valuesOf(rec.value)} />
+      </div>
+    </div>
+  );
+});
+
+export function ExpenseEdit() {
+  const { id } = useParams();
+  const [params] = useSearchParams();
+  if (id) return <EditExpense id={id} />;
+  return (
+    <div>
+      <PageHeader title="New expense entry" />
+      <div className="px-4 pb-6 md:px-6">
+        <Editor initial={emptyExpense(params.get("vehicle") ?? "")} />
+      </div>
+    </div>
+  );
+}

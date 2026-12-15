@@ -1,5 +1,6 @@
 # yaml-language-server: $schema=./menu-schema-1.json
-# Fleetio's sidebar order: Vehicles, …, Vendors, …, Places, Contacts, …, Settings.
+# Fleetio's sidebar order: Vehicles, …, Issues, …, Vendors, …, Fuel & Energy, Places, Contacts, …,
+# Settings.
 title: Fleeto
 items:
   - section: Vehicles
@@ -8,10 +9,22 @@ items:
       - { page: vehicles, label: Vehicle List, icon: Car }
       - { page: vehicle_assignments, label: Vehicle Assignments, icon: UserCheck }
       - { page: meter_history, label: Meter History, icon: Gauge }
+      - { page: expense_entries, label: Expense History, icon: Receipt }
+  - section: Issues
+    icon: CircleAlert
+    children:
+      - { page: issues, label: Issues, icon: CircleAlert }
+      - { page: faults, label: Faults, icon: TriangleAlert }
+      - { page: recalls, label: Recalls, icon: Shield }
   - section: Vendors
     icon: Store
     children:
       - { page: vendors, label: Vendors, icon: Store }
+  - section: Fuel & Energy
+    icon: Fuel
+    children:
+      - { page: fuel_entries, label: Fuel History, icon: Fuel }
+      - { page: charging_entries, label: Charging History, icon: Plug }
   - section: Places
     icon: MapPin
     children:
@@ -27,6 +40,9 @@ items:
       - { page: vehicle_statuses, label: Vehicle Statuses, icon: Palette }
       - { page: vehicle_types, label: Vehicle Types, icon: Tag }
       - { page: fuel_types, label: Fuel Types, icon: Fuel }
+      - { page: expense_types, label: Expense Types, icon: Receipt }
+      - { page: issue_priorities, label: Issue Priorities, icon: ListOrdered }
+      - { page: labels, label: Labels, icon: Tags }
       - { page: users, label: Users, icon: Users }
   - section: Migration
     icon: Database

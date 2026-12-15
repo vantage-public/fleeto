@@ -1,0 +1,8 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# The desktop's "are you sure?" before a delete action (fuel entries, expenses, issues).
+kind: confirm
+dialog:
+  title: Delete for good?
+  description: This deletes the record with its comments and meter reading. It can't be undone.
+  confirm_label: Delete
+  confirm_style: danger

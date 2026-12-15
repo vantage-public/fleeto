@@ -16,6 +16,19 @@ body: |
   if row.archived_at != () { fail("This contact is already archived"); }
   if !session.is_desktop() && session.contact_id == row.id.to_string() { fail("You can't archive your own contact"); }
   let at = now();
+  // A group-limited manager can't end assignments outside their groups (this action sees every
+  // assignment: datasource/fleeto.yaml lifts the row scope for it). Fail closed.
+  let limited = !session.is_desktop() && session.role == "manager"
+    && (session.limited == "yes" || (session.group_ids != () && session.group_ids != ""));
+  if limited {
+    let mine = if session.group_ids == () || session.group_ids == "" { [] } else { session.group_ids.split(",") };
+    for a in table("vehicle_assignment").where("contact", row.id).list() {
+      if a.ended_at != () && date(a.ended_at) <= at { continue; }
+      let v = table("vehicle").get(a.vehicle.to_string());
+      let g = if v == () || v.group == () { "" } else { v.group.to_string() };
+      if !mine.contains(g) { fail("This contact also drives vehicles outside your region; ask an admin"); }
+    }
+  }
   let user = ();
   if session.is_desktop() {
     user = table("app_user").where("contact", row.id).first();

@@ -1,0 +1,11 @@
+# yaml-language-server: $schema=./page-schema-1.json
+title: Labels
+body:
+  - kind: binder
+    name: labels
+    observe: label
+    params:
+      default_sort: { column: name, direction: asc }
+      columns:
+        name: { label: Name, pin: true, width: 220 }
+        color: { label: Colour }

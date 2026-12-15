@@ -33,6 +33,7 @@ body:
         - import_vehicles
       row_actions:
         - pull_vehicle
+        - recalc_fuel_economy
         - label: Assign vehicle
           icon: UserPlus
           when: 'row.archived_at == ()'

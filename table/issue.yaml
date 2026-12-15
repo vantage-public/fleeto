@@ -1,0 +1,103 @@
+# yaml-language-server: $schema=./table-schema-1.json
+# A reported problem with a vehicle. Written through save_issue, resolve_issue, close_issue,
+# reopen_issue and delete_issue (lib/issue.rhai); a resolved or closed issue is read-only until
+# reopened. Overdue, time and km to resolve, names of assignees and labels are expressions.
+# agents/chunks/05-issues/notes/issues.md
+datasource: fleeto
+title: Issue
+columns:
+  id: { type: string, flags: [id] }
+  number: { type: int, label: Issue, flags: [mandatory] }
+  title:
+    type: string
+    label: Issue
+    flags: [title]
+    expr: 'surreal::expr("string::concat(''#'', <string> number, '' '', summary)")'
+  vehicle: { type: string, flags: [mandatory], references: { table: vehicle, kind: has_one, name: vehicle } }
+  vehicle.name: { type: string, label: Vehicle }
+  vehicle.meter_unit: { type: string, label: Unit }
+  vehicle.group: { type: string, label: Group id }
+  priority: { type: string, references: { table: issue_priority, kind: has_one, name: priority } }
+  priority.name: { type: string, label: Priority }
+  priority.color: { type: string, label: Priority colour }
+  priority.position: { type: int, label: Priority order }
+  summary: { type: string, flags: [mandatory, searchable] }
+  description: { type: string }
+  status: { type: string, enum: [open, resolved, closed], default: open }
+  origin: { type: string, label: Source, enum: [manual, fault, recall, inspection], default: manual }
+  reported_at: { type: timestamp, label: Reported, flags: [mandatory], time_precision: minutes }
+  reported_by: { type: string, label: Reported by, references: { table: contact, kind: has_one, name: reported_by } }
+  reported_by_name:
+    type: string
+    label: Reported by
+    expr: 'surreal::expr("array::join(array::filter([reported_by.first_name, reported_by.last_name], |$v| $v != NONE AND $v != NULL), '' '')")'
+  meter: { type: float, label: Meter }
+  due_date: { type: date, label: Due date }
+  due_meter: { type: float, label: Due meter }
+  resolved_at: { type: timestamp, label: Resolved, time_precision: minutes }
+  resolved_by: { type: string, label: Resolved by, references: { table: contact, kind: has_one, name: resolved_by } }
+  resolved_by_name:
+    type: string
+    label: Resolved by
+    expr: 'surreal::expr("array::join(array::filter([resolved_by.first_name, resolved_by.last_name], |$v| $v != NONE AND $v != NULL), '' '')")'
+  resolution_note: { type: string, label: Resolution note }
+  resolved_meter: { type: float, label: Meter when resolved }
+  closed_at: { type: timestamp, label: Closed, time_precision: minutes }
+  closed_by: { type: string, label: Closed by, references: { table: contact, kind: has_one, name: closed_by } }
+  closed_by_name:
+    type: string
+    label: Closed by
+    expr: 'surreal::expr("array::join(array::filter([closed_by.first_name, closed_by.last_name], |$v| $v != NONE AND $v != NULL), '' '')")'
+  close_note: { type: string, label: Close note }
+  is_overdue:
+    type: bool
+    label: Overdue
+    expr: 'surreal::expr("status = ''open'' AND ((due_date != NONE AND due_date != NULL AND due_date < time::now()) OR (due_meter != NONE AND due_meter != NULL AND (SELECT VALUE ⟨value⟩ FROM meter_entry WHERE vehicle = $parent.vehicle AND void = false AND is_secondary = false ORDER BY date DESC, ⟨value⟩ DESC LIMIT 1)[0] > due_meter))")'
+  time_to_resolve_h:
+    type: int
+    label: Hours to resolve
+    expr: 'surreal::expr("IF resolved_at != NONE AND resolved_at != NULL THEN duration::hours(resolved_at - reported_at) END")'
+  km_to_resolve:
+    type: float
+    label: Meter to resolve
+    expr: 'surreal::expr("IF resolved_meter != NONE AND resolved_meter != NULL AND meter != NONE AND meter != NULL THEN resolved_meter - meter END")'
+  assignee_names:
+    type: string
+    label: Assigned
+    expr: 'surreal::expr("array::join((SELECT VALUE array::join(array::filter([contact.first_name, contact.last_name], |$v| $v != NONE AND $v != NULL), '' '') FROM issue_assignee WHERE issue = $parent.id), '', '')")'
+  assignee_ids:
+    type: string
+    label: Assigned ids
+    expr: 'surreal::expr("array::join((SELECT VALUE <string> contact FROM issue_assignee WHERE issue = $parent.id), '','')")'
+  label_names:
+    type: string
+    label: Labels
+    expr: 'surreal::expr("array::join((SELECT VALUE label.name FROM issue_label WHERE issue = $parent.id), '', '')")'
+  label_ids:
+    type: string
+    label: Label ids
+    expr: 'surreal::expr("array::join((SELECT VALUE <string> label FROM issue_label WHERE issue = $parent.id), '','')")'
+  search_text:
+    type: string
+    label: Number or summary
+    expr: 'surreal::expr("string::lowercase(string::concat(''#'', <string> number, '' '', summary))")'
+  source: { type: string, enum: [fleeto, fleetio], default: fleeto }
+  fleetio_id: { type: int, label: Fleetio ID }
+  fleetio_synced_at: { type: timestamp, label: Synced from Fleetio, time_precision: minutes }
+  created_at: { type: timestamp, label: Created, time_precision: minutes }
+  updated_at: { type: timestamp, label: Updated, time_precision: minutes }
+references:
+  assignees: { table: issue_assignee, kind: has_many, foreign_key: issue }
+  labels: { table: issue_label, kind: has_many, foreign_key: issue }
+  comments: { table: comment, kind: has_many, foreign_key: issue }
+  faults: { table: fault, kind: has_many, foreign_key: issue }
+hook:
+  normalise: |
+    import "stamp" as s;
+    if record.status == () || record.status == "" { record.status = "open"; }
+    if record.origin == () || record.origin == "" { record.origin = "manual"; }
+    s::stamp(record, op, now())
+  validate: |
+    import "issue" as i;
+    let problem = i::save_problem(record, if op == "insert" { () } else { stored });
+    if problem != "" { throw problem; }

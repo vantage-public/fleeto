@@ -13,6 +13,10 @@ columns:
   is_secondary: { type: bool, label: Secondary meter, default: false }
   void: { type: bool, label: Void, default: false }
   note: { type: string }
+  # chunks 04/05: the record whose save wrote this reading
+  fuel_entry: { type: string, label: Fuel entry, references: { table: fuel_entry, kind: has_one, name: fuel_entry } }
+  charging_entry: { type: string, label: Charging entry, references: { table: charging_entry, kind: has_one, name: charging_entry } }
+  issue: { type: string, references: { table: issue, kind: has_one, name: issue } }
   source: { type: string, enum: [fleeto, fleetio], default: fleeto }
   fleetio_id: { type: int, label: Fleetio ID }
   fleetio_synced_at: { type: timestamp, label: Synced from Fleetio, time_precision: minutes }

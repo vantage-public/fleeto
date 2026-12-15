@@ -1,0 +1,29 @@
+# yaml-language-server: $schema=./table-schema-1.json
+# Read-only, straight from the Fleetio API (import source only). `source` is the telematics
+# provider that raised the fault (geotab…). Conditions: vehicle_id, updated_after.
+datasource: fleetio
+title: Fleetio fault
+columns:
+  id: { type: int, flags: [id] }
+  vehicle_id: { type: int }
+  code: { type: string, flags: [title] }
+  name: { type: string }
+  description: { type: string }
+  source: { type: string }
+  count: { type: int }
+  external_id: { type: string }
+  status: { type: string }
+  last_occurred_at: { type: string }
+  created_at: { type: string }
+  updated_at: { type: string }
+  updated_after: { type: string }
+cmd:
+  rhai: |
+    let params = [];
+    for c in conditions {
+      if c.field == "vehicle_id" { params += [`filter[vehicle_id][eq]=${c.value}`]; }
+      if c.field == "updated_after" && c.value != () { params += [`filter[updated_at][gt]=${c.value}`]; }
+    }
+    let out = run(["list", "faults"] + params);
+    if out.exit_code != 0 { throw out.stderr; }
+    parse_json(out.stdout)

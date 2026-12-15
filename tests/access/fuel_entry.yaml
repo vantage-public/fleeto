@@ -1,0 +1,65 @@
+# Fuel entries (chunk 04): admin and manager write; drivers add and change their own entries for
+# 24 hours; technicians read. DEMO-DRIVER-1 was logged by the demo driver through
+# save_fuel_entry (BSA100TRNS, Nashville). FLEETO-T1 was imported from Fleetio (BSA104TRNS,
+# Georgia, outside the demo manager's Tennessee group).
+app: fleeto
+table: fuel_entry
+cases:
+  - name: everyone but the limited manager reads every fuel entry
+    as: field.*
+    list: { count: { min: 240 } }
+
+  - name: the Tennessee manager sees only Tennessee's fuel entries
+    as: office.manager
+    record: { reference: FLEETO-T1 }
+    read: { visible: false }
+
+  - name: drivers change their own entry from today
+    as: field.driver
+    record: { reference: DEMO-DRIVER-1 }
+    patch: { is_personal: true }
+    expect: allowed
+
+  - name: drivers can't change someone else's entry
+    as: field.driver
+    record: { reference: FLEETO-T1 }
+    patch: { is_personal: true }
+    expect: { refused: "your own entries from the last 24 hours" }
+
+  - name: technicians can't change fuel entries
+    as: field.technician
+    record: { reference: DEMO-DRIVER-1 }
+    patch: { is_personal: true }
+    expect: refused
+
+  - name: drivers can't delete fuel entries
+    as: field.driver
+    record: { reference: DEMO-DRIVER-1 }
+    delete: true
+    expect: refused
+
+  - name: the manager edits a Tennessee fuel entry
+    as: office.manager
+    record: { reference: DEMO-DRIVER-1 }
+    patch: { reference: DEMO-DRIVER-1b }
+    expect: allowed
+
+  # Security review: readings are never changed in place by technicians and drivers, and no
+  # role but the admin moves a reading to another vehicle or record.
+  - name: drivers can't change the reading of their own fuel entry directly
+    as: field.driver
+    table: meter_entry
+    record: { note: Fuel entry, value: 6889.3 }
+    patch: { value: 6900.0 }
+    expect: { refused: "can't change meter entries" }
+
+  - name: managers can't move a reading to another record
+    as: office.manager
+    table: meter_entry
+    record: { note: Fuel entry, value: 6889.3 }
+    patch: { issue: "issue:f21072178" }
+    expect: { refused: "vehicle and record can't change" }
+
+  - name: a limited manager without resolvable groups sees no fuel entries
+    as: limits.broken_manager
+    list: { count: 0 }

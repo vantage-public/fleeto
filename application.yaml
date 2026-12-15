@@ -3,7 +3,9 @@
 # what each role may do is the `id` rule in datasource/fleeto.yaml. A disabled sign-in or a
 # changed role signs the person out on their next request (`valid:`). contact_id is the
 # person's contact ("My vehicles"); group_ids limits a manager to their group (comma-joined
-# vehicle_group ids, empty = every group). The desktop never signs in; it is the unlimited
+# vehicle_group ids, empty = every group); `limited` is "yes" when the
+# person's sign-in carries a group, and a limited session with no group ids sees no vehicles.
+# The desktop never signs in; it is the unlimited
 # support admin.
 profiles:
   local: { env_file: .env }
@@ -19,6 +21,7 @@ session:
     role: {}
     contact_id: {}
     group_ids: {}
+    limited: {}
     expires_at: {}
   signed_out: [sign_in]
-  desktop: '#{ user_name: "desktop", role: "admin", contact_id: "", group_ids: "" }'
+  desktop: '#{ user_name: "desktop", role: "admin", contact_id: "", group_ids: "", limited: "" }'

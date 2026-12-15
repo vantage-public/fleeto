@@ -16,8 +16,21 @@ invariants:
       let t = table_name;
       let fleet = ["vehicle", "vehicle_group", "vehicle_status", "vehicle_type", "fuel_type",
                    "meter_entry", "contact", "vehicle_assignment", "vendor", "place"];
+      // chunk 04: fuel, charging, expenses; chunk 05: issues, faults, recalls, comments, labels
+      let fuel = ["fuel_entry", "charging_entry", "expense_entry", "expense_type", "vehicle_cost_month"];
+      let issues = ["issue", "issue_priority", "issue_assignee", "issue_label", "label", "comment", "fault", "recall"];
       let imports = ["import_run", "import_error", "import_area_status"];
-      let known = fleet + imports;
+      let known = fleet + fuel + issues + imports;
+      // Tables a group-limited manager sees through their vehicle's group.
+      let vehicle_scoped = ["vehicle", "meter_entry", "vehicle_assignment", "fuel_entry", "charging_entry",
+                            "expense_entry", "issue", "fault", "recall", "vehicle_cost_month"];
+      // ... and through their issue's vehicle (comments also through a vehicle they belong to).
+      let issue_scoped = ["issue_assignee", "issue_label", "comment"];
+      // A record id without its table prefix, for comparing ids written either way.
+      let bare = |x| { if x == () { return ""; } let s = x.to_string(); let i = s.index_of(":"); if i < 0 { s } else { s.sub_string(i + 1) } };
+      let me = if session.contact_id == () { "" } else { bare.call(session.contact_id) };
+      // Only these columns change when an entry's economy is recalculated after another save.
+      let computed = ["usage", "economy", "cost_per_usage", "economy_note", "economy_distance", "updated_at"];
       if !known.contains(t) {
         throw `table ${t} isn't in the role rules yet; add it to datasource/fleeto.yaml`;
       }
@@ -37,16 +50,41 @@ invariants:
         // every row, every write
       } else if role == "manager" {
         if imports.contains(t) { nothing.call(); no_writes.call("Only an admin can import from Fleetio"); }
-        if ["vehicle_group", "vehicle_status", "vehicle_type", "fuel_type"].contains(t) {
+        if ["vehicle_group", "vehicle_status", "vehicle_type", "fuel_type", "expense_type", "issue_priority"].contains(t) {
           table.before_delete(|id| throw "Your role (manager) can't delete settings; ask an admin");
         }
+        if t == "issue" { table.before_delete(|id| throw "Only an admin can delete issues"); }
+        // A reading stays with its vehicle and the record that wrote it.
+        if t == "meter_entry" {
+          table.before_update(|record, stored| {
+            for k in ["vehicle", "fuel_entry", "charging_entry", "issue"] {
+              if bare.call(record[k]) != bare.call(stored[k]) { throw "A meter reading's vehicle and record can't change; delete it and add a new one"; }
+            }
+          });
+        }
         // A manager with a group sees that group's vehicles (and their readings and assignments).
-        if session.group_ids != () && session.group_ids != "" {
+        // Fail closed: a limited session whose group ids are missing sees none of them.
+        let has_ids = session.group_ids != () && session.group_ids != "";
+        let limited = session.limited == "yes" || has_ids;
+        if limited && !has_ids {
+          if vehicle_scoped.contains(t) || issue_scoped.contains(t) { nothing.call(); }
+        }
+        // current_vehicles reads assignments past the row scope: not for limited managers.
+        if limited && t == "contact" { table.remove_column("current_vehicles"); }
+        if has_ids {
           let ids = session.group_ids.split(",");
           let holes = ids.map(|x| "{}").reduce(|acc, h| if acc == () { h } else { acc + ", " + h });
           if t == "vehicle" { table.with_condition(surreal::expr(`<string> group INSIDE [${holes}]`, ids)); }
-          if t == "meter_entry" || t == "vehicle_assignment" {
+          if t != "vehicle" && vehicle_scoped.contains(t) {
             table.with_condition(surreal::expr(`<string> vehicle.group INSIDE [${holes}]`, ids));
+          }
+          if t == "issue_assignee" || t == "issue_label" {
+            table.with_condition(surreal::expr(`<string> issue.vehicle.group INSIDE [${holes}]`, ids));
+          }
+          if t == "comment" {
+            // comments on an issue or a vehicle outside the groups are hidden; others (on a
+            // contact or a vendor, which aren't group-limited) stay
+            table.with_condition(surreal::expr(`(issue = NONE OR issue = NULL OR <string> issue.vehicle.group INSIDE [${holes}]) AND (vehicle = NONE OR vehicle = NULL OR <string> vehicle.group INSIDE [${holes}]) AND (fuel_entry = NONE OR fuel_entry = NULL OR <string> fuel_entry.vehicle.group INSIDE [${holes}]) AND (expense_entry = NONE OR expense_entry = NULL OR <string> expense_entry.vehicle.group INSIDE [${holes}])`, ids + ids + ids + ids));
           }
         }
       } else if role == "technician" || role == "driver" {
@@ -56,7 +94,7 @@ invariants:
           table.before_delete(|id| throw `Your role (${role}) can't delete vehicles`);
           table.before_update(|record, stored| {
             for k in record.keys() {
-              if k == "status" || k == "updated_at" { continue; }
+              if k == "status" || k == "updated_at" || k == "created_at" { continue; }
               if record[k] != stored[k] { throw `Your role (${role}) can't change vehicles except their status`; }
             }
           });
@@ -67,8 +105,65 @@ invariants:
           no_writes.call(`Your role (${role}) can't change ${what[t]}`);
         }
         if t == "meter_entry" {
+          // Readings are added, never changed: a fuel entry's or issue's odometer is corrected by
+          // a manager (save_fuel_entry / save_issue refuse a changed reading for these roles).
           table.before_update(|record| throw `Your role (${role}) can't change meter entries`);
           table.before_delete(|id| throw `Your role (${role}) can't delete meter entries`);
+        }
+        // chunk 04. Fuel and charging: drivers add, and change their own entries for 24 hours;
+        // technicians read. Recalculated economy columns may change on anyone's entry.
+        if t == "fuel_entry" || t == "charging_entry" {
+          if role == "technician" { table.before_insert(|record| throw "Your role (technician) can't add fuel or charging entries"); }
+          table.before_update(|record, stored| {
+            let only_computed = true;
+            for k in record.keys() {
+              if computed.contains(k) { continue; }
+              if record[k] != stored[k] { only_computed = false; break; }
+            }
+            if only_computed { return; }
+            if role != "driver" || bare.call(stored.recorded_by) != me || me == ""
+               || date(stored.created_at) < now().add_hours(-24) {
+              throw "You can only change your own entries from the last 24 hours";
+            }
+          });
+          table.before_delete(|id| throw `Your role (${role}) can't delete fuel or charging entries`);
+        }
+        // Expenses: admin and manager only.
+        if t == "expense_entry" || t == "expense_type" || t == "vehicle_cost_month" {
+          nothing.call();
+          no_writes.call(`Your role (${role}) can't see expenses`);
+        }
+        // chunk 05. Issues: both report; technicians edit, resolve, close and reopen; drivers edit
+        // only issues they reported while open. Delete: admin.
+        if t == "issue" {
+          if role == "driver" {
+            table.before_update(|record, stored| {
+              if bare.call(stored.reported_by) != me || me == "" { throw "You can only change issues you reported"; }
+              if stored.status != "open" { throw "Your role (driver) can't resolve, close or reopen issues"; }
+              if record.status != "open" { throw "Your role (driver) can't resolve, close or reopen issues"; }
+            });
+          }
+          table.before_delete(|id| throw "Only an admin can delete issues");
+        }
+        if ["issue_priority", "label"].contains(t) {
+          if t == "label" && role == "technician" {
+            table.before_update(|record| throw "Your role (technician) can't change labels");
+            table.before_delete(|id| throw "Your role (technician) can't delete labels");
+          } else {
+            no_writes.call(if t == "label" { "Your role (driver) can't change labels" } else { `Your role (${role}) can't change issue priorities` });
+          }
+        }
+        // Comments: who writes, edits and deletes which is the comment table's own rule
+        // (table/comment.yaml), for every role.
+        // Faults and recalls: technicians act on them (status, linked issue); drivers read.
+        if t == "fault" || t == "recall" {
+          let what = if t == "fault" { "faults" } else { "recalls" };
+          if role == "driver" {
+            no_writes.call(`Your role (driver) can't change ${what}`);
+          } else {
+            table.before_insert(|record| throw `Your role (technician) can't add ${what}`);
+            table.before_delete(|id| throw `Your role (technician) can't delete ${what}`);
+          }
         }
         if t == "contact" {
           for c in personal { table.remove_column(c); }
@@ -86,3 +181,6 @@ invariants:
     exceptions:
       # sign_in runs signed out and reads the manager's vehicle groups to fill group_ids
       - { type: action, name: sign_in }
+      # archive_contact must see every assignment of the contact to refuse a limited manager
+      # whose contact also drives vehicles outside their groups (it checks the role itself)
+      - { type: action, name: archive_contact }

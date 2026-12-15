@@ -1,0 +1,16 @@
+# yaml-language-server: $schema=./table-schema-1.json
+# Read-only, straight from the Fleetio API (import source only).
+datasource: fleetio
+title: Fleetio issue priority
+columns:
+  id: { type: int, flags: [id] }
+  name: { type: string, flags: [title] }
+  description: { type: string }
+  position: { type: int }
+  default: { type: bool }
+  created_at: { type: string }
+cmd:
+  rhai: |
+    let out = run(["list", "issue_priorities"]);
+    if out.exit_code != 0 { throw out.stderr; }
+    parse_json(out.stdout)

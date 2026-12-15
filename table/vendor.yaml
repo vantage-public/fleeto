@@ -44,6 +44,9 @@ columns:
   fleetio_synced_at: { type: timestamp, label: Synced from Fleetio, time_precision: minutes }
   created_at: { type: timestamp, label: Created, time_precision: minutes }
   updated_at: { type: timestamp, label: Updated, time_precision: minutes }
+references:
+  fuel_entries: { table: fuel_entry, kind: has_many, foreign_key: vendor }
+  expense_entries: { table: expense_entry, kind: has_many, foreign_key: vendor }
 hook:
   normalise: |
     import "stamp" as s;

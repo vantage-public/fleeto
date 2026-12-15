@@ -1,0 +1,57 @@
+# yaml-language-server: $schema=./page-schema-1.json
+# Fuel History (admin). Read-only grid: every write goes through save_fuel_entry /
+# delete_fuel_entry so the meter reading and the economy stay right.
+title: Fuel History
+body:
+  - kind: binder
+    name: fuel_entries
+    observe: fuel_entry
+    params:
+      allow_add: false
+      allow_edit: false
+      allow_delete: false
+      default_sort: { column: date, direction: desc }
+      filter: [vehicle, vendor, fuel_type, is_partial, is_reset, is_personal, source, ">=date", "<=date"]
+      columns:
+        date: { label: Date, pin: true }
+        vehicle.name: { label: Vehicle }
+        vendor.name: { label: Vendor }
+        meter: { label: Meter }
+        usage: { label: Usage }
+        volume: { label: Litres }
+        total: { label: Total }
+        price_per_litre: { label: € / L }
+        economy: { label: L/100 km }
+        cost_per_usage: { label: € / km }
+        economy_note: { label: No economy because, width: 220 }
+        is_partial: { label: Partial, width: 60 }
+        is_reset: { label: Reset, width: 50 }
+        is_personal: { label: Personal, width: 70 }
+        reference: { label: Reference }
+        source:
+          label: Source
+          labels: { fleeto: Fleeto, fleetio: Fleetio }
+          color: { muted: [fleetio] }
+      toolbar:
+        - label: Add fuel entry
+          icon: Plus
+          action: |
+            let f = actions.fuel_entry_form();
+            actions.save_fuel_entry(f);
+            toast("Fuel entry saved");
+        - import_fuel_entries
+      row_actions:
+        - label: Edit
+          icon: Pencil
+          action: |
+            let f = actions.fuel_entry_form(row);
+            f.id = row.id;
+            actions.save_fuel_entry(f);
+            toast("Fuel entry saved");
+        - label: Delete
+          icon: Trash2
+          action: |
+            if actions.confirm_delete(row) {
+              actions.delete_fuel_entry(#{ id: row.id });
+              toast("Fuel entry deleted");
+            }

@@ -1,0 +1,23 @@
+# yaml-language-server: $schema=./table-schema-1.json
+# Link: who an issue is assigned to (any contact that isn't archived). save_issue replaces the
+# set; the pair is unique in the database.
+datasource: fleeto
+title: Issue assignee
+deny: { actions: [delete_all] }
+columns:
+  id: { type: string, flags: [id] }
+  issue: { type: string, flags: [mandatory], references: { table: issue, kind: has_one, name: issue } }
+  issue.number: { type: int, label: Issue }
+  issue.summary: { type: string, label: Summary }
+  issue.status: { type: string, label: Status }
+  contact: { type: string, flags: [mandatory], references: { table: contact, kind: has_one, name: contact } }
+  contact_name:
+    type: string
+    label: Assignee
+    flags: [title]
+    expr: 'surreal::expr("array::join(array::filter([contact.first_name, contact.last_name], |$v| $v != NONE AND $v != NULL), '' '')")'
+  created_at: { type: timestamp, label: Assigned, time_precision: minutes }
+hook:
+  normalise: |
+    if record.created_at == () { record.created_at = now(); }
+    record

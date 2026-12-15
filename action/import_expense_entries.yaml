@@ -1,0 +1,15 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# Imports expense entries from Fleetio (incremental unless full), and the expense types first
+# when Fleeto has none. See action/import_area.yaml.
+kind: script
+label: Import expense entries
+icon: Download
+params:
+  full: { type: bool, required: false, label: Full re-import }
+body: |
+  if !(session.is_desktop() || session.role == "admin") { fail("Only an admin can import from Fleetio"); }
+  let before = [];
+  if table("expense_type").count() == 0 { before += [actions.import_area(#{ area: "expense_types" })]; }
+  let r = actions.import_area(#{ area: "expense_entries", full: args.full == true });
+  r.before = before;
+  r

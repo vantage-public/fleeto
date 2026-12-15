@@ -1,0 +1,58 @@
+# yaml-language-server: $schema=./table-schema-1.json
+# Read-only, straight from the Fleetio API (import source only). The embedded meter entry is
+# flattened (meter_entry_id, meter_value, meter_void); assigned contacts become a comma list of
+# ids; labels "id:name" pairs joined by "|". Conditions: vehicle_id, updated_after.
+datasource: fleetio
+title: Fleetio issue
+columns:
+  id: { type: int, flags: [id] }
+  number: { type: string, flags: [title] }
+  summary: { type: string }
+  description: { type: string }
+  state: { type: string }
+  vehicle_id: { type: int }
+  reported_at: { type: string }
+  reported_by_id: { type: int }
+  fault_id: { type: int }
+  submitted_inspection_form_id: { type: int }
+  due_date: { type: string }
+  due_meter_value: { type: float }
+  resolved_at: { type: string }
+  closed_at: { type: string }
+  meter_entry_id: { type: int }
+  meter_value: { type: float }
+  meter_void: { type: bool }
+  assignee_ids: { type: string }
+  label_list: { type: string }
+  created_at: { type: string }
+  updated_at: { type: string }
+  updated_after: { type: string }
+cmd:
+  rhai: |
+    let params = [];
+    for c in conditions {
+      if c.field == "vehicle_id" { params += [`filter[vehicle_id][eq]=${c.value}`]; }
+      if c.field == "updated_after" && c.value != () { params += [`filter[updated_at][gt]=${c.value}`]; }
+    }
+    let out = run(["list", "issues"] + params);
+    if out.exit_code != 0 { throw out.stderr; }
+    let rows = parse_json(out.stdout);
+    for i in 0..rows.len() {
+      let r = rows[i];
+      if type_of(r.due_meter_value) == "string" { rows[i].due_meter_value = parse_float(r.due_meter_value); }
+      let m = r.meter_entry;
+      if m != () {
+        rows[i].meter_entry_id = m.id;
+        rows[i].meter_value = if type_of(m.value) == "string" { parse_float(m.value) } else { m.value };
+        rows[i].meter_void = m["void"] == true;
+      }
+      let ids = [];
+      for a in r.assigned_contacts ?? [] { ids += [a.id.to_string()]; }
+      rows[i].assignee_ids = ids.reduce(|acc, x| if acc == () { x } else { acc + "," + x }) ?? "";
+      let labels = [];
+      for l in r.labels ?? [] {
+        if type_of(l) == "map" { labels += [`${l.id}:${l.name}`]; }
+      }
+      rows[i].label_list = labels.reduce(|acc, x| if acc == () { x } else { acc + "|" + x }) ?? "";
+    }
+    rows

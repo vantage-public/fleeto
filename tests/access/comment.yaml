@@ -1,0 +1,51 @@
+# Comments (chunk 05): everyone comments on what they can read; only the author edits a comment;
+# deleting is the office's. The imported comments are by Fleeto Admin (Fleetio contact 3908336).
+app: fleeto
+table: comment
+cases:
+  - name: drivers comment on an issue
+    as: field.driver
+    insert: { issue: "issue:f21072178", body: "Battery light is on again" }
+    expect: allowed
+
+  - name: drivers can't edit someone else's comment
+    as: field.driver
+    record: { fleetio_id: 67252208 }
+    patch: { body: changed }
+    expect: { refused: "your own comments" }
+
+  - name: technicians can't delete comments
+    as: field.technician
+    record: { fleetio_id: 67252208 }
+    delete: true
+    expect: refused
+
+  - name: managers can't delete comments
+    as: office.manager
+    record: { fleetio_id: 67252208 }
+    delete: true
+    expect: refused
+
+  - name: the admin deletes a comment
+    as: office.admin
+    record: { fleetio_id: 67252208 }
+    delete: true
+    expect: allowed
+
+  # Security review: a person comments only as themselves and only the app writes events.
+  - name: drivers can't forge a timeline event
+    as: field.driver
+    insert: { issue: "issue:f21072178", body: "resolved this issue", kind: event }
+    expect: { refused: "Only the app writes timeline events" }
+
+  - name: managers can't edit someone else's comment
+    as: office.manager
+    record: { fleetio_id: 67252208 }
+    patch: { body: changed }
+    expect: { refused: "your own comments" }
+
+  - name: the admin can't change a comment's author
+    as: office.admin
+    record: { fleetio_id: 67252212 }
+    patch: { author: "contact:demo_driver" }
+    expect: { refused: "author and kind can't change" }

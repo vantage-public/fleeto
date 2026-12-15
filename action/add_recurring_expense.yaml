@@ -1,0 +1,46 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# A recurring expense: one expense_entry per month or year from start to end, all created now
+# with a shared `series` id (no scheduler, nothing to fail later). Monthly keeps the start's day,
+# clamped to short months. Admin and manager. agents/chunks/04-fuel-expenses/notes/expenses.md
+kind: script
+label: Add recurring expense
+icon: RefreshCcw
+atomic: true
+params:
+  vehicle: { type: string, label: Vehicle }
+  expense_type: { type: string, label: Expense type }
+  vendor: { type: string, required: false, label: Vendor }
+  amount: { type: float, label: Amount }
+  start_date: { type: string, label: Start date }
+  end_date: { type: string, label: End date }
+  frequency: { type: string, label: Frequency }
+  notes: { type: string, required: false, label: Notes }
+returns:
+  created: { type: int }
+  series: { type: string }
+  first: { type: string }
+  last: { type: string }
+body: |
+  import "fuel" as f;
+  import "issue" as i;
+  if !(session.is_desktop() || session.role == "admin" || session.role == "manager") {
+    fail("Only an admin or a fleet manager can add expenses");
+  }
+  if i::blank(args.vehicle) { fail("Pick a vehicle"); }
+  if i::blank(args.expense_type) { fail("Pick an expense type"); }
+  if args.amount == () || args.amount.to_float() == 0.0 { fail("Enter an amount"); }
+  if i::blank(args.start_date) || i::blank(args.end_date) { fail("Enter the start and end dates"); }
+  let s = f::series_dates(args.start_date, args.end_date, args.frequency);
+  if s.error != "" { fail(s.error); }
+  let series = `${args.frequency} from ${f::day(args.start_date)} (${now().to_string()})`;
+  let rows = table("expense_entry");
+  for d in s.dates {
+    let e = #{ vehicle: args.vehicle, expense_type: args.expense_type, amount: args.amount.to_float(),
+               date: d, series: series, frequency: args.frequency };
+    if !i::blank(args.vendor) { e.vendor = args.vendor; }
+    if !i::blank(args.notes) { e.notes = args.notes; }
+    rows.insert(e);
+  }
+  let n = s.dates.len();
+  toast(`Created ${n} ${args.frequency} entries, ${s.dates[0]} – ${s.dates[n - 1]}`);
+  #{ created: n, series: series, first: s.dates[0], last: s.dates[n - 1] }

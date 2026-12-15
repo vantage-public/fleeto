@@ -193,3 +193,11 @@ references/access-tests.md), plus `explain_access` for the removed contact colum
 - Driver home is "My vehicles" (`vehicle.current_operator == session contact`, a list filter).
   `sign_in` returns `contact` for it.
 - Scheduler: Week / Month timeline plus the List view; no Day view and no menu on a bar yet.
+- **Security review fixes (2026-12-15, during chunk 04/05).** (1) The group limit fails closed:
+  `sign_in` sets `session.limited = "yes"` whenever `app_user.group` is set and refuses the sign-in
+  when that group no longer resolves; the rule shows no vehicle-scoped rows to a limited session
+  with empty `group_ids`. (2) `archive_contact` sees every assignment (an `exceptions:` entry on the
+  rule) and refuses a limited manager whose contact also drives vehicles outside their groups ("This
+  contact also drives vehicles outside your region; ask an admin"). (3) `contact.current_vehicles`
+  (a raw subquery past the row scope) is removed for limited managers. Tests: access cases in
+  `vehicle.yaml` (limits.broken_manager) and `contact.yaml`, scenario `limited-manager-archive`.

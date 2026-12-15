@@ -6,3 +6,7 @@ office:
 field:
   technician: { sign_in: { action: sign_in, params: { email: technician@fleeto.local, password: fleeto-demo-2026 } } }
   driver: { sign_in: { action: sign_in, params: { email: driver@fleeto.local, password: fleeto-demo-2026 } } }
+# A manager limited to a group whose ids did not resolve (security review of chunk 02): the
+# rule must fail closed and show no vehicles at all.
+limits:
+  broken_manager: { fields: { user_name: Broken Limit, role: manager, contact_id: "", group_ids: "", limited: "yes", expires_at: "2099-01-01T00:00:00Z" } }

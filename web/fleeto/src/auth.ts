@@ -86,3 +86,7 @@ export const canPull = (u: User | null) => u?.role === "admin" || u?.role === "m
 // chunk 02/03: what the screens offer (the server's role rules are the boundary).
 export const canManage = (u: User | null) => u?.role === "admin" || u?.role === "manager";
 export const canAddVendor = (u: User | null) => canManage(u) || u?.role === "technician";
+// chunks 04/05
+export const canLogFuel = (u: User | null) => canManage(u) || u?.role === "driver";
+export const canSeeExpenses = canManage;
+export const canResolve = (u: User | null) => canManage(u) || u?.role === "technician";

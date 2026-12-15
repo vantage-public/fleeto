@@ -1,0 +1,33 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# Resolves an open issue with a note of what was done: who, when, the vehicle's meter then, a
+# timeline event; its faults become resolved and its recall resolved. Admin, manager and
+# technician. (Chunk 06 resolves through a work order with the same fields.)
+kind: script
+table: issue
+label: Resolve with note
+icon: CircleCheck
+when: 'row.status == "open"'
+atomic: true
+params:
+  # the issue, when a desktop body passes it in args after its form
+  id: { type: string, required: false }
+  note: { type: string, required: false, label: What was done }
+returns:
+  issue: { type: string }
+body: |
+  import "issue" as i;
+  if !(session.is_desktop() || ["admin", "manager", "technician"].contains(session.role)) {
+    fail(`Your role (${session.role}) can't resolve issues`);
+  }
+  let issue = if is_def_var("row") { row } else { table("issue").get(args.id) };
+  if issue == () { fail("That issue doesn't exist"); }
+  if issue.status != "open" { fail(`Issue #${issue.number} is already ${issue.status}`); }
+  if i::blank(args.note) { fail("Describe what was done to resolve the issue"); }
+  let who = i::actor(session);
+  table("issue").patch(issue.id, #{
+    status: "resolved", resolved_at: now(), resolved_by: who, resolution_note: args.note,
+    resolved_meter: i::current_meter(table("meter_entry"), issue.vehicle),
+  });
+  table("comment").insert(i::event(issue.id, `resolved this issue: ${args.note}`, who));
+  i::move_linked(table("fault"), table("recall"), issue.id, "resolve");
+  #{ issue: issue.id.to_string() }

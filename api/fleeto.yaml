@@ -16,7 +16,7 @@ entities:
         secondary_meter_unit, secondary_meter, in_service_date, in_service_meter,
         out_of_service_date, out_of_service_meter, estimated_service_months,
         estimated_replacement_meter, estimated_resale_price, archived_at, is_archived, search_text,
-        current_operator, current_operator_name, is_assigned,
+        current_operator, current_operator_name, is_assigned, avg_economy, avg_cost_per_km, open_issues,
         source, fleetio_id, fleetio_synced_at, created_at, updated_at]
       # search_text (name, VIN and plate in lower case) takes `like` for the search boxes.
       # current_operator: "My vehicles" for a driver; is_assigned: the Assigned / Unassigned tabs.
@@ -119,6 +119,113 @@ entities:
       filter: [search_text]
       default_sort: name
 
+  # ---------- chunk 04: fuel, charging and expenses ----------
+  # Read-only like everything here; writes are save_fuel_entry, save_charging_entry,
+  # save_expense_entry, add_recurring_expense and the delete row actions, each checking the role.
+  # Expenses read nothing for technicians and drivers (the role rule).
+  - name: fuel_entries
+    observe: fuel_entry
+    read_only: true
+    params:
+      columns: [vehicle, vehicle.name, vehicle.meter_unit, vehicle.group, date, meter, meter_void, volume,
+        price_per_litre, total, fuel_type, fuel_type.name, vendor, vendor.name, reference, is_partial,
+        is_reset, is_personal, recorded_by, usage, economy, cost_per_usage, economy_note,
+        economy_distance, source, created_at]
+      filter: [vehicle, vendor, fuel_type, vehicle.group, is_partial, is_reset, is_personal, date, recorded_by, reference]
+      default_sort: { column: date, direction: desc }
+      row_actions: [delete_fuel_entry]
+
+  - name: charging_entries
+    observe: charging_entry
+    read_only: true
+    params:
+      columns: [vehicle, vehicle.name, vehicle.meter_unit, started_at, ended_at, duration_min, vendor,
+        vendor.name, meter, energy_kwh, price_per_kwh, energy_cost, fees, total, is_personal, reference,
+        usage, economy, cost_per_usage, economy_note, source, created_at]
+      filter: [vehicle, vendor, is_personal, started_at]
+      default_sort: { column: started_at, direction: desc }
+
+  - name: expense_entries
+    observe: expense_entry
+    read_only: true
+    params:
+      columns: [vehicle, vehicle.name, vehicle.group, date, expense_type, expense_type.name, vendor,
+        vendor.name, amount, notes, series, frequency, is_future, source, created_at]
+      filter: [vehicle, expense_type, vendor, vehicle.group, date, is_future, series]
+      default_sort: { column: date, direction: desc }
+      row_actions: [delete_expense_entry, delete_expense_series]
+
+  - name: expense_types
+    observe: expense_type
+    read_only: true
+    params:
+      columns: [name, source]
+      default_sort: name
+
+  # ---------- chunk 05: issues, faults, recalls, comments, labels ----------
+  # Writes: save_issue, resolve/close/reopen/delete_issue, add_comment, the fault and recall row
+  # actions. search_text holds only the number and summary.
+  - name: issues
+    observe: issue
+    read_only: true
+    params:
+      columns: [number, title, vehicle, vehicle.name, vehicle.meter_unit, vehicle.group, priority,
+        priority.name, priority.color, priority.position, summary, description, status, origin,
+        reported_at, reported_by, reported_by_name, meter, due_date, due_meter, resolved_at,
+        resolved_by, resolved_by_name, resolution_note, resolved_meter, closed_at, closed_by,
+        closed_by_name, close_note, is_overdue, time_to_resolve_h, km_to_resolve, assignee_names,
+        assignee_ids, label_names, label_ids, search_text, source, fleetio_id, created_at, updated_at]
+      filter: [status, vehicle, priority, origin, is_overdue, search_text, assignee_ids, label_ids,
+        vehicle.group, reported_by, number]
+      default_sort: { column: number, direction: desc }
+      row_actions: [resolve_issue, close_issue, reopen_issue, delete_issue]
+
+  - name: issue_priorities
+    observe: issue_priority
+    read_only: true
+    params:
+      columns: [name, description, color, position, is_default]
+      default_sort: { column: position, direction: desc }
+    api: { load: instant }
+
+  - name: labels
+    observe: label
+    read_only: true
+    params:
+      columns: [name, color]
+      default_sort: name
+    api: { load: instant }
+
+  - name: comments
+    observe: comment
+    read_only: true
+    params:
+      columns: [body, title, kind, author, author_name, issue, vehicle, fuel_entry, charging_entry,
+        expense_entry, contact, vendor, edited_at, source, created_at]
+      filter: [issue, vehicle, fuel_entry, charging_entry, expense_entry, contact, vendor, kind, author]
+      default_sort: { column: created_at, direction: desc }
+
+  - name: faults
+    observe: fault
+    read_only: true
+    params:
+      columns: [vehicle, vehicle.name, vehicle.group, code, name, description, is_critical, status,
+        occurrences, first_occurred_at, last_occurred_at, issue, issue.number, issue.status, provider,
+        source, created_at]
+      filter: [status, vehicle, issue, is_critical, vehicle.group]
+      default_sort: { column: last_occurred_at, direction: desc }
+      row_actions: [create_issue_from_fault, set_fault_status]
+
+  - name: recalls
+    observe: recall
+    read_only: true
+    params:
+      columns: [vehicle, vehicle.name, vehicle.group, campaign_number, authority_number, issued_at,
+        component, summary, consequence, remedy, status, issue, issue.number, source, created_at]
+      filter: [status, vehicle, issue, vehicle.group]
+      default_sort: { column: issued_at, direction: desc }
+      row_actions: [create_issue_from_recall, acknowledge_recall]
+
   - name: import_runs
     observe: import_run
     read_only: true
@@ -149,8 +256,13 @@ entities:
 # Chunk 02/03 writes: assign_vehicle (admin, manager), save_contact (admin, manager),
 # save_vendor (add: admin, manager, technician; edit: admin, manager), save_place (admin,
 # manager); each checks the role in its body and the role rule checks it again.
+# Chunk 04/05 writes: save_fuel_entry / save_charging_entry (admin, manager, driver; drivers their
+# own entries for 24 h), save_expense_entry / add_recurring_expense (admin, manager), save_issue
+# (everyone; drivers their own open issues), add_comment (everyone), vehicle_cost_summary (a read
+# for admin and manager).
 actions: [sign_in, sign_out, import_all, import_area, check_fleetio, assign_vehicle, save_contact,
-  save_vendor, save_place]
+  save_vendor, save_place, save_fuel_entry, save_charging_entry, save_expense_entry,
+  add_recurring_expense, save_issue, add_comment, vehicle_cost_summary]
 
 auth:
   local:

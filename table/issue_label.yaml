@@ -1,0 +1,16 @@
+# yaml-language-server: $schema=./table-schema-1.json
+# Link: the labels on an issue. save_issue replaces the set; the pair is unique in the database.
+datasource: fleeto
+title: Issue label
+deny: { actions: [delete_all] }
+columns:
+  id: { type: string, flags: [id] }
+  issue: { type: string, flags: [mandatory], references: { table: issue, kind: has_one, name: issue } }
+  label: { type: string, flags: [mandatory], references: { table: label, kind: has_one, name: label } }
+  label.name: { type: string, label: Label, flags: [title] }
+  label.color: { type: string, label: Colour }
+  created_at: { type: timestamp, label: Added, time_precision: minutes }
+hook:
+  normalise: |
+    if record.created_at == () { record.created_at = now(); }
+    record

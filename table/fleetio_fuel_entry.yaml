@@ -1,0 +1,50 @@
+# yaml-language-server: $schema=./table-schema-1.json
+# Read-only, straight from the Fleetio API (import source only). Volumes in Fleetio's units
+# (US/UK gallons or litres), meter in the vehicle's unit; the embedded meter entry is flattened
+# into meter_entry_id / meter_value / meter_void. Conditions: vehicle_id, updated_after.
+datasource: fleetio
+title: Fleetio fuel entry
+columns:
+  id: { type: int, flags: [id] }
+  vehicle_id: { type: int }
+  date: { type: string, flags: [title] }
+  fuel_type_id: { type: int }
+  vendor_id: { type: int }
+  reference: { type: string }
+  partial: { type: bool }
+  reset: { type: bool }
+  personal: { type: bool }
+  us_gallons: { type: float }
+  uk_gallons: { type: float }
+  liters: { type: float }
+  price_per_volume_unit: { type: float }
+  total_amount_cents: { type: int }
+  meter_entry_id: { type: int }
+  meter_value: { type: float }
+  meter_void: { type: bool }
+  created_at: { type: string }
+  updated_at: { type: string }
+  updated_after: { type: string }
+cmd:
+  rhai: |
+    let params = [];
+    for c in conditions {
+      if c.field == "vehicle_id" { params += [`filter[vehicle_id][eq]=${c.value}`]; }
+      if c.field == "updated_after" && c.value != () { params += [`filter[updated_at][gt]=${c.value}`]; }
+    }
+    let out = run(["list", "fuel_entries"] + params);
+    if out.exit_code != 0 { throw out.stderr; }
+    let rows = parse_json(out.stdout);
+    for i in 0..rows.len() {
+      for k in ["us_gallons", "uk_gallons", "liters", "price_per_volume_unit"] {
+        let v = rows[i][k];
+        if type_of(v) == "string" { rows[i][k] = parse_float(v); }
+      }
+      let m = rows[i].meter_entry;
+      if m != () {
+        rows[i].meter_entry_id = m.id;
+        rows[i].meter_value = if type_of(m.value) == "string" { parse_float(m.value) } else { m.value };
+        rows[i].meter_void = m["void"] == true;
+      }
+    }
+    rows

@@ -1,0 +1,26 @@
+# yaml-language-server: $schema=./page-schema-1.json
+# Recalls, recorded by hand from the manufacturer's letter (no EU feed by VIN; Fleetio's API has
+# none either). One per vehicle and campaign.
+title: Recalls
+body:
+  - kind: binder
+    name: recalls
+    observe: recall
+    params:
+      default_sort: { column: issued_at, direction: desc }
+      filter: [status, vehicle, "~campaign_number"]
+      columns:
+        vehicle.name: { label: Vehicle, pin: true }
+        issued_at: { label: Issued }
+        summary: { label: Summary, width: 300 }
+        component: { label: Component }
+        status:
+          label: Status
+          labels: { needs_action: Needs action, open: Open, resolved: Resolved, acknowledged: Acknowledged }
+          color: { danger: [needs_action], warning: [open], success: [resolved], muted: [acknowledged] }
+        issue.number: { label: Issue }
+        campaign_number: { label: Campaign }
+        authority_number: { label: Authority number }
+      row_actions:
+        - create_issue_from_recall
+        - acknowledge_recall

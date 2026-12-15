@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, NavLink, useNavigate } from "react-router";
 import { observer, useCollection } from "@vantage-ui/client/react";
-import { ChevronDown, Database, Gauge, LogOut, MapPin, Menu, Search, Settings, Store, Truck, Users, X } from "lucide-react";
+import { ChevronDown, CircleAlert, Database, Fuel, Gauge, LogOut, MapPin, Menu, Search, Settings, Store, Truck, Users, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { vehicleLine } from "@/lib/format";
 import { isAdmin, signOut, useUser } from "@/auth";
@@ -23,6 +23,8 @@ interface NavItem {
   label: string;
   /** chunk 02: shown to this role only */
   role?: string;
+  /** chunk 04: shown to these roles only */
+  roles?: string[];
 }
 interface NavSection {
   label: string;
@@ -40,10 +42,21 @@ export const NAV: NavSection[] = [
       { to: "/vehicles", label: "Vehicle List" },
       { to: "/vehicle-assignments", label: "Vehicle Assignments" },
       { to: "/meter-history", label: "Meter History" },
+      { to: "/expenses", label: "Expense History", roles: ["admin", "manager"] },
     ],
   },
-  // chunks 02/03, in Fleetio's sidebar order
+  // chunks 02–05, in Fleetio's sidebar order
+  {
+    label: "Issues",
+    icon: CircleAlert,
+    items: [
+      { to: "/issues", label: "Issues" },
+      { to: "/faults", label: "Faults" },
+      { to: "/recalls", label: "Recalls" },
+    ],
+  },
   { label: "Vendors", icon: Store, items: [{ to: "/vendors", label: "Vendors" }] },
+  { label: "Fuel & Energy", icon: Fuel, items: [{ to: "/fuel", label: "Fuel History" }] },
   { label: "Places", icon: MapPin, items: [{ to: "/places", label: "Places" }] },
   { label: "Contacts", icon: Users, items: [{ to: "/contacts", label: "Contacts" }] },
   {
@@ -88,7 +101,7 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
           <div className="mb-1 flex items-center gap-2 px-2 text-[11px] font-semibold tracking-wide text-slate-400 uppercase">
             <s.icon className="size-3.5" /> {s.label}
           </div>
-          {s.items.filter((i) => !i.role || i.role === user?.role).map((i) => (
+          {s.items.filter((i) => (!i.role || i.role === user?.role) && (!i.roles || i.roles.includes(user?.role ?? ""))).map((i) => (
             <NavLink
               key={i.to}
               to={i.to}
@@ -114,6 +127,8 @@ const OtherResults = observer(({ q, onPick }: { q: string; onPick: (path: string
   const db = useDb();
   const contacts = useCollection(db.contacts.where({ search_text: { like: q }, is_archived: false }).limit(5)).items;
   const vendors = useCollection(db.vendors.where({ search_text: { like: q }, is_archived: false }).limit(5)).items;
+  // chunk 05: issues by number or summary ("#12", "brake")
+  const issues = useCollection(db.issues.where({ search_text: { like: q } }).sort("number", "desc").limit(5)).items;
   const item = (key: string, path: string, title: string | null, sub: string | null, kind: string) => (
     <li key={key}>
       <button
@@ -130,9 +145,10 @@ const OtherResults = observer(({ q, onPick }: { q: string; onPick: (path: string
       </button>
     </li>
   );
-  if (contacts.length + vendors.length === 0) return null;
+  if (contacts.length + vendors.length + issues.length === 0) return null;
   return (
     <ul className="border-t border-border">
+      {issues.map((i) => item(i.id, `/issues/${encodeURIComponent(i.id)}`, `#${i.number} ${i.summary ?? ""}`, `${i["vehicle.name"] ?? ""} · ${i.status ?? ""}`, "Issue"))}
       {contacts.map((c) => item(c.id, `/contacts/${encodeURIComponent(c.id)}`, c.name, c.email, "Contact"))}
       {vendors.map((v) => item(v.id, `/vendors/${encodeURIComponent(v.id)}`, v.name, v.full_address, "Vendor"))}
     </ul>
@@ -185,8 +201,8 @@ function GlobalSearch() {
       <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
       <input
         type="search"
-        aria-label="Search vehicles, contacts and vendors"
-        placeholder="Search vehicles, contacts, vendors"
+        aria-label="Search vehicles, issues, contacts and vendors"
+        placeholder="Search vehicles, issues, contacts, vendors"
         value={q}
         onChange={(e) => {
           setQ(e.target.value);

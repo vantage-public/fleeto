@@ -21,6 +21,10 @@ import { VehicleAssignments } from "./pages/VehicleAssignments";
 import { MyVehicles } from "./pages/MyVehicles";
 import { VendorEdit, VendorList, VendorProfile } from "./pages/Vendors";
 import { PlaceEdit, PlaceList, PlaceProfile } from "./pages/Places";
+import { FuelEntryEdit, FuelEntryPage, FuelList } from "./pages/Fuel";
+import { ExpenseEdit, ExpenseList } from "./pages/Expenses";
+import { IssueEdit, IssueList, IssuePage } from "./pages/Issues";
+import { FaultList, RecallList } from "./pages/FaultsRecalls";
 import "./index.css";
 
 // No URL: the client connects to /v1/ws on the origin that served the page.
@@ -75,6 +79,21 @@ function App() {
           <Route path="/vehicles" element={<VehicleList />} />
           <Route path="/vehicles/:id" element={<VehicleProfile />} />
           <Route path="/meter-history" element={<MeterHistory />} />
+          {/* chunk 04 */}
+          <Route path="/fuel" element={<FuelList />} />
+          <Route path="/fuel/new" element={<FuelEntryEdit />} />
+          <Route path="/fuel/:id" element={<FuelEntryPage />} />
+          <Route path="/fuel/:id/edit" element={<FuelEntryEdit />} />
+          <Route path="/expenses" element={<ExpenseList />} />
+          <Route path="/expenses/new" element={<ExpenseEdit />} />
+          <Route path="/expenses/:id/edit" element={<ExpenseEdit />} />
+          {/* chunk 05 */}
+          <Route path="/issues" element={<IssueList />} />
+          <Route path="/issues/new" element={<IssueEdit />} />
+          <Route path="/issues/:id" element={<IssuePage />} />
+          <Route path="/issues/:id/edit" element={<IssueEdit />} />
+          <Route path="/faults" element={<FaultList />} />
+          <Route path="/recalls" element={<RecallList />} />
           <Route path="/settings/groups" element={<SettingsList kind="groups" />} />
           <Route path="/settings/statuses" element={<SettingsList kind="statuses" />} />
           <Route path="/settings/types" element={<SettingsList kind="types" />} />
