@@ -111,7 +111,7 @@ export const WorkOrderList = observer(({ mine = false }: { mine?: boolean }) => 
           </TabsList>
         </Tabs>
         <div className="flex flex-wrap items-center gap-2 py-3">
-          <div className="relative w-full sm:w-56">
+          <div className="relative w-full sm:w-72">
             <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
             <input
               ref={searchBox}
@@ -347,7 +347,7 @@ export const WorkOrderPage = observer(() => {
               Cancel
             </Button>
             <Button size="sm" variant="danger" disabled={del.pending} onClick={async () => (await del.run()).ok && navigate("/work-orders")}>
-              Delete
+              Delete work order
             </Button>
           </div>
         </div>

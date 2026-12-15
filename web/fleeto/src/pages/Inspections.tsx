@@ -13,7 +13,7 @@ import { failureRow, inspectionRow, scheduleRow, timelineItem, useDb } from "@/d
 import { date, dateTime, meter as fmtMeter } from "@/lib/format";
 import { fullId } from "@/lib/fuel";
 import { answerProblem, everyText, fileUrl, seconds, todayIso, type AnswerState, type ItemDef } from "@/lib/inspection";
-import { Empty, ErrorNote, Loading, PageHeader, QuickFilter } from "@/components/fleet";
+import { ConfirmDialog, Empty, ErrorNote, Loading, PageHeader, QuickFilter } from "@/components/fleet";
 import {
   AcknowledgeForm,
   AnswersTable,
@@ -172,6 +172,7 @@ export const InspectionPage = observer(() => {
   const rec = useRecord(useMemo(() => db.inspections.ref(id), [db, id]));
   const answers = useCollection(db.inspection_answers.where({ inspection: id }).sort("position", "asc"));
   const comments = useCollection(db.comments.where({ inspection: id }).sort("created_at", "desc"));
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const i = rec.value;
   if (rec.status === "error") return <ErrorNote message={rec.error ?? "This inspection can't be opened"} />;
   if (rec.status === "missing") return <ErrorNote message="This inspection doesn't exist (any more), or isn't yours to see." />;
@@ -191,6 +192,20 @@ export const InspectionPage = observer(() => {
           Inspection submitted{Number(done[0]) > 0 ? `: ${done[0]} failed item${done[0] === "1" ? "" : "s"}, ${done[1]} issue${done[1] === "1" ? "" : "s"} opened` : ", everything passed"}.
         </p>
       )}
+      <ConfirmDialog
+        open={confirmDelete}
+        title={`Delete the ${i["form.title"] ?? "inspection"} of ${dateTime(i.submitted_at)} on ${i["vehicle.name"] ?? "this vehicle"}?`}
+        confirmLabel="Delete inspection"
+        onClose={() => setConfirmDelete(false)}
+        onConfirm={async () => {
+          const out = await i.delete_inspection();
+          if (!out.ok) return out.error?.message ?? "The inspection could not be deleted";
+          navigate("/inspections");
+          return null;
+        }}
+      >
+        Its answers, comments and meter reading go. The issues it opened stay.
+      </ConfirmDialog>
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-xl font-semibold">
@@ -208,12 +223,7 @@ export const InspectionPage = observer(() => {
             <Button
               size="sm"
               variant="ghost"
-              onClick={async () => {
-                if (!window.confirm("Delete this inspection with its answers and meter reading? Its issues stay.")) return;
-                const out = await i.delete_inspection();
-                if (out.ok) navigate("/inspections");
-                else window.alert(out.error?.message ?? "The inspection could not be deleted");
-              }}
+              onClick={() => setConfirmDelete(true)}
             >
               <Trash2 /> Delete
             </Button>

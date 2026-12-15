@@ -3,7 +3,7 @@
 # can be switched off? "Check cut-over" runs check_cutover (lib/cutover.rhai) and shows its
 # verdict with each area's reasons; the table shows each area's rows from Fleetio, its last full
 # re-import and the failures still open. Nothing here switches Fleetio off.
-title: Cut-over check
+title: Cut-over Check
 state:
   summary: "Not checked yet"
   details: "Press **Check cut-over**. Run a **Final full re-sync** first, after everyone has stopped entering data in Fleetio."

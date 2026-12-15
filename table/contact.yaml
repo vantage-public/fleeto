@@ -22,7 +22,7 @@ columns:
   photo:
     type: string
     label: Main photo
-    expr: 'surreal::expr("(SELECT VALUE <string> id FROM attachment WHERE contact = $parent.id AND is_main = true AND state = ''ready'' LIMIT 1)[0]")'
+    expr: 'surreal::expr("{ LET $p_id = $this.id; (SELECT VALUE <string> id FROM attachment WITH INDEX attachment_contact WHERE contact = $p_id AND is_main = true AND state = ''ready'' LIMIT 1)[0] }")'
   is_operator: { type: bool, label: Operator, default: false }
   is_technician: { type: bool, label: Technician, default: false }
   is_employee: { type: bool, label: Employee, default: false }
@@ -53,15 +53,15 @@ columns:
   user_role:
     type: string
     label: User role
-    expr: 'surreal::expr("(SELECT VALUE role FROM app_user WHERE contact = $parent.id AND status != ''disabled'' LIMIT 1)[0]")'
+    expr: 'surreal::expr("{ LET $p_id = $this.id; (SELECT VALUE role FROM app_user WHERE contact = $p_id AND status != ''disabled'' LIMIT 1)[0] }")'
   has_access:
     type: bool
     label: User access
-    expr: 'surreal::expr("count((SELECT VALUE id FROM app_user WHERE contact = $parent.id AND status != ''disabled'')) > 0")'
+    expr: 'surreal::expr("{ LET $p_id = $this.id; count((SELECT VALUE id FROM app_user WHERE contact = $p_id AND status != ''disabled'')) > 0 }")'
   current_vehicles:
     type: string
     label: Assigned vehicles
-    expr: 'surreal::expr("array::join((SELECT VALUE vehicle.name FROM vehicle_assignment WHERE contact = $parent.id AND (started_at = NONE OR started_at = NULL OR started_at <= time::now()) AND (ended_at = NONE OR ended_at = NULL OR ended_at > time::now())), '', '')")'
+    expr: 'surreal::expr("{ LET $p_id = $this.id; array::join((SELECT VALUE vehicle.name FROM vehicle_assignment WHERE contact = $p_id AND (started_at = NONE OR started_at = NULL OR started_at <= time::now()) AND (ended_at = NONE OR ended_at = NULL OR ended_at > time::now())), '', '') }")'
   # Basic details only: every role reads this column, so no personal field (employee number,
   # phones, address, licence) goes in it; those are removed for technicians and drivers.
   search_text:

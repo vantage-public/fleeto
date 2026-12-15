@@ -34,15 +34,15 @@ columns:
   available:
     type: float
     label: Available
-    expr: 'surreal::expr("math::sum((SELECT VALUE quantity FROM inventory_entry WHERE stock = $parent.id)) - math::sum((SELECT VALUE quantity FROM work_order_item WHERE stock = $parent.id AND consumed = false))")'
+    expr: 'surreal::expr("{ LET $p_id = $this.id; math::sum((SELECT VALUE quantity FROM inventory_entry WHERE stock = $p_id)) - math::sum((SELECT VALUE quantity FROM work_order_item WHERE stock = $p_id AND consumed = false)) }")'
   needs_reorder:
     type: bool
     label: Low
-    expr: 'surreal::expr("active = true AND reorder_point != NONE AND reorder_point != NULL AND math::sum((SELECT VALUE quantity FROM inventory_entry WHERE stock = $parent.id)) <= reorder_point")'
+    expr: 'surreal::expr("{ LET $p_id = $this.id; active = true AND reorder_point != NONE AND reorder_point != NULL AND math::sum((SELECT VALUE quantity FROM inventory_entry WHERE stock = $p_id)) <= reorder_point }")'
   suggested_order:
     type: float
     label: Suggested order
-    expr: 'surreal::expr("IF active = true AND reorder_point != NONE AND reorder_point != NULL AND math::sum((SELECT VALUE quantity FROM inventory_entry WHERE stock = $parent.id)) <= reorder_point THEN math::max([max_quantity ?? reorder_point, reorder_point]) - math::sum((SELECT VALUE quantity FROM inventory_entry WHERE stock = $parent.id)) ELSE 0 END")'
+    expr: 'surreal::expr("{ LET $p_id = $this.id; IF active = true AND reorder_point != NONE AND reorder_point != NULL AND math::sum((SELECT VALUE quantity FROM inventory_entry WHERE stock = $p_id)) <= reorder_point THEN math::max([max_quantity ?? reorder_point, reorder_point]) - math::sum((SELECT VALUE quantity FROM inventory_entry WHERE stock = $p_id)) ELSE 0 END }")'
   fleetio_available: { type: float, label: Fleetio available }
   source: { type: string, enum: [fleeto, fleetio], default: fleeto }
   fleetio_id: { type: int, label: Fleetio ID }

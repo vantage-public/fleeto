@@ -316,3 +316,9 @@ scenarios:
         as: { app: fleeto, role: technician, contact_id: $alice, user_name: "Alice Rolfson" }
         do: { record: $po, action: receive_purchase_order, args: { lines: [ { part: "part:oil", quantity: 5.0 } ] } }
         fails: "Only 4 L of FLT-OIL-5W30 are still to receive"
+
+      # Security review: two entries for one part would each pass the 4 L check (6 L received).
+      - step: Alice lists the oil twice, 3 L each, to book in 6 L of the 4 L still to come
+        as: { app: fleeto, role: technician, contact_id: $alice, user_name: "Alice Rolfson" }
+        do: { record: $po, action: receive_purchase_order, args: { lines: [ { part: "part:oil", quantity: 3.0 }, { part: "part:oil", quantity: 3.0 } ] } }
+        fails: "Each part once per receipt"

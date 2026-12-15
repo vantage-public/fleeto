@@ -20,10 +20,11 @@ surreal:
   rhai: |
     let fleet = (args.get("fleet") ?? "") == "yes";
     let groups = if fleet { "[NONE]" } else { "array::concat((SELECT VALUE id FROM vehicle_group), [NONE])" };
+    // LET, not `$parent.x`: SurrealDB 3.3 reads `$parent.x` once per scanned row (NOTES.md)
     let count = if fleet {
-      "count((SELECT VALUE id FROM vehicle WHERE status = $parent.status AND (archived_at = NONE OR archived_at = NULL)))"
+      "{ LET $s = $this.status; count((SELECT VALUE id FROM vehicle WHERE status = $s AND (archived_at = NONE OR archived_at = NULL))) }"
     } else {
-      "count((SELECT VALUE id FROM vehicle WHERE status = $parent.status AND (group ?? NONE) = $parent.group AND (archived_at = NONE OR archived_at = NULL)))"
+      "{ LET $s = $this.status; LET $g = $this.group; count((SELECT VALUE id FROM vehicle WHERE status = $s AND (group ?? NONE) = $g AND (archived_at = NONE OR archived_at = NULL))) }"
     };
     let grid = surreal::select()
       .from(surreal::expr(`array::flatten((SELECT VALUE ${groups}.map(|$g| { status: id, status_name: name, status_color: color, group: $g }) FROM vehicle_status))`))

@@ -73,7 +73,8 @@ const ExpensesTab = observer(({ v }: { v: Vehicles }) => {
   return (
     <>
       {del.problem && <ErrorNote message={del.problem} />}
-      <ExpenseTable rows={rows} loading={!page.settled} error={page.error} showVehicle={false} onDelete={(r, s) => void del.run(r, s)} />
+      {del.dialog}
+      <ExpenseTable rows={rows} loading={!page.settled} error={page.error} showVehicle={false} onDelete={(r, s) => del.run(r, s)} />
     </>
   );
 });

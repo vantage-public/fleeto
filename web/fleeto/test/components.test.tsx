@@ -12,7 +12,7 @@ describe("format", () => {
     expect(meter(null, "km")).toBe("—");
   });
   it("formats money in EUR and other helpers", () => {
-    expect(money(12500)).toBe("€12,500");
+    expect(money(12500)).toBe("€12,500.00");
     expect(vehicleLine({ year: 2026, make: "International", model: "MV607" })).toBe("2026 International MV607");
     expect(statusColor("Green")).toBe("#16a34a");
     expect(statusColor(null)).toBe("#64748b");

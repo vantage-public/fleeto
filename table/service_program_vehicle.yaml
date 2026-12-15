@@ -14,3 +14,7 @@ hook:
   normalise: |
     if record.created_at == () { record.created_at = now(); }
     record
+  validate: |
+    import "scope" as sc;
+    let sp = sc::vehicle_problem(table("vehicle"), record, session);
+    if sp != "" { throw sp; }

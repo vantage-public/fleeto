@@ -17,8 +17,11 @@ body:
         kind:
           label: Kind
           labels: { reminder_due_soon: Reminder due soon, reminder_overdue: Reminder overdue, issue_assigned: Issue assigned,
-                    issue_resolved: Issue resolved, issue_closed: Issue closed, work_order_assigned: Work order assigned }
-          color: { warning: [reminder_due_soon], danger: [reminder_overdue], blue: [issue_assigned, work_order_assigned], success: [issue_resolved], muted: [issue_closed] }
+                    issue_resolved: Issue resolved, issue_closed: Issue closed, work_order_assigned: Work order assigned,
+                    renewal_due_soon: Renewal due soon, renewal_overdue: Renewal overdue, inspection_due_soon: Inspection due soon,
+                    inspection_overdue: Inspection overdue, part_low_stock: Part low on stock }
+          color: { warning: [reminder_due_soon, renewal_due_soon, inspection_due_soon, part_low_stock], danger: [reminder_overdue, renewal_overdue, inspection_overdue],
+                   blue: [issue_assigned, work_order_assigned], success: [issue_resolved], muted: [issue_closed] }
         title: { label: Title, width: 320 }
         actor_name: { label: By }
         read_at: { label: Read }

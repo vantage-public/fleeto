@@ -11,4 +11,7 @@ body:
       columns:
         name: { label: Name, pin: true, width: 200 }
         description: { label: Description, width: 260 }
-        fleetio_id: { label: Fleetio ID }
+        source:
+          label: Source
+          labels: { fleeto: Fleeto, fleetio: Fleetio }
+          color: { muted: [fleetio] }

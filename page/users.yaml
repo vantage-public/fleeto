@@ -20,8 +20,8 @@ body:
           label: Status
           labels: { active: Active, disabled: Disabled }
           color: { success: [active], muted: [disabled] }
-        contact: { label: Contact }
-        group: { label: Limited to group }
+        contact: { label: Contact, link: contact }
+        group: { label: Limited to group, link: vehicle_group }
         last_sign_in_at: { label: Last sign-in, render: relative }
         created_at: { label: Created }
       row_actions:

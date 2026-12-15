@@ -202,7 +202,7 @@ const IssueActions = observer(({ i, onDeleted }: { i: Issues; onDeleted: () => v
             Cancel
           </Button>
           <Button size="sm" variant={mode === "delete" ? "danger" : "default"} disabled={busy} onClick={() => void done()}>
-            {mode === "resolve" ? "Resolve issue" : mode === "close" ? "Close issue" : mode === "reopen" ? "Reopen" : "Delete"}
+            {mode === "resolve" ? "Resolve issue" : mode === "close" ? "Close issue" : mode === "reopen" ? "Reopen" : "Delete issue"}
           </Button>
         </div>
       </div>

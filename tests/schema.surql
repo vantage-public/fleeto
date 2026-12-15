@@ -103,6 +103,8 @@ DEFINE FIELD IF NOT EXISTS created ON import_run TYPE option<int | null>;
 DEFINE FIELD IF NOT EXISTS updated ON import_run TYPE option<int | null>;
 DEFINE FIELD IF NOT EXISTS failed ON import_run TYPE option<int | null>;
 DEFINE FIELD IF NOT EXISTS message ON import_run TYPE option<string | null>;
+-- chunk 12: a full re-import (the cut-over check reads the last one)
+DEFINE FIELD IF NOT EXISTS full ON import_run TYPE option<bool | null>;
 DEFINE INDEX IF NOT EXISTS import_run_area ON import_run FIELDS area, started_at;
 
 DEFINE TABLE IF NOT EXISTS import_error SCHEMAFULL;

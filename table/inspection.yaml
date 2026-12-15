@@ -91,6 +91,9 @@ hook:
     record.draft_of = if record.status == "draft" { k } else { "-" };
     s::stamp(record, op, now())
   validate: |
+    import "scope" as sc;
+    let sp = sc::vehicle_problem(table("vehicle"), record, session);
+    if sp != "" { throw sp; }
     if op != "insert" && stored != () && stored.status == "submitted" {
       let reimport = record.source == "fleetio" && record.fleetio_synced_at != stored.fleetio_synced_at;
       if !reimport { throw "Submitted inspections can't be changed"; }

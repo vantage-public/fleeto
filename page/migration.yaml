@@ -36,7 +36,8 @@ body:
     name: areas
     observe: import_area_status
     params:
-      refresh_interval: 5
+      # one query every 15 s while the page is open (5 s re-ran the whole report 12 times a minute)
+      refresh_interval: 15
       columns:
         label: { label: Area, pin: true, width: 140 }
         here: { label: In Fleeto }
@@ -74,6 +75,17 @@ body:
       filter: [area]
       columns:
         created_at: { label: At, pin: true }
-        area: { label: Area }
+        area:
+          label: Area
+          labels: { vehicle_groups: Groups, vehicle_statuses: Vehicle statuses, vehicle_types: Vehicle types, fuel_types: Fuel types,
+                    vehicles: Vehicles, meter_entries: Meter entries, contacts: Contacts, vehicle_assignments: Vehicle assignments,
+                    vendors: Vendors, places: Places, expense_types: Expense types, expense_entries: Expense entries,
+                    fuel_entries: Fuel entries, issue_priorities: Issue priorities, faults: Faults, issues: Issues,
+                    vmrs_codes: VMRS codes, service_tasks: Service tasks, work_order_statuses: Work order statuses,
+                    service_reminders: Service reminders, work_orders: Work orders, service_entries: Service entries,
+                    renewal_types: Renewal types, renewals: Renewals, inspections: Inspections,
+                    inspection_schedules: Inspection schedules, comments: Comments, part_settings: Part settings, parts: Parts,
+                    inventory: Inventory history, purchase_orders: Purchase orders, attachments: Documents and photos,
+                    pull_vehicle: Pull one vehicle }
         fleetio_id: { label: Fleetio ID }
         message: { label: Message, width: 480 }

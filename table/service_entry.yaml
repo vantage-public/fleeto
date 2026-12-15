@@ -25,21 +25,23 @@ columns:
   discount_value: { type: float, label: Discount, default: 0 }
   tax_type: { type: string, label: Tax as, enum: [percent, fixed], default: percent }
   tax_value: { type: float, label: Tax, default: 0 }
-  labor_subtotal: { type: float, label: Labour, unit: { currency: "€" }, rollup: { relation: lines, op: sum, column: labor_cost } }
-  parts_subtotal: { type: float, label: Parts, unit: { currency: "€" }, rollup: { relation: lines, op: sum, column: parts_cost } }
+  # roll-up sums written with LET so SurrealDB uses the index (NOTES.md)
+  labor_subtotal: { type: float, label: Labour, unit: { currency: "€" }, expr: 'surreal::expr("{ LET $p_id = $this.id; math::sum((SELECT VALUE labor_cost FROM service_entry_line WHERE service_entry = $p_id)) }")' }
+  parts_subtotal: { type: float, label: Parts, unit: { currency: "€" }, expr: 'surreal::expr("{ LET $p_id = $this.id; math::sum((SELECT VALUE parts_cost FROM service_entry_line WHERE service_entry = $p_id)) }")' }
   subtotal:
     type: float
     label: Subtotal
     unit: { currency: "€" }
-    expr: 'surreal::expr("math::sum((SELECT VALUE (labor_cost ?? 0) + (parts_cost ?? 0) FROM service_entry_line WHERE service_entry = $parent.id))")'
+    expr: 'surreal::expr("{ LET $p_id = $this.id; math::sum((SELECT VALUE (labor_cost ?? 0) + (parts_cost ?? 0) FROM service_entry_line WHERE service_entry = $p_id)) }")'
   discount_amount:
     type: float
     label: Discount amount
     unit: { currency: "€" }
     expr: |
       {
-        let s = "math::sum((SELECT VALUE (labor_cost ?? 0) + (parts_cost ?? 0) FROM service_entry_line WHERE service_entry = $parent.id))";
-        surreal::expr(`IF discount_type = 'fixed' THEN discount_value ?? 0 ELSE math::round(${s} * (discount_value ?? 0)) / 100 END`)
+        let pre = "LET $p_id = $this.id; LET $s = math::sum((SELECT VALUE (labor_cost ?? 0) + (parts_cost ?? 0) FROM service_entry_line WHERE service_entry = $p_id));";
+        let s = "$s";
+        surreal::expr(`{ ${pre} IF discount_type = 'fixed' THEN discount_value ?? 0 ELSE math::round(${s} * (discount_value ?? 0)) / 100 END }`)
       }
   tax_amount:
     type: float
@@ -47,9 +49,10 @@ columns:
     unit: { currency: "€" }
     expr: |
       {
-        let s = "math::sum((SELECT VALUE (labor_cost ?? 0) + (parts_cost ?? 0) FROM service_entry_line WHERE service_entry = $parent.id))";
+        let pre = "LET $p_id = $this.id; LET $s = math::sum((SELECT VALUE (labor_cost ?? 0) + (parts_cost ?? 0) FROM service_entry_line WHERE service_entry = $p_id));";
+        let s = "$s";
         let d = `(IF discount_type = 'fixed' THEN discount_value ?? 0 ELSE math::round(${s} * (discount_value ?? 0)) / 100 END)`;
-        surreal::expr(`IF tax_type = 'fixed' THEN tax_value ?? 0 ELSE math::round((${s} - ${d}) * (tax_value ?? 0)) / 100 END`)
+        surreal::expr(`{ ${pre} IF tax_type = 'fixed' THEN tax_value ?? 0 ELSE math::round((${s} - ${d}) * (tax_value ?? 0)) / 100 END }`)
       }
   total:
     type: float
@@ -57,23 +60,24 @@ columns:
     unit: { currency: "€" }
     expr: |
       {
-        let s = "math::sum((SELECT VALUE (labor_cost ?? 0) + (parts_cost ?? 0) FROM service_entry_line WHERE service_entry = $parent.id))";
+        let pre = "LET $p_id = $this.id; LET $s = math::sum((SELECT VALUE (labor_cost ?? 0) + (parts_cost ?? 0) FROM service_entry_line WHERE service_entry = $p_id));";
+        let s = "$s";
         let d = `(IF discount_type = 'fixed' THEN discount_value ?? 0 ELSE math::round(${s} * (discount_value ?? 0)) / 100 END)`;
         let x = `(IF tax_type = 'fixed' THEN tax_value ?? 0 ELSE math::round((${s} - ${d}) * (tax_value ?? 0)) / 100 END)`;
-        surreal::expr(`${s} - ${d} + ${x}`)
+        surreal::expr(`{ ${pre} ${s} - ${d} + ${x} }`)
       }
   task_names:
     type: string
     label: Service tasks
-    expr: 'surreal::expr("array::join((SELECT VALUE service_task.name FROM service_entry_line WHERE service_entry = $parent.id), '', '')")'
+    expr: 'surreal::expr("{ LET $p_id = $this.id; array::join((SELECT VALUE service_task.name FROM service_entry_line WHERE service_entry = $p_id), '', '') }")'
   issue_count:
     type: int
     label: Issues
-    expr: 'surreal::expr("count((SELECT VALUE id FROM service_entry_issue WHERE service_entry = $parent.id))")'
+    expr: 'surreal::expr("{ LET $p_id = $this.id; count((SELECT VALUE id FROM service_entry_issue WHERE service_entry = $p_id)) }")'
   task_ids:
     type: string
     label: Service task ids
-    expr: 'surreal::expr("array::join((SELECT VALUE <string> service_task FROM service_entry_line WHERE service_entry = $parent.id), '','')")'
+    expr: 'surreal::expr("{ LET $p_id = $this.id; array::join((SELECT VALUE <string> service_task FROM service_entry_line WHERE service_entry = $p_id), '','') }")'
   source: { type: string, enum: [fleeto, fleetio], default: fleeto }
   fleetio_id: { type: int, label: Fleetio ID }
   fleetio_synced_at: { type: timestamp, label: Synced from Fleetio, time_precision: minutes }
@@ -92,6 +96,9 @@ hook:
     if record.tax_type == () { record.tax_type = "percent"; }
     s::stamp(record, op, now())
   validate: |
+    import "scope" as sc;
+    let sp = sc::vehicle_problem(table("vehicle"), record, session);
+    if sp != "" { throw sp; }
     import "service" as sv;
     let p = sv::money_problem(record);
     if p != "" { throw p; }

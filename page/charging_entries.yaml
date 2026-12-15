@@ -14,11 +14,11 @@ body:
       columns:
         started_at: { label: Started, pin: true }
         ended_at: { label: Ended }
-        duration_min: { label: Minutes }
+        duration_min: { label: Duration (min) }
         vehicle.name: { label: Vehicle }
         vendor.name: { label: Vendor }
-        meter: { label: Meter }
-        usage: { label: Usage }
+        meter: { label: Meter (km) }
+        usage: { label: Usage (km) }
         energy_kwh: { label: kWh }
         price_per_kwh: { label: € / kWh }
         energy_cost: { label: Energy cost }

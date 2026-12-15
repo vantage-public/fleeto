@@ -28,16 +28,16 @@ columns:
   current_meter:
     type: float
     label: Current meter
-    expr: 'surreal::expr("(SELECT ⟨value⟩, date FROM meter_entry WHERE vehicle = $parent.id AND void = false AND is_secondary = false ORDER BY date DESC, ⟨value⟩ DESC LIMIT 1)[0].⟨value⟩")'
+    expr: 'surreal::expr("{ LET $p_id = $this.id; (SELECT ⟨value⟩, date FROM meter_entry WHERE vehicle = $p_id AND void = false AND is_secondary = false ORDER BY date DESC, ⟨value⟩ DESC LIMIT 1)[0].⟨value⟩ }")'
   current_meter_date:
     type: date
     label: Meter date
-    expr: 'surreal::expr("(SELECT ⟨value⟩, date FROM meter_entry WHERE vehicle = $parent.id AND void = false AND is_secondary = false ORDER BY date DESC, ⟨value⟩ DESC LIMIT 1)[0].date")'
+    expr: 'surreal::expr("{ LET $p_id = $this.id; (SELECT ⟨value⟩, date FROM meter_entry WHERE vehicle = $p_id AND void = false AND is_secondary = false ORDER BY date DESC, ⟨value⟩ DESC LIMIT 1)[0].date }")'
   secondary_meter_unit: { type: string, label: Secondary meter, enum: [none, hr], default: none }
   secondary_meter:
     type: float
     label: Secondary meter (hr)
-    expr: 'surreal::expr("(SELECT ⟨value⟩, date FROM meter_entry WHERE vehicle = $parent.id AND void = false AND is_secondary = true ORDER BY date DESC, ⟨value⟩ DESC LIMIT 1)[0].⟨value⟩")'
+    expr: 'surreal::expr("{ LET $p_id = $this.id; (SELECT ⟨value⟩, date FROM meter_entry WHERE vehicle = $p_id AND void = false AND is_secondary = true ORDER BY date DESC, ⟨value⟩ DESC LIMIT 1)[0].⟨value⟩ }")'
   in_service_date: { type: date, label: In-service date }
   in_service_meter: { type: float, label: In-service meter }
   out_of_service_date: { type: date, label: Out-of-service date }
@@ -50,7 +50,7 @@ columns:
   photo:
     type: string
     label: Main photo
-    expr: 'surreal::expr("(SELECT VALUE <string> id FROM attachment WHERE vehicle = $parent.id AND is_main = true AND state = ''ready'' LIMIT 1)[0]")'
+    expr: 'surreal::expr("{ LET $p_id = $this.id; (SELECT VALUE <string> id FROM attachment WITH INDEX attachment_vehicle WHERE vehicle = $p_id AND is_main = true AND state = ''ready'' LIMIT 1)[0] }")'
   archived_at: { type: timestamp, label: Archived, time_precision: minutes }
   search_text:
     type: string
@@ -64,29 +64,29 @@ columns:
   current_operator:
     type: string
     label: Operator id
-    expr: 'surreal::expr("<string> (SELECT VALUE contact FROM vehicle_assignment WHERE vehicle = $parent.id AND (started_at = NONE OR started_at = NULL OR started_at <= time::now()) AND (ended_at = NONE OR ended_at = NULL OR ended_at > time::now()) ORDER BY started_at DESC LIMIT 1)[0]")'
+    expr: 'surreal::expr("{ LET $p_id = $this.id; <string> (SELECT VALUE contact FROM vehicle_assignment WHERE vehicle = $p_id AND (started_at = NONE OR started_at = NULL OR started_at <= time::now()) AND (ended_at = NONE OR ended_at = NULL OR ended_at > time::now()) ORDER BY started_at DESC LIMIT 1)[0] }")'
   current_operator_name:
     type: string
     label: Operator
-    expr: 'surreal::expr("(SELECT VALUE array::join(array::filter([contact.first_name, contact.last_name], |$v| $v != NONE AND $v != NULL), '' '') FROM vehicle_assignment WHERE vehicle = $parent.id AND (started_at = NONE OR started_at = NULL OR started_at <= time::now()) AND (ended_at = NONE OR ended_at = NULL OR ended_at > time::now()) ORDER BY started_at DESC LIMIT 1)[0]")'
+    expr: 'surreal::expr("{ LET $p_id = $this.id; (SELECT VALUE array::join(array::filter([contact.first_name, contact.last_name], |$v| $v != NONE AND $v != NULL), '' '') FROM vehicle_assignment WHERE vehicle = $p_id AND (started_at = NONE OR started_at = NULL OR started_at <= time::now()) AND (ended_at = NONE OR ended_at = NULL OR ended_at > time::now()) ORDER BY started_at DESC LIMIT 1)[0] }")'
   is_assigned:
     type: bool
     label: Assigned
-    expr: 'surreal::expr("count((SELECT VALUE id FROM vehicle_assignment WHERE vehicle = $parent.id AND (started_at = NONE OR started_at = NULL OR started_at <= time::now()) AND (ended_at = NONE OR ended_at = NULL OR ended_at > time::now()))) > 0")'
+    expr: 'surreal::expr("{ LET $p_id = $this.id; count((SELECT VALUE id FROM vehicle_assignment WHERE vehicle = $p_id AND (started_at = NONE OR started_at = NULL OR started_at <= time::now()) AND (ended_at = NONE OR ended_at = NULL OR ended_at > time::now()))) > 0 }")'
   # chunk 04: average economy over the last 90 days of full fill-ups (litres / distance), and
   # chunk 05: open issues (badge on the profile's Issues tab)
   avg_economy:
     type: float
     label: Avg. fuel economy
-    expr: 'surreal::expr("IF count((SELECT VALUE economy FROM fuel_entry WHERE vehicle = $parent.id AND economy != NONE AND economy != NULL AND date > time::now() - 90d)) > 0 THEN math::mean((SELECT VALUE economy FROM fuel_entry WHERE vehicle = $parent.id AND economy != NONE AND economy != NULL AND date > time::now() - 90d)) END")'
+    expr: 'surreal::expr("{ LET $p_id = $this.id; IF count((SELECT VALUE economy FROM fuel_entry WHERE vehicle = $p_id AND economy != NONE AND economy != NULL AND date > time::now() - 90d)) > 0 THEN math::mean((SELECT VALUE economy FROM fuel_entry WHERE vehicle = $p_id AND economy != NONE AND economy != NULL AND date > time::now() - 90d)) END }")'
   avg_cost_per_km:
     type: float
     label: Avg. cost per km
-    expr: 'surreal::expr("IF count((SELECT VALUE cost_per_usage FROM fuel_entry WHERE vehicle = $parent.id AND cost_per_usage != NONE AND cost_per_usage != NULL AND date > time::now() - 90d)) > 0 THEN math::mean((SELECT VALUE cost_per_usage FROM fuel_entry WHERE vehicle = $parent.id AND cost_per_usage != NONE AND cost_per_usage != NULL AND date > time::now() - 90d)) END")'
+    expr: 'surreal::expr("{ LET $p_id = $this.id; IF count((SELECT VALUE cost_per_usage FROM fuel_entry WHERE vehicle = $p_id AND cost_per_usage != NONE AND cost_per_usage != NULL AND date > time::now() - 90d)) > 0 THEN math::mean((SELECT VALUE cost_per_usage FROM fuel_entry WHERE vehicle = $p_id AND cost_per_usage != NONE AND cost_per_usage != NULL AND date > time::now() - 90d)) END }")'
   open_issues:
     type: int
     label: Open issues
-    expr: 'surreal::expr("count((SELECT VALUE id FROM issue WHERE vehicle = $parent.id AND status = ''open''))")'
+    expr: 'surreal::expr("{ LET $p_id = $this.id; count((SELECT VALUE id FROM issue WHERE vehicle = $p_id AND status = ''open'')) }")'
   source: { type: string, enum: [fleeto, fleetio], default: fleeto }
   fleetio_id: { type: int, label: Fleetio ID }
   fleetio_synced_at: { type: timestamp, label: Synced from Fleetio, time_precision: minutes }

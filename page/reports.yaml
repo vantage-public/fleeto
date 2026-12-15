@@ -95,7 +95,7 @@ body:
         economy_distance: { label: Distance (full tanks) }
         economy: { label: L/100 km }
         cost_per_km: { label: Fuel cost per km }
-        last_fill: { label: Last fill-up }
+        last_fill: { label: Last fill-up, date_precision: day }
   - kind: grid
     when: 'report.value == "R5 Utilisation"'
     observe: { script: 'scenery("report_utilisation").args(#{ from: state.from, to: state.to })' }
@@ -117,10 +117,10 @@ body:
     observe: { script: 'scenery("report_service_history").args(#{ from: state.from, to: state.to })' }
     params:
       columns:
-        completed_at: { label: Completed, pin: true }
+        completed_at: { label: Completed, pin: true, date_precision: day }
         vehicle_name: { label: Vehicle }
         group_name: { label: Group }
-        meter: { label: Odometer }
+        meter: { label: Odometer (km) }
         vendor_name: { label: Vendor }
         task_names: { label: Tasks, width: 280 }
         issues_resolved: { label: Issues resolved, width: 220 }
@@ -138,7 +138,7 @@ body:
         group_name: { label: Group }
         vehicle_type_name: { label: Type }
         status_name: { label: Status }
-        last_service: { label: Last service }
+        last_service: { label: Last service, date_precision: day }
         entries: { label: Entries }
         tasks: { label: Tasks }
         labor: { label: Labour }
@@ -183,7 +183,7 @@ body:
         with_failures: { label: With failures }
         failed_items: { label: Failed items }
         avg_duration_s: { label: Avg duration (s) }
-        last_submitted: { label: Last submitted }
+        last_submitted: { label: Last submitted, date_precision: day }
   - kind: grid
     when: 'report.value == "R10 Inspection failures"'
     observe: { script: 'scenery("report_inspection_failures").args(#{ from: state.from, to: state.to })' }

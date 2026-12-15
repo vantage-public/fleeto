@@ -24,6 +24,8 @@ body: |
   }
   if args.vehicle == () || args.vehicle == "" { fail("Pick the vehicle"); }
   if args.contact == () || args.contact == "" { fail("Pick the operator"); }
+  // through the role rule: a group-limited manager gets () for another group's vehicle
+  if table("vehicle").get(args.vehicle) == () { fail("That vehicle doesn't exist"); }
   let start = a::when(args.started_at);
   let end = a::when(args.ended_at);
   let assignments = table("vehicle_assignment");

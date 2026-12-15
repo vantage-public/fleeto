@@ -132,7 +132,7 @@ export const ServiceEntryPage = observer(() => {
               Cancel
             </Button>
             <Button size="sm" variant="danger" disabled={del.pending} onClick={async () => (await del.run()).ok && navigate("/service-history")}>
-              Delete
+              Delete entry
             </Button>
           </div>
         </div>

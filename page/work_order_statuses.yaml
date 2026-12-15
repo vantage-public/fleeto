@@ -10,7 +10,10 @@ body:
       columns:
         position: { label: Order, width: 60 }
         name: { label: Name }
-        color: { label: Colour }
+        color:
+          label: Colour
+          labels: { teal: Teal, orange: Orange, olive: Olive, grey: Grey, blue: Blue, yellow: Yellow, red: Red, green: Green, purple: Purple }
+          color: { cyan: [teal], warning: [orange], green_light: [olive], muted: [grey], blue: [blue], yellow: [yellow], red: [red], green: [green], magenta: [purple] }
         is_default: { label: Default }
         is_completed: { label: Completes the work order }
         description: { label: Description, width: 320 }

@@ -5,7 +5,6 @@ title: Import error
 columns:
   id: { type: string, flags: [id] }
   run: { type: string, flags: [mandatory], references: { table: import_run, kind: has_one, name: run } }
-  run.started_at: { type: timestamp, label: Run started, time_precision: seconds }
   area: { type: string, flags: [searchable] }
   fleetio_id: { type: int, label: Fleetio ID }
   message: { type: string, flags: [title, searchable] }

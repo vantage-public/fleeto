@@ -1,8 +1,9 @@
 # Work orders and service entries (agents/chunks/06-service/notes/work-orders.md,
 # work-order-completion.md, service-entries.md; the reminder reset rule is in
 # agents/chunks/07-reminders/notes/service-reminders.md).
-# Totals: labour and parts subtotals are rollups (computed here); subtotal, discount, tax and
-# total are SurrealDB `expr:` columns, so the first step's `db:` callback states that formula.
+# Totals: labour and parts subtotals, subtotal, discount, tax and total are SurrealDB `expr:`
+# columns (the subtotals were roll-ups until phase 7, NOTES.md), so the `db:` callbacks state
+# those formulas: the first step for the work order, the completion steps for the service entry.
 # The numbers are Fleetio's own test work order #103: 59 + 20 = 79, −10 % = 71.10, +21 % VAT
 # = 86.03. Dates are compared through to_string() so a date or a timestamp value both match.
 fixtures: service
@@ -36,7 +37,7 @@ scenarios:
               let sub = labor + parts;
               let disc = if w.discount_type == "fixed" { w.discount_value } else { (sub * w.discount_value).round() / 100.0 };
               let tax = if w.tax_type == "fixed" { w.tax_value } else { ((sub - disc) * w.tax_value).round() / 100.0 };
-              set("work_order", w.id, #{ subtotal: sub, discount_amount: disc, tax_amount: tax, total: sub - disc + tax });
+              set("work_order", w.id, #{ labor_subtotal: labor, parts_subtotal: parts, subtotal: sub, discount_amount: disc, tax_amount: tax, total: sub - disc + tax });
             }
           }
           db.ensures("work_order_item", |item, id| recompute_totals());
@@ -84,6 +85,18 @@ scenarios:
       - step: Alice finishes the job four hours later and completes the work order
         as: { app: fleeto, role: technician, contact_id: $alice, user_name: "Alice Rolfson" }
         clock: +4h
+        db: &entry_subtotals |
+          db.ensures("service_entry_line", |line, id| {
+            for e in table("service_entry").list() {
+              let labor = 0.0;
+              let parts = 0.0;
+              for l in table("service_entry_line").where("service_entry", e.id).list() {
+                labor += l.labor_cost ?? 0.0;
+                parts += l.parts_cost ?? 0.0;
+              }
+              set("service_entry", e.id, #{ labor_subtotal: labor, parts_subtotal: parts });
+            }
+          });
         # a record made in an earlier step reaches a row action as `actions.x(row)`
         do: |
           actions.complete_work_order(job)

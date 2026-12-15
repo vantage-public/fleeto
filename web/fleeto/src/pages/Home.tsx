@@ -109,7 +109,7 @@ const FleetOverview = observer(() => {
               { label: "Overdue", value: rnOverdue.count, to: "/vehicle-renewals?tab=overdue" },
               { label: "Due soon", value: rnSoon.count, to: "/vehicle-renewals?tab=due_soon" },
             ]}
-            sub={`vehicle ${rnVehicle.count ?? "…"} · contact ${rnContact.count ?? "…"}${group ? " · all groups" : ""}`}
+            sub={`${rnVehicle.count ?? "…"} for vehicles · ${rnContact.count ?? "…"} for contacts${group ? " · all groups" : ""}`}
           />
           <CountCard
             title="Inspection failures"
