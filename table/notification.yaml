@@ -18,7 +18,7 @@ columns:
     type: string
     flags: [mandatory]
     enum: [reminder_due_soon, reminder_overdue, issue_assigned, issue_resolved, issue_closed, work_order_assigned,
-           renewal_due_soon, renewal_overdue, inspection_due_soon, inspection_overdue]
+           renewal_due_soon, renewal_overdue, inspection_due_soon, inspection_overdue, part_low_stock]
   title: { type: string, flags: [mandatory, title] }
   message: { type: string }
   link: { type: string }
@@ -29,6 +29,8 @@ columns:
   service_reminder: { type: string, label: Service reminder, references: { table: service_reminder, kind: has_one, name: service_reminder } }
   renewal: { type: string, references: { table: renewal, kind: has_one, name: renewal } }
   inspection_schedule: { type: string, label: Inspection schedule, references: { table: inspection_schedule, kind: has_one, name: inspection_schedule } }
+  # chunk 10: the stock row that ran low (part_low_stock)
+  part_stock: { type: string, label: Part stock, references: { table: part_stock, kind: has_one, name: part_stock } }
   actor: { type: string, label: By, references: { table: contact, kind: has_one, name: actor } }
   actor_name:
     type: string
@@ -81,6 +83,10 @@ invariants:
       - { type: action, name: notify_reminder }
       - { type: action, name: notify_renewal }
       - { type: action, name: notify_inspection_schedule }
+      # chunk 10: stock changes through lib/parts.rhai post_entry (part_low_stock)
+      - { type: action, name: adjust_stock }
+      - { type: action, name: transfer_stock }
+      - { type: action, name: receive_purchase_order }
 hook:
   normalise: |
     if record.created_at == () { record.created_at = now(); }

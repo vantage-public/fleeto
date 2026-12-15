@@ -16,7 +16,7 @@ entities:
         secondary_meter_unit, secondary_meter, in_service_date, in_service_meter,
         out_of_service_date, out_of_service_meter, estimated_service_months,
         estimated_replacement_meter, estimated_resale_price, archived_at, is_archived, search_text,
-        current_operator, current_operator_name, is_assigned, avg_economy, avg_cost_per_km, open_issues,
+        current_operator, current_operator_name, is_assigned, avg_economy, avg_cost_per_km, open_issues, photo,
         source, fleetio_id, fleetio_synced_at, created_at, updated_at]
       # search_text (name, VIN and plate in lower case) takes `like` for the search boxes.
       # current_operator: "My vehicles" for a driver; is_assigned: the Assigned / Unassigned tabs.
@@ -77,7 +77,7 @@ entities:
     observe: contact
     read_only: true
     params:
-      columns: [name, first_name, middle_name, last_name, email, group, group.path, image_url,
+      columns: [name, first_name, middle_name, last_name, email, group, group.path, image_url, photo,
         is_operator, is_technician, is_employee, mobile_phone, home_phone, work_phone, other_phone,
         street_address, street_address_2, city, region, postal_code, country, job_title,
         employee_number, birth_date, start_date, leave_date, license_number, license_class,
@@ -201,10 +201,10 @@ entities:
     read_only: true
     params:
       columns: [body, title, kind, author, author_name, issue, vehicle, fuel_entry, charging_entry,
-        expense_entry, contact, vendor, work_order, service_entry, service_reminder, renewal, inspection,
-        edited_at, source, created_at]
+        expense_entry, contact, vendor, work_order, service_entry, service_reminder, renewal, inspection, part,
+        purchase_order, edited_at, source, created_at]
       filter: [issue, vehicle, fuel_entry, charging_entry, expense_entry, contact, vendor, work_order,
-        service_entry, service_reminder, renewal, inspection, kind, author]
+        service_entry, service_reminder, renewal, inspection, part, purchase_order, kind, author]
       default_sort: { column: created_at, direction: desc }
 
   - name: faults
@@ -261,8 +261,10 @@ entities:
     observe: work_order_item
     read_only: true
     params:
-      columns: [work_order, line, kind, contact, contact_name, description, quantity, unit_cost, amount]
-      filter: [work_order, line, kind]
+      columns: [work_order, line, kind, contact, contact_name, description, quantity, unit_cost, amount,
+        part, part.number, part.unit, stock, location_name, consumed, work_order.number, vehicle_name, wo_completed,
+        work_order.issued_at, created_at]
+      filter: [work_order, line, kind, part, stock, consumed]
       default_sort: created_at
 
   - name: work_order_issues
@@ -460,6 +462,116 @@ entities:
       default_sort: { column: next_due_date, direction: asc }
       row_actions: [notify_inspection_schedule]
 
+  # ---------- chunk 10: parts, stock, inventory history, purchase orders ----------
+  # Read-only; writes are save_part, archive_part / restore_part, add_part_manufacturer,
+  # save_part_location, adjust_stock, transfer_stock and the purchase order actions, each checking
+  # the role. Drivers read none of it (the role rule).
+  - name: parts
+    observe: part
+    read_only: true
+    params:
+      columns: [number, description, category, category.name, manufacturer, manufacturer.name,
+        manufacturer_part_number, upc, unit, unit_cost, notes, on_hand, inventory_value, location_names,
+        low_count, photo, archived_at, is_archived, search_text, source, fleetio_id, created_at, updated_at]
+      filter: [search_text, category, manufacturer, is_archived, number, low_count]
+      default_sort: number
+      row_actions: [archive_part, restore_part]
+
+  - name: part_stocks
+    observe: part_stock
+    read_only: true
+    params:
+      columns: [title, part, part.number, part.description, part.unit, part.unit_cost, location, location.name,
+        aisle, row, bin, place_label, reorder_point, max_quantity, active, on_hand, allocated, available,
+        needs_reorder, suggested_order, source]
+      filter: [part, location, active, needs_reorder]
+      default_sort: part.number
+      row_actions: [adjust_stock, transfer_stock]
+
+  - name: part_locations
+    observe: part_location
+    read_only: true
+    params:
+      columns: [name, description, archived_at, is_archived, part_count, source]
+      filter: [is_archived]
+      default_sort: name
+    api: { load: instant }
+
+  - name: part_categories
+    observe: part_category
+    read_only: true
+    params:
+      columns: [name, description, part_count, source]
+      default_sort: name
+    api: { load: instant }
+
+  - name: part_manufacturers
+    observe: part_manufacturer
+    read_only: true
+    params:
+      columns: [name, part_count, source]
+      default_sort: name
+    api: { load: instant }
+
+  - name: inventory_reasons
+    observe: inventory_reason
+    read_only: true
+    params:
+      columns: [name, description]
+      default_sort: name
+    api: { load: instant }
+
+  - name: inventory_entries
+    observe: inventory_entry
+    read_only: true
+    params:
+      columns: [stock, part, part.number, part.unit, location, location.name, occurred_at, kind, quantity,
+        balance_after, reason, reason.name, unit_cost, note, transfer_location, transfer_location.name,
+        work_order, work_order.number, purchase_order, purchase_order.number, created_by, created_by_name, source]
+      filter: [part, location, stock, kind, work_order, purchase_order, occurred_at]
+      default_sort: { column: occurred_at, direction: desc }
+
+  - name: purchase_orders
+    observe: purchase_order
+    read_only: true
+    params:
+      columns: [number, title, vendor, vendor.name, location, location.name, status, description, reference,
+        expected_at, ordered_at, received_at, closed_at, ordered_by, created_by, created_by_name,
+        discount_type, discount_value, tax_type, tax_value, shipping, subtotal, discount_amount, tax_amount,
+        total, part_names, part_ids, search_text, source, fleetio_id, created_at, updated_at]
+      filter: [status, vendor, location, search_text, part_ids, number]
+      default_sort: { column: number, direction: desc }
+      row_actions: [order_purchase_order, receive_purchase_order, close_purchase_order, cancel_purchase_order,
+        delete_purchase_order]
+
+  - name: purchase_order_lines
+    observe: purchase_order_line
+    read_only: true
+    params:
+      columns: [purchase_order, part, part.number, part.description, part.unit, quantity, unit_cost, amount,
+        received_quantity, open_quantity, position]
+      filter: [purchase_order, part]
+      default_sort: position
+
+  # ---------- chunk 11: documents and photos ----------
+  # Read-only and without the bytes (`file`, `thumb` reach the web only through the media routes
+  # below). Writes: start_attachment_upload / confirm_attachment_upload, rename_attachment,
+  # delete_attachment, set_default_photo, each checking the role; reads follow the record's
+  # access (the role rule).
+  - name: attachments
+    observe: attachment
+    read_only: true
+    params:
+      columns: [name, description, kind, content_type, size, state, error, vehicle, contact, vendor, issue,
+        work_order, service_entry, fuel_entry, charging_entry, inspection, part, purchase_order, subject_type,
+        subject_id, subject_label, scope_vehicle, is_main, has_thumb, uploaded_by, uploaded_by_name,
+        uploaded_at, search_text, source, created_at]
+      filter: [vehicle, contact, vendor, issue, work_order, service_entry, fuel_entry, charging_entry,
+        inspection, part, purchase_order, subject_type, kind, state, uploaded_by, search_text, uploaded_at, is_main,
+        content_type]
+      default_sort: { column: uploaded_at, direction: desc }
+      row_actions: [rename_attachment, delete_attachment, set_default_photo]
+
   - name: import_runs
     observe: import_run
     read_only: true
@@ -481,9 +593,31 @@ entities:
     read_only: true
     params:
       columns: [pos, area, label, here, fleetio_count, checked_at, last_started_at, last_status,
-        last_fetched, last_created, last_updated, last_failed, last_message]
+        last_fetched, last_created, last_updated, last_failed, last_message,
+        from_fleetio, open_failures, last_full_at, last_full_status, last_full_fetched]
       filter: [area]
       default_sort: pos
+
+  # ---------- chunk 12: dashboard ----------
+  # Query tables with `group` in the grain: the role rule narrows them for a group-limited
+  # manager (technicians and drivers get no rows); the web sums the groups. Reports (chunk 13)
+  # are read through run_report, since the API can't pass args to an entity.
+  - name: fleet_status_counts
+    observe: fleet_status_count
+    read_only: true
+    params:
+      columns: [status, status_name, status_color, group, group_name, vehicles]
+      filter: [status, group]
+      default_sort: status
+
+  - name: group_cost_months
+    observe: group_cost_month
+    read_only: true
+    params:
+      columns: [group, group_name, month, month_label, fuel_cost, service_cost, other_cost, total_cost, distance,
+        cost_per_km]
+      filter: [group, month]
+      default_sort: month
 
 # Only what the web app calls. Every import action checks the caller's role in its body
 # (admin; pull_vehicle: admin or manager), so the server refuses anyone else.
@@ -499,12 +633,21 @@ actions: [sign_in, sign_out, import_all, import_area, check_fleetio, assign_vehi
   add_recurring_expense, save_issue, add_comment, vehicle_cost_summary,
   save_work_order, save_service_entry, save_service_task, save_reminder, save_service_program,
   mark_notifications_read,
-  save_renewal, start_inspection, save_answer, schedule_inspections, save_inspection_form, save_inspection_item]
+  save_renewal, start_inspection, save_answer, schedule_inspections, save_inspection_form, save_inspection_item,
+  # chunks 10/11 (each checks the role in its body)
+  save_part, add_part_manufacturer, save_part_location, save_purchase_order,
+  start_attachment_upload, confirm_attachment_upload,
+  # chunks 12/13: the cut-over check (admin) and every standard report (admin, manager)
+  check_cutover, run_report]
 
 # chunk 09: an answer's photo or drawn signature, read through inspection_answer's rules (a draft's
 # files only by its inspector). Uploads go through start_answer_upload's signed PUT.
 media:
   /media/inspection-files/: { table: inspection_answer, column: file, content_type: file_type, access: signed_in, cache: 60 }
+  # chunk 11: every file on a record, and photo thumbnails, read through attachment's rules (a file
+  # the session can't read is 404)
+  /media/files/: { table: attachment, column: file, content_type: content_type, access: signed_in, cache: 3600 }
+  /media/thumbs/: { table: attachment, column: thumb, access: signed_in, cache: 86400 }
 
 auth:
   local:

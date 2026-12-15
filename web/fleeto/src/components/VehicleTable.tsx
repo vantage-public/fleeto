@@ -23,6 +23,8 @@ export interface VehicleRow {
   /** chunk 02: the current operator's name and contact id */
   operator?: string | null;
   operatorId?: string | null;
+  /** chunk 11: the main photo (an attachment id) */
+  photo?: string | null;
 }
 
 export function VehicleTable({
@@ -74,7 +76,7 @@ export function VehicleTable({
               >
                 <TD>
                   <div className="flex items-center gap-2.5">
-                    <VehicleMark name={r.name} />
+                    <VehicleMark name={r.name} photo={r.photo} />
                     <div className="min-w-0">
                       <div className="truncate font-medium text-brand">
                         {r.name ?? "—"}
@@ -114,7 +116,7 @@ export function VehicleTable({
               }}
               className={cn("flex w-full items-start gap-3 px-4 py-3 text-left", selected === i && "bg-brand/5")}
             >
-              <VehicleMark name={r.name} />
+              <VehicleMark name={r.name} photo={r.photo} />
               <div className="min-w-0 flex-1">
                 <div className="flex items-center justify-between gap-2">
                   <span className="truncate font-medium text-brand">{r.name ?? "—"}</span>

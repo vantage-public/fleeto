@@ -31,6 +31,7 @@ import {
   type ScheduleRow,
 } from "@/components/Inspections";
 import { Timeline } from "@/components/Timeline";
+import { AttachmentsPanel } from "@/components/AttachmentsPanel";
 import type { InspectionAnswers, InspectionForms, Inspections } from "@/vantage.gen";
 import { Badge, Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -238,6 +239,7 @@ export const InspectionPage = observer(() => {
               onAdd={async (body) => msg(await db.run.add_comment.start({ parent: "inspection", record: id, body }).done, "The comment could not be added")}
             />
           </Card>
+          <AttachmentsPanel subject="inspection" id={id} />
         </div>
         <div className="grid content-start gap-4">
           <Card>

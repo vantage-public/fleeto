@@ -21,6 +21,10 @@ body: |
   if e == () { fail("That service entry doesn't exist"); }
   let t = #{ work_orders: table("work_order"), statuses: table("work_order_status"), entries: table("service_entry"),
              entry_lines: table("service_entry_line"), entry_issues: table("service_entry_issue"), issues: table("issue"),
-             readings: table("meter_entry"), reminders: table("service_reminder"), comments: table("comment") };
-  sv::delete_service_entry(t, e);
+             readings: table("meter_entry"), reminders: table("service_reminder"), comments: table("comment"),
+             items: table("work_order_item"), parts: table("part"), stocks: table("part_stock"), locations: table("part_location"), journal: table("inventory_entry"),
+             notifications: table("notification"), contacts: table("contact"),
+             actor: if session.contact_id == () || session.contact_id == "" { () } else { session.contact_id } };
+  let p = sv::delete_service_entry(t, e);
+  if p != "" { fail(p); }
   #{ deleted: e.id.to_string() }

@@ -1,5 +1,5 @@
 // Small shared pieces: status dot, vehicle mark, list states, quick-filter select.
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { AlertTriangle, Inbox, Loader2, Truck } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { initials, statusColor } from "@/lib/format";
@@ -14,34 +14,45 @@ export function StatusDot({ name, color }: { name: string | null | undefined; co
   );
 }
 
-// Fleeto keeps no copy of Fleetio's photos yet (documents and photos come in chunk 11), and the
-// copy never loads anything from Fleetio at run time: a vehicle shows its initials instead.
-export function VehicleMark({ name, size = "sm" }: { name: string | null | undefined; size?: "sm" | "lg" }) {
+// chunk 11: a record's main photo (an attachment id) through the media routes: its thumbnail,
+// else the original, else the fallback (no photo, or the file can't be read).
+export function RecordPhoto({ photo, className, fallback }: { photo: string | null | undefined; className: string; fallback: ReactNode }) {
+  const [failed, setFailed] = useState<{ photo: string | null | undefined; step: number }>({ photo, step: 0 });
+  const step = failed.photo === photo ? failed.step : 0;
+  if (!photo || step > 1) return <>{fallback}</>;
+  const src = (step === 0 ? "/media/thumbs/" : "/media/files/") + photo;
+  return <img src={src} alt="" className={cn("shrink-0 object-cover", className)} onError={() => setFailed({ photo, step: step + 1 })} />;
+}
+
+// A vehicle's photo, or its initials (Fleeto never loads anything from Fleetio at run time).
+export function VehicleMark({ name, size = "sm", photo }: { name: string | null | undefined; size?: "sm" | "lg"; photo?: string | null }) {
+  const box = size === "sm" ? "size-8 text-[11px]" : "size-16 text-lg";
   return (
-    <span
-      className={cn(
-        "inline-flex shrink-0 items-center justify-center rounded-md bg-brand/10 font-semibold text-brand",
-        size === "sm" ? "size-8 text-[11px]" : "size-16 text-lg",
-      )}
-      aria-hidden
-    >
-      {name ? initials(name) : <Truck className="size-4" />}
-    </span>
+    <RecordPhoto
+      photo={photo}
+      className={cn("rounded-md bg-muted", box)}
+      fallback={
+        <span className={cn("inline-flex shrink-0 items-center justify-center rounded-md bg-brand/10 font-semibold text-brand", box)} aria-hidden>
+          {name ? initials(name) : <Truck className="size-4" />}
+        </span>
+      }
+    />
   );
 }
 
-// chunk 02: a person's initials in a round mark (no photos until chunk 11).
-export function PersonMark({ name, size = "sm" }: { name: string | null | undefined; size?: "sm" | "lg" }) {
+// chunk 02: a person's photo, or their initials in a round mark.
+export function PersonMark({ name, size = "sm", photo }: { name: string | null | undefined; size?: "sm" | "lg"; photo?: string | null }) {
+  const box = size === "sm" ? "size-8 text-[11px]" : "size-16 text-lg";
   return (
-    <span
-      className={cn(
-        "inline-flex shrink-0 items-center justify-center rounded-full bg-slate-200 font-semibold text-slate-700",
-        size === "sm" ? "size-8 text-[11px]" : "size-16 text-lg",
-      )}
-      aria-hidden
-    >
-      {initials(name)}
-    </span>
+    <RecordPhoto
+      photo={photo}
+      className={cn("rounded-full bg-muted", box)}
+      fallback={
+        <span className={cn("inline-flex shrink-0 items-center justify-center rounded-full bg-slate-200 font-semibold text-slate-700", box)} aria-hidden>
+          {initials(name)}
+        </span>
+      }
+    />
   );
 }
 

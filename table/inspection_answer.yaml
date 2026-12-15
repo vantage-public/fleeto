@@ -68,6 +68,32 @@ columns:
   fleetio_synced_at: { type: timestamp, label: Synced from Fleetio, time_precision: minutes }
   created_at: { type: timestamp, label: Created, time_precision: minutes }
   updated_at: { type: timestamp, label: Updated, time_precision: minutes }
+# Answers are server-owned: only the inspection actions write them (each checks whose draft it is
+# and the role), so a direct insert or update is refused for every role but admin (the import).
+# Reads stay narrowed by the datasource's `id` rule; this rule is only about writes, and its
+# exceptions lift only it. Security review of chunk 09.
+invariants:
+  draft_of:
+    script: |
+      if session.role != "admin" {
+        table.before_insert(|record| throw "Answers are written through the inspection actions");
+        table.before_update(|record, stored| throw "Answers are written through the inspection actions");
+      }
+    exceptions:
+      - { type: action, name: start_inspection }
+      - { type: action, name: save_answer }
+      - { type: action, name: start_answer_upload }
+      - { type: action, name: confirm_answer_upload }
+      - { type: action, name: submit_inspection }
+      - { type: action, name: discard_inspection }
+      - { type: action, name: acknowledge_failure }
+      - { type: action, name: create_issue_from_failure }
+      - { type: action, name: save_inspection_item }
+      - { type: action, name: delete_inspection_item }
+      # a manager's Pull from Fleetio re-imports the vehicle's inspections
+      - { type: action, name: pull_vehicle }
+      # chunk 11: the import's photo download (admin only)
+      - { type: action, name: download_answer_photo }
 hook:
   normalise: |
     import "stamp" as s;

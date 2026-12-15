@@ -29,12 +29,23 @@ invariants:
       // chunk 08: renewals; chunk 09: inspections
       let renewals = ["renewal_type", "renewal"];
       let inspections = ["inspection_form", "inspection_item", "inspection", "inspection_answer", "inspection_schedule"];
-      let known = fleet + fuel + issues + imports + service_ref + service + programs + ["notification"] + renewals + inspections;
+      // chunk 10: parts, locations, stock and purchase orders; chunk 11: files on records
+      let parts_ref = ["part_category", "part_manufacturer", "part_location", "inventory_reason"];
+      let parts = ["part", "part_stock", "inventory_entry", "purchase_order", "purchase_order_line"];
+      // chunks 12/13: dashboard and report query tables (read only). Their grain keeps `vehicle`
+      // (vehicle_reports) or `group` (group_reports), so the narrowing below lands on their rows.
+      let vehicle_reports = ["report_operating_cost", "report_fuel", "report_utilisation", "report_service_history",
+                             "report_service_vehicle", "report_reminder_compliance", "report_issues",
+                             "report_inspections", "report_inspection_failures"];
+      let group_reports = ["fleet_status_count", "group_cost_month", "report_expense_type"];
+      let reports = vehicle_reports + group_reports;
+      let known = fleet + fuel + issues + imports + service_ref + service + programs + ["notification"] + renewals + inspections
+                  + parts_ref + parts + ["attachment", "file_scratch"] + reports;
       // Tables a group-limited manager sees through their vehicle's group.
       let vehicle_scoped = ["vehicle", "meter_entry", "vehicle_assignment", "fuel_entry", "charging_entry",
                             "expense_entry", "issue", "fault", "recall", "vehicle_cost_month",
                             "work_order", "service_entry", "service_reminder", "service_program_vehicle",
-                            "inspection", "inspection_schedule"];
+                            "inspection", "inspection_schedule"] + vehicle_reports;
       // ... through their work order's or service entry's vehicle (chunk 06)
       let wo_scoped = ["work_order_line", "work_order_item", "work_order_issue"];
       let entry_scoped = ["service_entry_line", "service_entry_issue"];
@@ -64,7 +75,9 @@ invariants:
       let personal = ["mobile_phone", "home_phone", "work_phone", "other_phone", "street_address",
                       "street_address_2", "city", "region", "postal_code", "country", "birth_date",
                       "employee_number", "job_title", "start_date", "leave_date", "license_number",
-                      "license_class", "license_region", "hourly_labor_rate", "fleetio_user_type"];
+                      "license_class", "license_region", "hourly_labor_rate", "fleetio_user_type", "photo"];
+      // chunk 11: the import's scratch file (download_attachment): admins only
+      if t == "file_scratch" && role != "admin" { nothing.call(); no_writes.call("Only the import uses this table"); }
 
       if role == "admin" {
         // every row, every write
@@ -89,7 +102,10 @@ invariants:
         let has_ids = session.group_ids != () && session.group_ids != "";
         let limited = session.limited == "yes" || has_ids;
         if limited && !has_ids {
-          if vehicle_scoped.contains(t) || issue_scoped.contains(t) || t == "renewal" || t == "inspection_answer" { nothing.call(); }
+          if vehicle_scoped.contains(t) || issue_scoped.contains(t) || group_reports.contains(t) || t == "renewal" || t == "inspection_answer" { nothing.call(); }
+          // chunk 11: files on a vehicle's records need the groups too; files on contacts,
+          // vendors, parts and purchase orders (no vehicle) stay
+          if t == "attachment" { table.where("scope_vehicle", "is", null()); }
         }
         if t == "inspection" { table.before_delete(|id| throw "Only an admin can delete inspections"); }
         // current_vehicles reads assignments past the row scope: not for limited managers.
@@ -97,7 +113,7 @@ invariants:
         if has_ids {
           let ids = session.group_ids.split(",");
           let holes = ids.map(|x| "{}").reduce(|acc, h| if acc == () { h } else { acc + ", " + h });
-          if t == "vehicle" { table.with_condition(surreal::expr(`<string> group INSIDE [${holes}]`, ids)); }
+          if t == "vehicle" || group_reports.contains(t) { table.with_condition(surreal::expr(`<string> group INSIDE [${holes}]`, ids)); }
           if t != "vehicle" && vehicle_scoped.contains(t) {
             table.with_condition(surreal::expr(`<string> vehicle.group INSIDE [${holes}]`, ids));
           }
@@ -118,6 +134,11 @@ invariants:
           if t == "inspection_answer" {
             table.with_condition(surreal::expr(`<string> inspection.vehicle.group INSIDE [${holes}]`, ids));
           }
+          if t == "attachment" {
+            // chunk 11: a file through the vehicle of its record (scope_vehicle); files with no
+            // vehicle (contacts, vendors, parts, purchase orders) aren't group-limited
+            table.with_condition(surreal::expr(`scope_vehicle = NONE OR scope_vehicle = NULL OR <string> scope_vehicle.group INSIDE [${holes}]`, ids));
+          }
           if t == "comment" {
             // comments on an issue or a vehicle outside the groups are hidden; others (on a
             // contact or a vendor, which aren't group-limited) stay
@@ -126,6 +147,8 @@ invariants:
         }
       } else if role == "technician" || role == "driver" {
         if imports.contains(t) { nothing.call(); no_writes.call("Only an admin can import from Fleetio"); }
+        // chunks 12/13: fleet totals and reports are for admins and managers
+        if reports.contains(t) { nothing.call(); no_writes.call(`Your role (${role}) can't open reports`); }
         if t == "vehicle" {
           table.before_insert(|record| throw `Your role (${role}) can't add vehicles`);
           table.before_delete(|id| throw `Your role (${role}) can't delete vehicles`);
@@ -280,6 +303,39 @@ invariants:
               if a != b { throw `Your role (${role}) can't schedule inspections`; }
             }
           });
+        }
+        // chunk 10. Parts: drivers see none of it (Fleetio's operators have no parts access);
+        // technicians read everything, add and edit parts and their locations' shelves, add a
+        // manufacturer, and change stock and receive orders through the actions (the journal's and
+        // purchase orders' own rules); categories, locations and reasons are the office's.
+        if parts_ref.contains(t) || parts.contains(t) {
+          if role == "driver" {
+            nothing.call();
+            no_writes.call("Your role (driver) can't see parts");
+          } else if t == "part_manufacturer" {
+            table.before_update(|record| throw "Your role (technician) can't change manufacturers");
+            table.before_delete(|id| throw "Your role (technician) can't delete manufacturers");
+          } else if t == "part" || t == "part_stock" {
+            table.before_delete(|id| throw "Your role (technician) can't delete parts; archive them instead");
+          } else if parts_ref.contains(t) {
+            no_writes.call(`Your role (technician) can't change ${if t == "part_location" { "part locations" } else { "parts settings" }}`);
+          }
+        }
+        // Comments on parts and purchase orders are hidden from drivers.
+        if t == "comment" && role == "driver" { table.where("part", "is", null()).where("purchase_order", "is", null()); }
+        // chunk 11. Files follow their record: technicians read every file but a contact's
+        // (licence scans, personal papers); drivers only files on vehicles, issues, fuel and
+        // charging entries and their own inspections. Writes go through the attachment actions
+        // (table/attachment.yaml).
+        if t == "attachment" {
+          if role == "technician" {
+            table.where("subject_type", "in", ["vehicle", "vendor", "issue", "work_order", "service_entry", "fuel_entry",
+                                               "charging_entry", "inspection", "part", "purchase_order"]);
+          }
+          if role == "driver" {
+            table.where("subject_type", "in", ["vehicle", "issue", "fuel_entry", "charging_entry", "inspection"]);
+            table.where("inspector_key", "in", ["", if me == "" { "-" } else { me }]);
+          }
         }
         if t == "vendor" {
           if role == "driver" { table.before_insert(|record| throw "Your role (driver) can't add vendors"); }

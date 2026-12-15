@@ -18,6 +18,11 @@ columns:
   group: { type: string, references: { table: vehicle_group, kind: has_one, name: group } }
   group.path: { type: string, label: Group }
   image_url: { type: string, label: Photo }
+  # chunk 11: the record's main photo (an attachment id; served by the API's media routes)
+  photo:
+    type: string
+    label: Main photo
+    expr: 'surreal::expr("(SELECT VALUE <string> id FROM attachment WHERE contact = $parent.id AND is_main = true AND state = ''ready'' LIMIT 1)[0]")'
   is_operator: { type: bool, label: Operator, default: false }
   is_technician: { type: bool, label: Technician, default: false }
   is_employee: { type: bool, label: Employee, default: false }
@@ -70,6 +75,8 @@ columns:
   created_at: { type: timestamp, label: Created, time_precision: minutes }
   updated_at: { type: timestamp, label: Updated, time_precision: minutes }
 references:
+  # chunk 11: photos and documents
+  attachments: { table: attachment, kind: has_many, foreign_key: contact }
   assignments: { table: vehicle_assignment, kind: has_many, foreign_key: contact }
   # chunk 06: work orders assigned to this person
   work_orders: { table: work_order, kind: has_many, foreign_key: assigned_to }

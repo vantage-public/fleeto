@@ -9,6 +9,8 @@ import { PRIORITY, REMINDER_STATUS, WO_COLORS, totals } from "@/lib/service";
 import { cn } from "@/lib/utils";
 import { Empty, ErrorNote, Loading, type Option } from "./fleet";
 import type { VehicleOption } from "./FuelEntryForm";
+import type { PartPick, StockPick } from "./PurchaseOrders";
+import { qty as qtyText } from "@/lib/parts";
 import { Badge, Card, CardContent, CardHeader, CardTitle } from "./ui/card";
 import { Button } from "./ui/button";
 import { Input, Label } from "./ui/input";
@@ -241,6 +243,11 @@ export interface ItemView {
   quantity: number | null;
   unitCost: number | null;
   amount: number | null;
+  /** chunk 10: the part's number and unit, and the location it is taken from */
+  partNumber?: string | null;
+  unit?: string | null;
+  location?: string | null;
+  consumed?: boolean;
 }
 export interface LineView {
   id: string;
@@ -280,7 +287,9 @@ export function LineItems({ lines, loading, empty = "No service tasks yet." }: {
                 <div key={it.id} className="mt-1 text-xs text-muted-foreground">
                   {it.kind === "labor"
                     ? `${it.who ?? it.description ?? "Labour"} (${it.quantity ?? 0} h) × ${money2(it.unitCost)}`
-                    : `${it.description ?? "Part"} · ${it.quantity ?? 0} × ${money2(it.unitCost)}`}
+                    : it.partNumber
+                      ? `${it.partNumber} · ${qtyText(it.quantity, it.unit)} × ${money2(it.unitCost)}${it.location ? ` · from ${it.location}${it.consumed ? " (taken out)" : ""}` : ""}`
+                      : `${it.description ?? "Part"} · ${it.quantity ?? 0} × ${money2(it.unitCost)}`}
                 </div>
               ))}
             </TD>
@@ -338,6 +347,9 @@ export interface ItemValue {
   description: string;
   quantity: string;
   unit_cost: string;
+  /** chunk 10: the part and the stock row (part at a location) it comes from */
+  part?: string;
+  stock?: string;
 }
 export interface LineValue {
   service_task: string;
@@ -443,6 +455,7 @@ export function workOrderArgs(v: WorkOrderValues, iso: (local: string) => string
         description: s(it.description),
         quantity: num(it.quantity) ?? 0,
         unit_cost: num(it.unit_cost),
+        ...(it.kind === "part" ? { part: s(it.part ?? ""), stock: s(it.stock ?? "") } : {}),
       })),
     })),
   };
@@ -468,10 +481,15 @@ export function WorkOrderForm({
   tasks,
   issues,
   reminders,
+  parts,
+  stocks = [],
   onVehicle,
   onSubmit,
   onCancel,
 }: {
+  /** chunk 10: parts and their stock rows; without them a part item is a typed description */
+  parts?: PartPick[];
+  stocks?: StockPick[];
   initial: WorkOrderValues;
   editing?: boolean;
   vehicles: VehicleOption[];
@@ -528,8 +546,8 @@ export function WorkOrderForm({
   }
 
   return (
-    <form onSubmit={(e) => void submit(e)} className="grid gap-4 lg:grid-cols-[1fr_20rem]">
-      <div className="grid content-start gap-4">
+    <form onSubmit={(e) => void submit(e)} className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-4">
         <Card>
           <CardHeader>
             <CardTitle>Details</CardTitle>
@@ -670,6 +688,8 @@ export function WorkOrderForm({
                 line={l}
                 name={taskName(l.service_task)}
                 technicians={technicians}
+                parts={parts}
+                stocks={stocks}
                 amounts={lineAmounts(l, rateOf)}
                 onChange={(x) => setLine(i, x)}
                 onRemove={() => set("lines", v.lines.filter((_, j) => j !== i))}
@@ -735,10 +755,70 @@ export function WorkOrderForm({
   );
 }
 
+/** chunk 10: a part item's part and location pickers, with the stock hint and a shortage warning. */
+function PartPicker({ it, parts, stocks, onChange }: { it: ItemValue; parts: PartPick[]; stocks: StockPick[]; onChange: (it: ItemValue) => void }) {
+  const part = parts.find((p) => p.value === it.part);
+  const here = stocks.filter((s) => s.part === it.part);
+  const stock = here.find((s) => s.value === it.stock);
+  const q = num(it.quantity) ?? 0;
+  const short = stock && stock.available != null && q > stock.available;
+  return (
+    <div className="col-span-2 grid min-w-0 gap-1 sm:col-span-1">
+      <Label>Part</Label>
+      <select
+        aria-label="Part"
+        value={it.part ?? ""}
+        onChange={(e) => {
+          const p = parts.find((x) => x.value === e.target.value);
+          const first = stocks.filter((s) => s.part === e.target.value).sort((a, b) => (b.available ?? 0) - (a.available ?? 0))[0];
+          onChange({ ...it, part: e.target.value, stock: first?.value ?? "", description: p ? `${p.number} ${p.label}` : it.description, unit_cost: p?.unitCost != null ? String(p.unitCost) : it.unit_cost });
+        }}
+        className="h-9 w-full min-w-0 rounded-md border border-border bg-card px-2"
+      >
+        <option value="">Other part (type it below)</option>
+        {/* the item's part when it is archived now */}
+        {it.part && !part && <option value={it.part}>{it.description || it.part}</option>}
+        {parts.map((p) => (
+          <option key={p.value} value={p.value}>
+            {[p.number, p.mfr, p.label].filter(Boolean).join(" · ")}
+          </option>
+        ))}
+      </select>
+      {part ? (
+        <>
+          <span className="text-xs text-muted-foreground">{part.stockHint}</span>
+          <select
+            aria-label="From location"
+            value={it.stock ?? ""}
+            onChange={(e) => onChange({ ...it, stock: e.target.value })}
+            className="h-9 w-full min-w-0 rounded-md border border-border bg-card px-2"
+          >
+            <option value="">No location (not from stock)</option>
+            {here.map((s) => (
+              <option key={s.value} value={s.value}>
+                {s.location}: {qtyText(s.available, s.unit)} available
+              </option>
+            ))}
+          </select>
+          {short && (
+            <span role="status" className="text-xs text-amber-700">
+              Only {qtyText(stock!.available, stock!.unit)} available at {stock!.location}. The work order saves, but completing it needs the stock.
+            </span>
+          )}
+        </>
+      ) : (
+        !it.part && <Input aria-label="Part description" value={it.description} placeholder="Engine oil 5W-30" onChange={(e) => onChange({ ...it, description: e.target.value })} />
+      )}
+    </div>
+  );
+}
+
 function LineEditor({
   line,
   name,
   technicians,
+  parts,
+  stocks = [],
   amounts,
   onChange,
   onRemove,
@@ -746,6 +826,8 @@ function LineEditor({
   line: LineValue;
   name: string;
   technicians: Technician[];
+  parts?: PartPick[];
+  stocks?: StockPick[];
   amounts: { labor: number; parts: number };
   onChange: (l: LineValue) => void;
   onRemove: () => void;
@@ -790,6 +872,8 @@ function LineEditor({
                 ))}
               </select>
             </div>
+          ) : parts ? (
+            <PartPicker it={it} parts={parts} stocks={stocks} onChange={(x) => setItem(i, x)} />
           ) : (
             <div className="col-span-2 grid gap-1 sm:col-span-1">
               <Label>Part</Label>

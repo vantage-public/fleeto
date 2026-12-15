@@ -30,6 +30,9 @@ import { ServiceEntryEdit, ServiceEntryList, ServiceEntryPage, ServiceTaskList }
 import { NotificationsPage, ProgramEdit, ProgramList, ProgramPage, ReminderEdit, ReminderList, ReminderPage } from "./pages/Reminders";
 import { RenewalEdit, RenewalList, RenewalPage } from "./pages/Renewals";
 import { FailureList, FormBuilder, FormList, InspectionHistory, InspectionPage, InspectionRun, ScheduleList, StartInspection } from "./pages/Inspections";
+import { PartEdit, PartList, PartLocationList, PartPage, PartSettingsList } from "./pages/Parts";
+import { PurchaseOrderEdit, PurchaseOrderList, PurchaseOrderPage } from "./pages/PurchaseOrders";
+import { DocumentList } from "./pages/Documents";
 import { setMediaCookie } from "./auth";
 import "./index.css";
 
@@ -141,6 +144,20 @@ function App() {
           <Route path="/inspection-forms" element={<FormList />} />
           <Route path="/inspection-forms/:id" element={<FormBuilder />} />
           <Route path="/recalls" element={<RecallList />} />
+          {/* chunk 10 */}
+          <Route path="/parts" element={<PartList />} />
+          <Route path="/parts/new" element={<PartEdit />} />
+          <Route path="/parts/:id" element={<PartPage />} />
+          <Route path="/parts/:id/edit" element={<PartEdit />} />
+          <Route path="/part-locations" element={<PartLocationList />} />
+          <Route path="/purchase-orders" element={<PurchaseOrderList />} />
+          <Route path="/purchase-orders/new" element={<PurchaseOrderEdit />} />
+          <Route path="/purchase-orders/:id" element={<PurchaseOrderPage />} />
+          <Route path="/purchase-orders/:id/edit" element={<PurchaseOrderEdit />} />
+          <Route path="/settings/part-categories" element={<PartSettingsList key="categories" kind="categories" />} />
+          <Route path="/settings/part-manufacturers" element={<PartSettingsList key="manufacturers" kind="manufacturers" />} />
+          {/* chunk 11: files across records */}
+          <Route path="/documents" element={<DocumentList />} />
           <Route path="/settings/groups" element={<SettingsList kind="groups" />} />
           <Route path="/settings/statuses" element={<SettingsList kind="statuses" />} />
           <Route path="/settings/types" element={<SettingsList kind="types" />} />

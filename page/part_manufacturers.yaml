@@ -1,0 +1,12 @@
+# yaml-language-server: $schema=./page-schema-1.json
+title: Part Manufacturers
+body:
+  - kind: binder
+    name: part_manufacturers
+    observe: part_manufacturer
+    params:
+      default_sort: { column: name, direction: asc }
+      columns:
+        name: { label: Name, pin: true, width: 220 }
+        part_count: { label: Parts }
+        source: { label: Source }

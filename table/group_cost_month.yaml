@@ -1,0 +1,67 @@
+# yaml-language-server: $schema=./table-schema-1.json
+# The fleet's cost per group and month (chunk 12 dashboard, "Cost"): the sums of
+# vehicle_cost_month (fuel and charging, service, expenses; distance by the one rule of chunk 13)
+# per vehicle group. Written standalone instead of `base: vehicle_cost_month`: the base's
+# selects wrapped in two more exceed SurrealDB's query nesting limit ("Exceeded query recursion
+# depth limit"). The numbers are the same; the cross-check is in agents/chunks/12-dashboard.
+# `group` stays in the grain so the role rule narrows the rows for a group-limited manager; the
+# web sums the groups. Vehicles without a group count under an empty group.
+# Args: `months` (default 6, at most 24; the current, partial month included), `fleet: "yes"`
+# sums every group into one row per month (group empty) for the admin's desktop chart; a limited
+# manager reading it gets no rows (fail closed). Distance counts km vehicles only.
+datasource: fleeto
+title: Cost per group and month
+columns:
+  id: { type: string, flags: [id] }
+  group: { type: string, label: Group id, references: { table: vehicle_group, kind: has_one, name: group } }
+  group_name: { type: string, label: Group }
+  month: { type: date, label: Month, date_precision: month, flags: [title] }
+  month_label: { type: string, label: Month }
+  fuel_cost: { type: float, label: Fuel and energy, unit: { currency: "€" } }
+  service_cost: { type: float, label: Service, unit: { currency: "€" } }
+  other_cost: { type: float, label: Other, unit: { currency: "€" } }
+  total_cost: { type: float, label: Total, unit: { currency: "€" } }
+  distance: { type: float, label: Distance (km) }
+  cost_per_km: { type: float, label: Cost per km, unit: { currency: "€" } }
+  total_display: { type: string, label: Total }
+  cost_per_km_display: { type: string, label: Cost per km }
+surreal:
+  rhai: |
+    let months = parse_int(args.get("months") ?? "6");
+    if months < 1 { months = 1; }
+    if months > 24 { months = 24; }
+    let fleet = (args.get("fleet") ?? "") == "yes";
+    // month starts: the current month and `months - 1` before it (each of the last 745 days
+    // floored to its month), with the next month's start as the end
+    let list = `array::sort::asc(array::slice(array::sort::desc(array::distinct(array::range(0, 745).map(|$i| time::group(time::now() - duration::from_days($i), 'month')))), 0, ${months})).map(|$s| { s: $s, e: time::group($s + 32d, 'month') })`;
+    let groups = if fleet { "[NONE]" } else { "array::concat((SELECT VALUE id FROM vehicle_group), [NONE])" };
+    // which rows belong to the grid row's group: through the entry's vehicle
+    let g = if fleet { "true" } else { "(vehicle.group ?? NONE) = $parent.group" };
+    let span = |col| `${col} >= $parent.month AND ${col} < $parent.until`;
+    let svc = `{ LET $rows = (SELECT tax_type AS tt, tax_value ?? 0 AS tv, discount_type AS dt, discount_value ?? 0 AS dv, math::sum((SELECT VALUE (labor_cost ?? 0) + (parts_cost ?? 0) FROM service_entry_line WHERE service_entry = $parent.id)) ?? 0 AS sub FROM service_entry WHERE ${g} AND ${span.call("completed_at")}); RETURN math::sum($rows.map(|$e| { LET $d = IF $e.dt = 'fixed' THEN $e.dv ELSE math::round($e.sub * $e.dv) / 100 END; RETURN $e.sub - $d + (IF $e.tt = 'fixed' THEN $e.tv ELSE math::round(($e.sub - $d) * $e.tv) / 100 END); })) ?? 0; }`;
+    // distance: per km vehicle of the group, from the last primary reading before the month (else
+    // the first in it) to the last one in it (chunk 13 notes/common.md, "Distance")
+    let read = "SELECT VALUE ⟨value⟩ FROM meter_entry WHERE vehicle = $v AND void = false AND is_secondary = false";
+    let vg = if fleet { "true" } else { "(group ?? NONE) = $g" };
+    let dist = `{ LET $m = $this.month; LET $u = $this.until; LET $g = $this.group; RETURN math::sum((SELECT VALUE { LET $v = $this.id; LET $e = (${read} AND date >= $m AND date < $u ORDER BY date DESC, ⟨value⟩ DESC LIMIT 1)[0]; LET $s = (${read} AND date < $m ORDER BY date DESC, ⟨value⟩ DESC LIMIT 1)[0] ?? (${read} AND date >= $m AND date < $u ORDER BY date ASC, ⟨value⟩ ASC LIMIT 1)[0]; RETURN IF $e != NONE AND $s != NONE THEN $e - $s ELSE 0 END; } FROM vehicle WHERE meter_unit = 'km' AND ${vg})) ?? 0; }`;
+    let grid = surreal::select()
+      .from(surreal::expr(`array::flatten(${groups}.map(|$g| ${list}.map(|$m| { group: $g, month: $m.s, until: $m.e })))`))
+      .field("group").field("month")
+      .expression(surreal::expr(`(math::sum((SELECT VALUE total FROM fuel_entry WHERE ${g} AND ${span.call("date")})) ?? 0) + (math::sum((SELECT VALUE total FROM charging_entry WHERE ${g} AND ${span.call("started_at")})) ?? 0)`).alias("fuel_cost"))
+      .expression(surreal::expr(`math::sum((SELECT VALUE amount FROM expense_entry WHERE ${g} AND ${span.call("date")})) ?? 0`).alias("other_cost"))
+      .expression(surreal::expr(svc).alias("service_cost"))
+      .expression(surreal::expr(dist).alias("distance"));
+    surreal::select()
+      .from(grid.subquery())
+      .expression(surreal::fx("type::record", [surreal::expr("'group_cost_month'"), surreal::expr("string::concat(<string> (group ?? 'none'), '|', time::format(month, '%Y-%m'))")]).alias("id"))
+      .field("group")
+      .expression(surreal::expr(if fleet { "'All groups'" } else { "group.path ?? group.name ?? 'No group'" }).alias("group_name"))
+      .field("month")
+      .expression(surreal::expr("time::format(month, '%b %Y')").alias("month_label"))
+      .field("fuel_cost").field("service_cost").field("other_cost")
+      .expression(surreal::expr("fuel_cost + service_cost + other_cost").alias("total_cost"))
+      .field("distance")
+      .expression(surreal::expr("IF distance >= 1 THEN (fuel_cost + service_cost + other_cost) / distance END").alias("cost_per_km"))
+      .expression(surreal::expr("string::concat('€', <string> <int> math::round(fuel_cost + service_cost + other_cost))").alias("total_display"))
+      .expression(surreal::expr("IF distance >= 1 THEN string::concat('€', <string> <int> math::floor((fuel_cost + service_cost + other_cost) / distance), '.', string::slice(string::concat('0', <string> (<int> math::round((fuel_cost + service_cost + other_cost) / distance * 100) % 100)), -2)) ELSE '—' END").alias("cost_per_km_display"))
+      .order_by(surreal::ident("month"), "asc")

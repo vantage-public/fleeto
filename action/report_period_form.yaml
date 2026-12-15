@@ -1,0 +1,11 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# The desktop Reports page's "Period…" dialog: the report period's first and last day.
+kind: form
+dialog:
+  title: Report period
+  description: Both days are included (UTC days). Leave both empty for the last complete month.
+  confirm_label: Show
+form:
+  fields:
+    - { name: from, type: string, label: "From (YYYY-MM-DD)", required: false }
+    - { name: to, type: string, label: "To (YYYY-MM-DD)", required: false }

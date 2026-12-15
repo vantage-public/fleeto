@@ -16,6 +16,8 @@ export interface ContactRow {
   userRole: string | null;
   vehicles: string | null;
   archived: boolean;
+  /** chunk 11: the main photo (an attachment id) */
+  photo?: string | null;
 }
 
 export function classifications(r: Pick<ContactRow, "operator" | "technician" | "employee">): string[] {
@@ -70,7 +72,7 @@ export function ContactTable({
               >
                 <TD>
                   <div className="flex items-center gap-2.5">
-                    <PersonMark name={r.name} />
+                    <PersonMark name={r.name} photo={r.photo} />
                     <span className="truncate font-medium text-brand">
                       {r.name ?? "—"}
                       {r.archived && <span className="ml-2 text-xs font-normal text-muted-foreground">archived</span>}
@@ -101,7 +103,7 @@ export function ContactTable({
               onClick={() => open(r, i)}
               className={cn("flex w-full items-start gap-3 px-4 py-3 text-left", selected === i && "bg-brand/5")}
             >
-              <PersonMark name={r.name} />
+              <PersonMark name={r.name} photo={r.photo} />
               <div className="min-w-0 flex-1">
                 <div className="truncate font-medium text-brand">{r.name ?? "—"}</div>
                 <div className="truncate text-xs text-muted-foreground">{r.email ?? "No email"}</div>

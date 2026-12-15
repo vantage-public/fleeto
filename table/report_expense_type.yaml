@@ -1,0 +1,67 @@
+# yaml-language-server: $schema=./table-schema-1.json
+# R3 Expenses by type (chunk 13, notes/costs.md): per expense type and vehicle group, the
+# entries, distinct vehicles and amount in the period. The web sums the groups per type.
+# Args: from, to, group, expense_type, include_future ("yes" counts entries dated after today).
+# `group` (the vehicle's) stays in the grain so the role rule narrows the rows for a
+# group-limited manager; vehicles without a group count under an empty group.
+datasource: fleeto
+title: Expenses by type
+columns:
+  id: { type: string, flags: [id] }
+  expense_type: { type: string, label: Expense type id, references: { table: expense_type, kind: has_one, name: expense_type } }
+  expense_type_name: { type: string, label: Expense type, flags: [title] }
+  group: { type: string, label: Group id, references: { table: vehicle_group, kind: has_one, name: group } }
+  group_name: { type: string, label: Group }
+  entries: { type: int, label: Entries }
+  vehicles: { type: int, label: Vehicles }
+  amount: { type: float, label: Amount, unit: { currency: "€" } }
+surreal:
+  rhai: |
+    // ---- shared by every report_* table (chunk 13 notes/common.md): period and filters ----
+    let day = |k| {
+      let s = args.get(k) ?? "";
+      if s == "" { return ""; }
+      let ok = s.len() == 10;
+      if ok { for i in 0..10 { let c = s.sub_string(i, 1); if i == 4 || i == 7 { if c != "-" { ok = false; } } else if !"0123456789".contains(c) { ok = false; } } }
+      if !ok { throw `${k}: "${s}" isn't a date (YYYY-MM-DD)`; }
+      s
+    };
+    let rid = |k| {
+      let s = args.get(k) ?? "";
+      for i in 0..s.len() { if !"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_:-".contains(s.sub_string(i, 1)) { throw `${k}: not a record id`; } }
+      s
+    };
+    let from = day.call("from");
+    let to = day.call("to");
+    let month = "time::group(time::now(), 'month')";
+    let p_from = if from == "" { `time::group(${month} - 1d, 'month')` } else { `d'${from}T00:00:00Z'` };
+    let p_to = if to == "" { month } else { `(d'${to}T00:00:00Z' + 1d)` };
+    let group = rid.call("group");
+    let vehicle = rid.call("vehicle");
+    let vf = |v, g| `('${vehicle}' = '' OR <string> ${v} = '${vehicle}') AND ('${group}' = '' OR <string> ${g} = '${group}' OR string::starts_with(${g}.path ?? '', ((SELECT VALUE path FROM vehicle_group WHERE <string> id = '${group}')[0] ?? '~') + ' / '))`;
+    // ---- this report ----
+    let et = rid.call("expense_type");
+    let future = (args.get("include_future") ?? "") == "yes";
+    let rows = surreal::select()
+      .from("expense_entry")
+      .field("expense_type")
+      .expression(surreal::expr("vehicle.group").alias("group"))
+      .expression(surreal::expr("count()").alias("entries"))
+      .expression(surreal::expr("array::group(vehicle)").alias("vs"))
+      .expression(surreal::expr("math::sum(amount)").alias("amount"))
+      .where(surreal::expr(`date >= ${p_from} AND date < ${p_to}`))
+      .where(surreal::expr(if future { "true" } else { "date < time::group(time::now(), 'day') + 1d" }))
+      .where(surreal::expr(`('${et}' = '' OR <string> expense_type = '${et}')`))
+      .where(surreal::expr(vf.call("vehicle", "vehicle.group")))
+      .group_by(surreal::expr("expense_type, group"));
+    surreal::select()
+      .from(rows.subquery())
+      .expression(surreal::fx("type::record", [surreal::expr("'report_expense_type'"), surreal::expr("string::concat(<string> expense_type, '|', <string> (group ?? ''))")]).alias("id"))
+      .field("expense_type")
+      .expression(surreal::expr("expense_type.name").alias("expense_type_name"))
+      .field("group")
+      .expression(surreal::expr("group.path ?? group.name").alias("group_name"))
+      .field("entries")
+      .expression(surreal::expr("array::len(vs)").alias("vehicles"))
+      .field("amount")
+      .order_by(surreal::ident("amount"), "desc")

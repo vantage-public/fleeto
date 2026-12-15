@@ -1,0 +1,45 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# Is every import area over from Fleetio, so it can be switched off? (chunk 12,
+# notes/cutover-check.md). Reads import_run, import_error and each area's own tables (rows with
+# source "fleetio"); writes nothing. The rule is lib/cutover.rhai. Admin only.
+kind: script
+label: Check cut-over
+icon: ClipboardCheck
+returns:
+  ready: { type: bool }
+  summary: { type: string }
+  areas: { type: array }
+  manual: { type: array }
+body: |
+  if !(session.is_desktop() || session.role == "admin") { fail("Only an admin can check the cut-over"); }
+  import "fleetio_import" as fi;
+  import "cutover" as co;
+  let runs = table("import_run");
+  let errors = table("import_error");
+  let list = [];
+  for a in fi::areas() {
+    let tables = fi::area_tables(a);
+    let here = 0;
+    // rows from Fleetio: those with a fleetio_id (seeded rows matched by name keep source "fleeto")
+    for t in tables { here += table(t).where("fleetio_id", "is_not", null()).count(); }
+    let full_run = runs.where("area", a).where("scope", "all").where("full", true).sort("started_at", "desc").first();
+    let running = runs.where("area", a).where("status", "running").count() > 0;
+    // open failures: distinct Fleetio ids that failed and whose record still isn't here
+    let seen = #{};
+    let open = 0;
+    for e in errors.where("area", a).list() {
+      if e.fleetio_id == () { continue; }
+      let k = e.fleetio_id.to_string();
+      if seen.contains(k) { continue; }
+      seen[k] = true;
+      let found = false;
+      for t in tables {
+        if table(t).where("fleetio_id", e.fleetio_id).first() != () { found = true; break; }
+      }
+      if !found { open += 1; }
+    }
+    list.push(#{ area: a, label: fi::area_label(a), here: here, full_run: full_run, running: running, open_failures: open });
+  }
+  let v = co::verdict(list, ());
+  v.manual = co::manual_areas();
+  v

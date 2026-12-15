@@ -1,0 +1,62 @@
+# yaml-language-server: $schema=./page-schema-1.json
+# Purchase orders (admin): written only through the purchase order actions (draft, order,
+# receive, close, cancel, delete). Relation tabs: lines, receipts, files, comments.
+# agents/chunks/10-parts/notes/purchase-orders.md
+title: Purchase Orders
+body:
+  - kind: binder
+    name: purchase_orders
+    observe: purchase_order
+    params:
+      allow_add: false
+      allow_edit: false
+      allow_delete: false
+      default_sort: { column: number, direction: desc }
+      filter: [status, vendor, location, source]
+      columns:
+        number: { label: "PO #", pin: true, width: 80 }
+        status:
+          label: Status
+          labels: { draft: Draft, ordered: Ordered, partial: Partly received, received: Received, closed: Closed, cancelled: Cancelled }
+          color: { grey: [draft, closed], blue: [ordered], warning: [partial], success: [received], danger: [cancelled] }
+        vendor.name: { label: Vendor }
+        location.name: { label: Ship to }
+        part_names: { label: Parts, width: 200 }
+        reference: { label: Vendor reference }
+        expected_at: { label: Expected }
+        ordered_at: { label: Ordered }
+        created_by_name: { label: Created by }
+        subtotal: { label: Subtotal }
+        total: { label: Total }
+      toolbar:
+        - label: New purchase order
+          icon: Plus
+          action: |
+            let f = actions.purchase_order_form();
+            let r = actions.save_purchase_order(#{ vendor: f.vendor, location: f.location, reference: f.reference,
+              tax_value: f.tax_value, shipping: f.shipping,
+              lines: [#{ part: f.part, quantity: f.quantity, unit_cost: f.unit_cost }] });
+            toast(`PO-${r.number} saved as a draft`);
+      row_actions:
+        - label: Add line
+          icon: Plus
+          when: 'row.status == "draft"'
+          action: |
+            let f = actions.po_line_form(row);
+            let lines = [];
+            for l in table("purchase_order_line").where("purchase_order", row.id).sort("position", "asc").list() {
+              lines.push(#{ part: l.part, quantity: l.quantity, unit_cost: l.unit_cost });
+            }
+            lines.push(#{ part: f.part, quantity: f.quantity, unit_cost: f.unit_cost });
+            actions.save_purchase_order(#{ id: row.id, lines: lines });
+            toast("Line added");
+        - order_purchase_order
+        - label: Receive everything
+          icon: CircleCheck
+          when: 'row.status == "ordered" || row.status == "partial"'
+          action: |
+            let r = actions.receive_purchase_order(#{ id: row.id });
+            toast(`PO-${row.number}: ${r.status}`);
+        - close_purchase_order
+        - cancel_purchase_order
+        - delete_purchase_order

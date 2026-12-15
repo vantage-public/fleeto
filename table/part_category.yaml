@@ -1,0 +1,32 @@
+# yaml-language-server: $schema=./table-schema-1.json
+# A part category (Belts, Brakes, Fluids, ...). Edited by admins and managers; picked on a part.
+# agents/chunks/10-parts/notes/parts-and-locations.md
+datasource: fleeto
+title: Part category
+columns:
+  id: { type: string, flags: [id] }
+  name: { type: string, flags: [mandatory, title, searchable] }
+  description: { type: string }
+  part_count:
+    type: int
+    label: Parts
+    expr: 'surreal::expr("count((SELECT VALUE id FROM part WHERE category = $parent.id))")'
+  source: { type: string, enum: [fleeto, fleetio], default: fleeto }
+  fleetio_id: { type: int, label: Fleetio ID }
+  fleetio_synced_at: { type: timestamp, label: Synced from Fleetio, time_precision: minutes }
+  created_at: { type: timestamp, label: Created, time_precision: minutes }
+  updated_at: { type: timestamp, label: Updated, time_precision: minutes }
+references:
+  parts: { table: part, kind: has_many, foreign_key: category }
+hook:
+  normalise: |
+    import "stamp" as s;
+    if record.name != () { let n = record.name; n.trim(); record.name = n; }
+    s::stamp(record, op, now())
+  validate: |
+    import "stamp" as s;
+    if record.name == () || record.name == "" { throw "Enter a name"; }
+    let same = table("part_category").where("name", record.name).first();
+    if same != () && (op == "insert" || (stored != () && stored.name != record.name)) { throw `${record.name} is already a category`; }
+  before_delete: |
+    if table("part").where("category", row.id).count() > 0 { throw "Parts use this category; move them first"; }

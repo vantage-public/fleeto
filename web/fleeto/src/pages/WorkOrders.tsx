@@ -33,6 +33,8 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useVehicleOptions } from "./Fuel";
+import { usePartPicks, useStockPicks } from "./PurchaseOrders";
+import { AttachmentsPanel } from "@/components/AttachmentsPanel";
 
 export const WorkOrderList = observer(({ mine = false }: { mine?: boolean }) => {
   const db = useDb();
@@ -183,7 +185,19 @@ export function useLines(woId: string): { lines: LineView[]; loading: boolean } 
       parts: l.parts_cost,
       items: items.items
         .filter((it) => it.line.id === l.id)
-        .map((it) => ({ id: it.id, kind: it.kind ?? "labor", who: it.contact_name || null, description: it.description, quantity: it.quantity, unitCost: it.unit_cost, amount: it.amount })),
+        .map((it) => ({
+          id: it.id,
+          kind: it.kind ?? "labor",
+          who: it.contact_name || null,
+          description: it.description,
+          quantity: it.quantity,
+          unitCost: it.unit_cost,
+          amount: it.amount,
+          partNumber: it["part.number"],
+          unit: it["part.unit"],
+          location: it.location_name || null,
+          consumed: it.consumed === true,
+        })),
     })),
   };
 }
@@ -382,6 +396,7 @@ export const WorkOrderPage = observer(() => {
             </CardHeader>
             <LineItems lines={lines} loading={loading} />
           </Card>
+          <AttachmentsPanel subject="work_order" id={id} />
           <div className="hidden pt-12 text-[13px] print:grid print:grid-cols-2 print:gap-12">
             <div className="border-t border-black pt-1">Technician signature</div>
             <div className="border-t border-black pt-1">Approved by</div>
@@ -455,9 +470,13 @@ const Editor = observer(({ id, initial, extraIssues = [] }: { id?: string; initi
   const navigate = useNavigate();
   const [vehicle, setVehicle] = useState(initial.vehicle);
   const p = useServicePickers(vehicle);
+  const parts = usePartPicks();
+  const stocks = useStockPicks();
   const issues = [...extraIssues.filter((x) => !p.issues.some((i) => i.value === x.value)), ...p.issues];
   return (
     <WorkOrderForm
+      parts={parts}
+      stocks={stocks}
       initial={initial}
       editing={!!id}
       vehicles={p.vehicles}
@@ -520,6 +539,8 @@ const EditWorkOrder = observer(({ id }: { id: string }) => {
           description: it.description ?? "",
           quantity: str(it.quantity),
           unit_cost: str(it.unit_cost),
+          part: it.part.id ?? "",
+          stock: it.stock.id ?? "",
         })),
     })),
   };

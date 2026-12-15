@@ -28,6 +28,9 @@ columns:
   # chunks 08/09
   renewal: { type: string, references: { table: renewal, kind: has_one, name: renewal } }
   inspection: { type: string, references: { table: inspection, kind: has_one, name: inspection } }
+  # chunk 10
+  part: { type: string, references: { table: part, kind: has_one, name: part } }
+  purchase_order: { type: string, label: Purchase order, references: { table: purchase_order, kind: has_one, name: purchase_order } }
   edited_at: { type: timestamp, label: Edited, time_precision: minutes }
   source: { type: string, enum: [fleeto, fleetio], default: fleeto }
   fleetio_id: { type: int, label: Fleetio ID }

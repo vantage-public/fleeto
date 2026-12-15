@@ -27,11 +27,9 @@ surreal:
     let to = args.get("to") ?? "";
     let list = "";
     if from == "" || to == "" {
-      // no range: the last 24 months up to this one, computed by the database's clock
-      // $k counts months from year 0 (year * 12 + month - 1)
-      let at = |k| `<datetime> string::concat(<string> <int> math::floor(<float> ${k} / 12), '-', string::slice(string::concat('0', <string> (${k} % 12 + 1)), -2), '-01T00:00:00Z')`;
-      let k = "(time::year(time::now()) * 12 + time::month(time::now()) - 24 + $i)";
-      list = `array::range(0, 24).map(|$i| { s: ${at.call(k)}, e: ${at.call("(" + k + " + 1)")} })`;
+      // no range: the last 24 months up to this one, by the database's clock (month starts
+      // found by flooring each of the last 745 days; shallow enough for SurrealDB's parser)
+      list = "array::sort::asc(array::slice(array::distinct(array::range(0, 745).map(|$i| time::group(time::now() - duration::from_days($i), 'month'))), 0, 24)).map(|$s| { s: $s, e: time::group($s + 32d, 'month') })";
     } else {
       let fy = parse_int(from.sub_string(0, 4));
       let fm = parse_int(from.sub_string(5, 2));
@@ -59,13 +57,10 @@ surreal:
       .expression(surreal::expr("math::sum((SELECT VALUE total FROM fuel_entry WHERE vehicle = $parent.vehicle AND date >= $parent.month AND date < $parent.until)) ?? 0").alias("fuel_cost"))
       .expression(surreal::expr("math::sum((SELECT VALUE total FROM charging_entry WHERE vehicle = $parent.vehicle AND started_at >= $parent.month AND started_at < $parent.until)) ?? 0").alias("charging_cost"))
       .expression(surreal::expr("math::sum((SELECT VALUE amount FROM expense_entry WHERE vehicle = $parent.vehicle AND date >= $parent.month AND date < $parent.until)) ?? 0").alias("expense_cost"))
-      // chunk 06: each service entry's total (lib/service.rhai totals(), as service_entry.total)
-      .expression(surreal::expr({
-        let s = "math::sum((SELECT VALUE (labor_cost ?? 0) + (parts_cost ?? 0) FROM service_entry_line WHERE service_entry = $parent.id))";
-        let d = `(IF discount_type = 'fixed' THEN discount_value ?? 0 ELSE math::round(${s} * (discount_value ?? 0)) / 100 END)`;
-        let x = `(IF tax_type = 'fixed' THEN tax_value ?? 0 ELSE math::round((${s} - ${d}) * (tax_value ?? 0)) / 100 END)`;
-        `math::sum((SELECT VALUE ${s} - ${d} + ${x} FROM service_entry WHERE vehicle = $parent.vehicle AND completed_at >= $parent.month AND completed_at < $parent.until)) ?? 0`
-      }).alias("service_cost"))
+      // chunk 06: each service entry's total (lib/service.rhai totals(), as service_entry.total),
+      // in one block: SurrealDB limits how deeply selects nest, and a count() over this table
+      // adds two more
+      .expression(surreal::expr("{ LET $rows = (SELECT tax_type AS tt, tax_value ?? 0 AS tv, discount_type AS dt, discount_value ?? 0 AS dv, math::sum((SELECT VALUE (labor_cost ?? 0) + (parts_cost ?? 0) FROM service_entry_line WHERE service_entry = $parent.id)) ?? 0 AS sub FROM service_entry WHERE vehicle = $parent.vehicle AND completed_at >= $parent.month AND completed_at < $parent.until); RETURN math::sum($rows.map(|$e| { LET $d = IF $e.dt = 'fixed' THEN $e.dv ELSE math::round($e.sub * $e.dv) / 100 END; RETURN $e.sub - $d + (IF $e.tt = 'fixed' THEN $e.tv ELSE math::round(($e.sub - $d) * $e.tv) / 100 END); })) ?? 0; }").alias("service_cost"))
       .expression(surreal::expr(`(${reading} AND date >= $parent.month AND date < $parent.until ORDER BY date DESC, ⟨value⟩ DESC LIMIT 1)[0]`).alias("d_end"))
       .expression(surreal::expr(`(${reading} AND date < $parent.month ORDER BY date DESC, ⟨value⟩ DESC LIMIT 1)[0] ?? (${reading} AND date >= $parent.month AND date < $parent.until ORDER BY date ASC, ⟨value⟩ ASC LIMIT 1)[0]`).alias("d_start"));
     surreal::select()

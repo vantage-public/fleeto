@@ -1,0 +1,92 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# Adds a part, or edits one when `id` is given, with the locations that stock it: one part_stock
+# row per location given (aisle, row, bin, reorder point, max); a location left out of the list
+# is switched off, never deleted (it may have history). Admin, manager, technician.
+# agents/chunks/10-parts/notes/parts-and-locations.md
+kind: script
+label: Save part
+icon: Package
+# atomic: the part and its stock rows land together
+atomic: true
+params:
+  id: { type: string, required: false }
+  number: { type: string, required: false, label: Part number }
+  description: { type: string, required: false, label: Description }
+  category: { type: string, required: false, label: Category }
+  manufacturer: { type: string, required: false, label: Manufacturer }
+  manufacturer_part_number: { type: string, required: false, label: "Manufacturer part #" }
+  upc: { type: string, required: false, label: UPC }
+  unit: { type: string, required: false, label: Unit }
+  unit_cost: { type: float, required: false, label: Unit cost }
+  notes: { type: string, required: false, label: Notes }
+  # [{ location, aisle, row, bin, reorder_point, max_quantity, active }]; omitted = unchanged
+  locations: { type: array, required: false, label: Locations }
+returns:
+  part: { type: string }
+body: |
+  import "parts" as pt;
+  if !(session.is_desktop() || ["admin", "manager", "technician"].contains(session.role)) {
+    fail(`Your role (${session.role}) can't change parts`);
+  }
+  let parts = table("part");
+  let stocks = table("part_stock");
+  let locations = table("part_location");
+  let editing = !pt::blank(args.id);
+  let old = if editing { pt::find(parts, args.id) } else { () };
+  if editing && old == () { fail("That part doesn't exist"); }
+  let row = #{};
+  for k in ["number", "description", "category", "manufacturer", "manufacturer_part_number", "upc", "unit", "unit_cost", "notes"] {
+    if args.contains(k) { row[k] = if pt::blank(args[k]) { () } else { args[k] }; }
+  }
+  let number = if row.contains("number") { row.number } else if editing { old.number } else { () };
+  if pt::blank(number) { fail("Enter a part number"); }
+  number = number.to_string();
+  number.trim();
+  row.number = number;
+  let dup = parts.where("number", number).first();
+  if dup != () && !(editing && pt::same(dup.id, old.id)) { fail(`Part number ${number} is already used`); }
+  if !editing && row.unit == () { row.unit = "each"; }
+  if row.unit != () && !pt::units().contains(row.unit) { fail("Pick a unit"); }
+  if row.unit_cost != () && pt::num(row.unit_cost) < 0.0 { fail("The unit cost can't be negative"); }
+  if editing && row.unit != () && row.unit != old.unit && table("inventory_entry").where("part", old.id).count() > 0 {
+    fail(`${old.number} already has stock in ${old.unit}; make a new part for another unit`);
+  }
+  // locations first, so a refusal writes nothing
+  let wanted = [];
+  if args.contains("locations") && args.locations != () {
+    let seen = #{};
+    for l in args.locations {
+      let loc = pt::find(locations, l.location);
+      if loc == () { fail("That part location doesn't exist"); }
+      if seen.contains(pt::bare(loc.id)) { fail(`${loc.name} is listed twice`); }
+      seen[pt::bare(loc.id)] = true;
+      let rp = pt::num(l.reorder_point);
+      let mx = pt::num(l.max_quantity);
+      if (rp != () && rp < 0.0) || (mx != () && mx < 0.0) { fail("Reorder point and max can't be negative"); }
+      if rp != () && mx != () && mx < rp { fail("Max must be at least the reorder point"); }
+      wanted.push(#{ loc: loc, l: l, rp: rp, mx: mx });
+    }
+  }
+  let id = ();
+  if editing {
+    id = old.id;
+    parts.patch(id, row);
+  } else {
+    id = parts.insert(pt::compact(row));
+  }
+  if args.contains("locations") && args.locations != () {
+    let keep = #{};
+    for w in wanted {
+      let k = pt::stock_key(id, w.loc.id);
+      keep[k] = true;
+      let had = pt::find(stocks, k);
+      if had == () && w.loc.archived_at != () { fail(`${w.loc.name} is archived`); }
+      let s = #{ part: id, location: w.loc.id, aisle: w.l.aisle, row: w.l.row, bin: w.l.bin,
+                 reorder_point: w.rp, max_quantity: w.mx, active: w.l.active != false };
+      if had == () { stocks.upsert(k, pt::compact(s)); } else { stocks.patch(had.id, s); }
+    }
+    for s in stocks.where("part", id).list() {
+      if !keep.contains(pt::bare(s.id)) && s.active != false { stocks.patch(s.id, #{ active: false }); }
+    }
+  }
+  #{ part: id.to_string() }

@@ -103,7 +103,13 @@ scenarios:
           - truck_daily.next_due_date.to_string().starts_with("2026-12-16")
         what_if: [lower-meter, missing-signature]
 
-      - step: A submitted inspection can't be changed
+      - step: Jacob can't change his inspection outside the inspection actions
+        do: |
+          table("inspection").patch(insp.id, #{ meter: 1.0 });
+        fails: "Inspections are written through the inspection actions"
+
+      - step: Not even an admin can change a submitted inspection
+        as: { app: fleeto, role: admin, user_name: "Fleeto Admin" }
         do: |
           table("inspection").patch(insp.id, #{ meter: 1.0 });
         fails: "Submitted inspections can't be changed"

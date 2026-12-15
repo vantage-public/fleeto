@@ -1,0 +1,58 @@
+# yaml-language-server: $schema=./table-schema-1.json
+# Read-only, straight from the Fleetio API (import source only): parts (active and archived).
+# The stock rows (Fleetio's "part location details") come only inside `parts/{id}`, so the read
+# asks for each part (one request per part, spaced by scripts/fleetio) and carries them as JSON
+# text in `locations_json`. Conditions: updated_after, id.
+datasource: fleetio
+title: Fleetio part
+columns:
+  id: { type: int, flags: [id] }
+  number: { type: string, flags: [title] }
+  description: { type: string }
+  part_category_id: { type: int }
+  part_manufacturer_id: { type: int }
+  manufacturer_part_number: { type: string }
+  upc: { type: string }
+  measurement_unit_id: { type: int }
+  unit_cost_cents: { type: int }
+  archived_at: { type: string }
+  default_image_url: { type: string }
+  locations_json: { type: string }
+  created_at: { type: string }
+  updated_at: { type: string }
+  updated_after: { type: string }
+cmd:
+  rhai: |
+    let params = [];
+    let only = ();
+    for c in conditions {
+      if c.field == "updated_after" && c.value != () { params += [`filter[updated_at][gt]=${c.value}`]; }
+      if c.field == "id" && c.value != () { only = parse_int(c.value.to_string()); }
+    }
+    let rows = [];
+    if only != () {
+      let one = run(["get", `parts/${only}`]);
+      if one.exit_code != 0 { throw one.stderr; }
+      rows = [parse_json(one.stdout)];
+    } else {
+      for path in ["parts", "parts/archived"] {
+        let out = run(["list", path] + params);
+        if out.exit_code != 0 { throw out.stderr; }
+        rows += parse_json(out.stdout);
+      }
+    }
+    let result = [];
+    for r in rows {
+      let locs = r.part_locations;
+      if locs == () {
+        let d = run(["get", `parts/${r.id}`]);
+        if d.exit_code != 0 { throw d.stderr; }
+        locs = parse_json(d.stdout).part_locations;
+      }
+      result += [#{ id: r.id, number: r.number, description: r.description, part_category_id: r.part_category_id,
+                    part_manufacturer_id: r.part_manufacturer_id, manufacturer_part_number: r.manufacturer_part_number,
+                    upc: r.upc, measurement_unit_id: r.measurement_unit_id, unit_cost_cents: r.unit_cost_cents,
+                    archived_at: r.archived_at, default_image_url: r.default_image_url,
+                    locations_json: #{ items: locs ?? [] }.to_json(), created_at: r.created_at, updated_at: r.updated_at }];
+    }
+    result

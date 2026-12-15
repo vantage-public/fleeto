@@ -1,0 +1,14 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# The desktop's "Upload file" dialog: the record to attach to and the file.
+kind: form
+dialog:
+  title: Upload file
+  description: >-
+    Attach a photo or document to a record. Give the record's id, for example
+    vehicle:f6031751 or issue:f21073634 (the id column of its page).
+  confirm_label: Upload
+form:
+  fields:
+    - { name: subject, type: string, label: Attach to (record id) }
+    - { name: file, type: file, label: File, accept: [jpg, jpeg, png, webp, gif, heic, heif, pdf, txt, csv, doc, docx, xls, xlsx, odt, ods], max_size: 20MB }
+    - { name: description, type: string, label: Description, required: false }

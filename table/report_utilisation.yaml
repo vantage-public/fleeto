@@ -1,0 +1,72 @@
+# yaml-language-server: $schema=./table-schema-1.json
+# R5 Utilisation (chunk 13, notes/fuel-and-utilisation.md): every vehicle not archived before
+# the period, with its start and end primary readings by the one distance rule (notes/common.md:
+# start = the last reading before `from`, else the first in the period; end = the last in the
+# period), distance, days (at least 1), per day and the readings in the period.
+# Args: from, to, group, vehicle. `vehicle` stays in the grain for the role rule.
+datasource: fleeto
+title: Utilisation
+columns:
+  id: { type: string, flags: [id] }
+  vehicle: { type: string, label: Vehicle id, references: { table: vehicle, kind: has_one, name: vehicle } }
+  vehicle_name: { type: string, label: Vehicle, flags: [title] }
+  group: { type: string, label: Group id, references: { table: vehicle_group, kind: has_one, name: group } }
+  group_name: { type: string, label: Group }
+  meter_unit: { type: string, label: Unit }
+  start_value: { type: float, label: Start }
+  start_date: { type: date, label: Start date }
+  end_value: { type: float, label: End }
+  end_date: { type: date, label: End date }
+  distance: { type: float, label: Distance }
+  days: { type: int, label: Days }
+  per_day: { type: float, label: Per day }
+  readings: { type: int, label: Readings }
+surreal:
+  rhai: |
+    // ---- shared by every report_* table (chunk 13 notes/common.md): period and filters ----
+    let day = |k| {
+      let s = args.get(k) ?? "";
+      if s == "" { return ""; }
+      let ok = s.len() == 10;
+      if ok { for i in 0..10 { let c = s.sub_string(i, 1); if i == 4 || i == 7 { if c != "-" { ok = false; } } else if !"0123456789".contains(c) { ok = false; } } }
+      if !ok { throw `${k}: "${s}" isn't a date (YYYY-MM-DD)`; }
+      s
+    };
+    let rid = |k| {
+      let s = args.get(k) ?? "";
+      for i in 0..s.len() { if !"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_:-".contains(s.sub_string(i, 1)) { throw `${k}: not a record id`; } }
+      s
+    };
+    let from = day.call("from");
+    let to = day.call("to");
+    let month = "time::group(time::now(), 'month')";
+    let p_from = if from == "" { `time::group(${month} - 1d, 'month')` } else { `d'${from}T00:00:00Z'` };
+    let p_to = if to == "" { month } else { `(d'${to}T00:00:00Z' + 1d)` };
+    let group = rid.call("group");
+    let vehicle = rid.call("vehicle");
+    let vf = |v, g| `('${vehicle}' = '' OR <string> ${v} = '${vehicle}') AND ('${group}' = '' OR <string> ${g} = '${group}' OR string::starts_with(${g}.path ?? '', ((SELECT VALUE path FROM vehicle_group WHERE <string> id = '${group}')[0] ?? '~') + ' / '))`;
+    // ---- this report ----
+    let read = "SELECT ⟨value⟩, date FROM meter_entry WHERE vehicle = $parent.vehicle AND void = false AND is_secondary = false";
+    let span = "date >= $parent.pf AND date < $parent.pt";
+    let grid = surreal::select()
+      .from(surreal::expr(`(SELECT id AS vehicle, name AS vehicle_name, group, group.path ?? group.name AS group_name, meter_unit, ${p_from} AS pf, ${p_to} AS pt FROM vehicle WHERE ${vf.call("id", "group")} AND (archived_at = NONE OR archived_at = NULL OR archived_at >= ${p_from}))`))
+      .field("vehicle").field("vehicle_name").field("group").field("group_name").field("meter_unit")
+      .expression(surreal::expr(`(${read} AND ${span} ORDER BY date DESC, ⟨value⟩ DESC LIMIT 1)[0]`).alias("e"))
+      .expression(surreal::expr(`(${read} AND date < $parent.pf ORDER BY date DESC, ⟨value⟩ DESC LIMIT 1)[0] ?? (${read} AND ${span} ORDER BY date ASC, ⟨value⟩ ASC LIMIT 1)[0]`).alias("s"))
+      .expression(surreal::expr(`count((SELECT VALUE id FROM meter_entry WHERE vehicle = $parent.vehicle AND void = false AND is_secondary = false AND ${span}))`).alias("readings"));
+    let both = "e != NONE AND s != NONE";
+    let dist = `(IF ${both} THEN e.⟨value⟩ - s.⟨value⟩ ELSE 0 END)`;
+    let days = `(IF ${both} THEN math::max([1, duration::days(e.date - s.date)]) ELSE 1 END)`;
+    surreal::select()
+      .from(grid.subquery())
+      .expression(surreal::fx("type::record", [surreal::expr("'report_utilisation'"), surreal::expr("<string> vehicle")]).alias("id"))
+      .field("vehicle").field("vehicle_name").field("group").field("group_name").field("meter_unit")
+      .expression(surreal::expr("s.⟨value⟩").alias("start_value"))
+      .expression(surreal::expr("s.date").alias("start_date"))
+      .expression(surreal::expr("e.⟨value⟩").alias("end_value"))
+      .expression(surreal::expr("e.date").alias("end_date"))
+      .expression(surreal::expr(dist).alias("distance"))
+      .expression(surreal::expr(days).alias("days"))
+      .expression(surreal::expr(`math::round(${dist} / ${days} * 10) / 10`).alias("per_day"))
+      .field("readings")
+      .order_by(surreal::ident("vehicle_name"), "asc")

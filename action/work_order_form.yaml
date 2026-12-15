@@ -22,5 +22,9 @@ form:
     - { name: technician, widget: dropdown, references: contact, label: Technician, required: false }
     - { name: hours, type: float, label: Labour hours, required: false }
     - { name: rate, type: float, label: Hourly rate, required: false }
-    - { name: part, type: string, label: Part, required: false }
+    - { name: part, type: string, label: Part (free text), required: false }
     - { name: part_cost, type: float, label: Part cost, required: false }
+    # chunk 10: a part from the catalogue, taken from a location's stock
+    - { name: catalogue_part, widget: dropdown, references: part, label: Catalogue part, required: false }
+    - { name: stock, widget: dropdown, references: part_stock, label: From location, required: false }
+    - { name: part_quantity, type: float, label: Part quantity, required: false }

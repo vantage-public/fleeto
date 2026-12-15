@@ -1,0 +1,127 @@
+# yaml-language-server: $schema=./table-schema-1.json
+# A purchase order to a parts vendor, shipped to one part location: draft → ordered → partly
+# received → received, or closed / cancelled. Subtotal is a roll-up of its lines; discount, tax
+# and total use 06's formula, plus shipping. Written only through the purchase order actions.
+# Fleeto's own numbers count up from 10001; imported ones keep Fleetio's.
+# agents/chunks/10-parts/notes/purchase-orders.md
+datasource: fleeto
+title: Purchase order
+columns:
+  id: { type: string, flags: [id] }
+  number: { type: int, label: Number, flags: [mandatory] }
+  title:
+    type: string
+    label: Purchase order
+    flags: [title]
+    expr: 'surreal::expr("string::concat(''PO-'', <string> number, '' · '', vendor.name ?? '''')")'
+  vendor: { type: string, flags: [mandatory], references: { table: vendor, kind: has_one, name: vendor } }
+  vendor.name: { type: string, label: Vendor }
+  location: { type: string, label: Ship to, flags: [mandatory], references: { table: part_location, kind: has_one, name: location } }
+  location.name: { type: string, label: Ship to }
+  status: { type: string, flags: [mandatory], enum: [draft, ordered, partial, received, closed, cancelled], default: draft }
+  description: { type: string, flags: [searchable] }
+  reference: { type: string, label: Vendor reference, flags: [searchable] }
+  expected_at: { type: date, label: Expected }
+  ordered_at: { type: timestamp, label: Ordered, time_precision: minutes }
+  received_at: { type: timestamp, label: Received, time_precision: minutes }
+  closed_at: { type: timestamp, label: Closed, time_precision: minutes }
+  ordered_by: { type: string, label: Ordered by, references: { table: contact, kind: has_one, name: ordered_by } }
+  created_by: { type: string, label: Created by, references: { table: contact, kind: has_one, name: created_by } }
+  created_by_name:
+    type: string
+    label: Created by
+    expr: 'surreal::expr("array::join(array::filter([created_by.first_name, created_by.last_name], |$v| $v != NONE AND $v != NULL), '' '')")'
+  discount_type: { type: string, label: Discount as, enum: [percent, fixed], default: percent }
+  discount_value: { type: float, label: Discount, default: 0 }
+  tax_type: { type: string, label: Tax as, enum: [percent, fixed], default: percent }
+  tax_value: { type: float, label: Tax, default: 0 }
+  shipping: { type: float, label: Shipping, unit: { currency: "€" }, default: 0 }
+  subtotal: { type: float, label: Subtotal, unit: { currency: "€" }, rollup: { relation: lines, op: sum, column: amount } }
+  discount_amount:
+    type: float
+    label: Discount amount
+    unit: { currency: "€" }
+    expr: |
+      {
+        let s = "math::sum((SELECT VALUE amount FROM purchase_order_line WHERE purchase_order = $parent.id))";
+        surreal::expr(`IF discount_type = 'fixed' THEN discount_value ?? 0 ELSE math::round(${s} * (discount_value ?? 0)) / 100 END`)
+      }
+  tax_amount:
+    type: float
+    label: Tax amount
+    unit: { currency: "€" }
+    expr: |
+      {
+        let s = "math::sum((SELECT VALUE amount FROM purchase_order_line WHERE purchase_order = $parent.id))";
+        let d = `(IF discount_type = 'fixed' THEN discount_value ?? 0 ELSE math::round(${s} * (discount_value ?? 0)) / 100 END)`;
+        surreal::expr(`IF tax_type = 'fixed' THEN tax_value ?? 0 ELSE math::round((${s} - ${d}) * (tax_value ?? 0)) / 100 END`)
+      }
+  total:
+    type: float
+    label: Total
+    unit: { currency: "€" }
+    expr: |
+      {
+        let s = "math::sum((SELECT VALUE amount FROM purchase_order_line WHERE purchase_order = $parent.id))";
+        let d = `(IF discount_type = 'fixed' THEN discount_value ?? 0 ELSE math::round(${s} * (discount_value ?? 0)) / 100 END)`;
+        let x = `(IF tax_type = 'fixed' THEN tax_value ?? 0 ELSE math::round((${s} - ${d}) * (tax_value ?? 0)) / 100 END)`;
+        surreal::expr(`${s} - ${d} + ${x} + (shipping ?? 0)`)
+      }
+  part_names:
+    type: string
+    label: Parts
+    expr: 'surreal::expr("array::join((SELECT VALUE part.number FROM purchase_order_line WHERE purchase_order = $parent.id ORDER BY position), '', '')")'
+  part_ids:
+    type: string
+    label: Part ids
+    expr: 'surreal::expr("array::join((SELECT VALUE <string> part FROM purchase_order_line WHERE purchase_order = $parent.id), '','')")'
+  search_text:
+    type: string
+    label: Search
+    expr: 'surreal::expr("string::lowercase(string::concat(''po-'', <string> number, '' '', vendor.name ?? '''', '' '', reference ?? '''', '' '', description ?? ''''))")'
+  source: { type: string, enum: [fleeto, fleetio], default: fleeto }
+  fleetio_id: { type: int, label: Fleetio ID }
+  fleetio_synced_at: { type: timestamp, label: Synced from Fleetio, time_precision: minutes }
+  created_at: { type: timestamp, label: Created, time_precision: minutes }
+  updated_at: { type: timestamp, label: Updated, time_precision: minutes }
+references:
+  lines: { table: purchase_order_line, kind: has_many, foreign_key: purchase_order }
+  receipts: { table: inventory_entry, kind: has_many, foreign_key: purchase_order }
+  attachments: { table: attachment, kind: has_many, foreign_key: purchase_order }
+  comments: { table: comment, kind: has_many, foreign_key: purchase_order }
+# Written only through the purchase order actions (each checks the role); the desktop is exempt.
+invariants:
+  status:
+    script: |
+      table.before_insert(|record| throw "Purchase orders are written through the purchase order actions");
+      table.before_update(|record, stored| throw "Purchase orders are written through the purchase order actions");
+      table.before_delete(|id| throw "Purchase orders are written through the purchase order actions");
+    exceptions:
+      - { type: action, name: save_purchase_order }
+      - { type: action, name: order_purchase_order }
+      - { type: action, name: receive_purchase_order }
+      - { type: action, name: close_purchase_order }
+      - { type: action, name: cancel_purchase_order }
+      - { type: action, name: delete_purchase_order }
+      - { type: action, name: import_area }
+hook:
+  normalise: |
+    import "stamp" as s;
+    if record.discount_type == () { record.discount_type = "percent"; }
+    if record.tax_type == () { record.tax_type = "percent"; }
+    if record.shipping == () { record.shipping = 0.0; }
+    if record.status == () { record.status = "draft"; }
+    s::stamp(record, op, now())
+  validate: |
+    import "service" as sv;
+    let p = sv::money_problem(record);
+    if p != "" { throw p; }
+    if record.shipping != () && record.shipping < 0.0 { throw "Shipping can't be negative"; }
+    // once ordered only the description, the vendor's reference and the expected date change
+    if op != "insert" && stored != () && stored.status != "draft" && record.source != "fleetio" {
+      for k in ["vendor", "location", "discount_type", "discount_value", "tax_type", "tax_value", "shipping"] {
+        if sv::bare(record[k]) != sv::bare(stored[k]) { throw `PO-${stored.number} is ${stored.status}; only drafts can be changed`; }
+      }
+    }
+  before_delete: |
+    if row.status != "draft" { throw `PO-${row.number} is ${row.status}; only drafts can be deleted`; }

@@ -44,6 +44,9 @@ body:
               let items = [];
               if f.hours != () { items.push(#{ kind: "labor", contact: f.technician, quantity: f.hours, unit_cost: f.rate }); }
               if f.part != () && f.part != "" { items.push(#{ kind: "part", description: f.part, quantity: 1.0, unit_cost: f.part_cost ?? 0.0 }); }
+              if f.catalogue_part != () && f.catalogue_part != "" {
+                items.push(#{ kind: "part", part: f.catalogue_part, stock: f.stock, quantity: f.part_quantity ?? 1.0 });
+              }
               a.lines = [#{ service_task: f.service_task, items: items }];
             }
             let r = actions.save_work_order(a);

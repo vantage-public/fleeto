@@ -1,0 +1,18 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# The desktop's "New purchase order" dialog (save_purchase_order) with its first line; more lines
+# are added on the web, or with "Add line" on the draft.
+kind: form
+dialog:
+  title: New purchase order
+  description: A draft to a parts vendor, shipped to one part location. Unit cost defaults to the part's.
+  confirm_label: Save draft
+form:
+  fields:
+    - { name: vendor, widget: dropdown, references: vendor }
+    - { name: location, widget: dropdown, references: part_location, label: Ship to }
+    - { name: reference, type: string, label: Vendor reference, required: false }
+    - { name: part, widget: dropdown, references: part, label: Part }
+    - { name: quantity, type: float, label: Quantity }
+    - { name: unit_cost, type: float, label: Unit cost, required: false }
+    - { name: tax_value, type: float, label: Tax (VAT) %, required: false }
+    - { name: shipping, type: float, label: Shipping, required: false }

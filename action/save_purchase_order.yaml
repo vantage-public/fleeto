@@ -1,0 +1,111 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# Creates a purchase order, or edits a draft when `id` is given: vendor (a parts vendor), ship-to
+# location, discount, tax, shipping and the lines, which replace the order's lines (a part once
+# per order; unit cost defaults to the part's). New orders are drafts numbered from 10001.
+# Admin and manager. agents/chunks/10-parts/notes/purchase-orders.md
+kind: script
+label: Save purchase order
+icon: ShoppingCart
+atomic: true
+params:
+  id: { type: string, required: false }
+  vendor: { type: string, required: false, label: Vendor }
+  location: { type: string, required: false, label: Ship to }
+  description: { type: string, required: false, label: Description }
+  reference: { type: string, required: false, label: Vendor reference }
+  expected_at: { type: string, required: false, label: Expected }
+  discount_type: { type: string, required: false, label: Discount as }
+  discount_value: { type: float, required: false, label: Discount }
+  tax_type: { type: string, required: false, label: Tax as }
+  tax_value: { type: float, required: false, label: Tax }
+  shipping: { type: float, required: false, label: Shipping }
+  # [{ part, quantity, unit_cost }]; omitted on an edit = unchanged
+  lines: { type: array, required: false, label: Lines }
+returns:
+  purchase_order: { type: string }
+  number: { type: int }
+body: |
+  import "parts" as pt;
+  import "service" as sv;
+  if !(session.is_desktop() || ["admin", "manager"].contains(session.role)) {
+    fail(`Your role (${session.role}) can't create purchase orders`);
+  }
+  let pos = table("purchase_order");
+  let lines_t = table("purchase_order_line");
+  let parts = table("part");
+  let editing = !pt::blank(args.id);
+  let old = if editing { pt::find(pos, args.id) } else { () };
+  if editing && old == () { fail("That purchase order doesn't exist"); }
+  if editing && old.status != "draft" {
+    // after ordering only the description, the vendor's reference and the expected date change
+    for k in ["vendor", "location", "discount_type", "discount_value", "tax_type", "tax_value", "shipping"] {
+      if args.contains(k) && args[k] != () && pt::bare(args[k]) != pt::bare(old[k]) { fail(`PO-${old.number} is ${old.status}; only drafts can be changed`); }
+    }
+    if args.contains("lines") && args.lines != () { fail(`PO-${old.number} is ${old.status}; only drafts can be changed`); }
+  }
+  let row = #{};
+  for k in ["vendor", "location", "description", "reference", "expected_at", "discount_type", "discount_value", "tax_type", "tax_value", "shipping"] {
+    if args.contains(k) { row[k] = if pt::blank(args[k]) { () } else { args[k] }; }
+  }
+  let merged = if editing { old + row } else { row };
+  let v = pt::find(table("vendor"), merged.vendor);
+  if v == () || v.is_parts != true || (v.archived_at != () && !(editing && pt::same(old.vendor, v.id))) { fail("Pick a parts vendor"); }
+  let loc = pt::find(table("part_location"), merged.location);
+  if loc == () { fail("Pick the part location to ship to"); }
+  if loc.archived_at != () && !(editing && pt::same(old.location, loc.id)) { fail(`${loc.name} is archived`); }
+  row.vendor = v.id;
+  row.location = loc.id;
+  if !editing {
+    if row.discount_type == () { row.discount_type = "percent"; }
+    if row.tax_type == () { row.tax_type = "percent"; }
+    if row.discount_value == () { row.discount_value = 0.0; }
+    if row.tax_value == () { row.tax_value = 0.0; }
+    if row.shipping == () { row.shipping = 0.0; }
+  }
+  let mp = sv::money_problem(if editing { old + row } else { row });
+  if mp != "" { fail(mp); }
+  if pt::num(merged.shipping) != () && pt::num(merged.shipping) < 0.0 { fail("Shipping can't be negative"); }
+  if row.expected_at != () { row.expected_at = sv::ts(row.expected_at); }
+  // lines
+  let lines = [];
+  let replace = args.contains("lines") && args.lines != ();
+  if replace {
+    let seen = #{};
+    for l in args.lines {
+      let p = pt::find(parts, l.part);
+      if p == () { fail("Pick a part for each line"); }
+      if seen.contains(pt::bare(p.id)) { fail(`${p.number} is on this order twice`); }
+      seen[pt::bare(p.id)] = true;
+      let had = editing && lines_t.where("purchase_order", old.id).where("part", p.id).count() > 0;
+      if p.archived_at != () && !had { fail(`${p.number} is archived`); }
+      let q = pt::num(l.quantity);
+      if q == () || q <= 0.0 { fail("Enter a quantity above 0"); }
+      let uc = pt::num(l.unit_cost) ?? pt::num(p.unit_cost) ?? 0.0;
+      if uc < 0.0 { fail("The unit cost can't be negative"); }
+      lines.push(#{ part: p.id, quantity: q, unit_cost: uc });
+    }
+  }
+  let id = ();
+  let number = ();
+  if editing {
+    id = old.id;
+    number = old.number;
+    pos.patch(id, row);
+  } else {
+    number = pt::next_po_number(pos);
+    row.number = number;
+    row.status = "draft";
+    if session.contact_id != () && session.contact_id != "" { row.created_by = session.contact_id; }
+    id = pos.insert(pt::compact(row));
+  }
+  if replace {
+    for l in lines_t.where("purchase_order", id).list() { lines_t.delete(l.id); }
+    let n = 0;
+    for l in lines {
+      l.purchase_order = id;
+      l.position = n;
+      lines_t.insert(l);
+      n += 1;
+    }
+  }
+  #{ purchase_order: id.to_string(), number: number }

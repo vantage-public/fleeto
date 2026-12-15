@@ -1,0 +1,45 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# Moves a quantity of a part from this location to another: two journal entries (− here, + there,
+# reason Transferred, each naming the other side); the target's stock row is made when missing.
+# Refuses a balance below zero here. Admin, manager, technician.
+# agents/chunks/10-parts/notes/inventory.md
+kind: script
+table: part_stock
+label: Transfer
+icon: RefreshCw
+atomic: true
+params:
+  id: { type: string, required: false }
+  to_location: { type: string, label: To location }
+  quantity: { type: float, label: Quantity }
+  note: { type: string, required: false, label: Note }
+returns:
+  from_entry: { type: string }
+  to_entry: { type: string }
+body: |
+  import "parts" as pt;
+  if !(session.is_desktop() || ["admin", "manager", "technician"].contains(session.role)) {
+    fail(`Your role (${session.role}) can't change stock`);
+  }
+  let t = #{ parts: table("part"), stocks: table("part_stock"), locations: table("part_location"),
+             journal: table("inventory_entry"), notifications: table("notification"), contacts: table("contact") };
+  let s = if is_def_var("row") { row } else { pt::find(t.stocks, args.id) };
+  if s == () { fail("That stock row doesn't exist"); }
+  let p = pt::find(t.parts, s.part);
+  if pt::blank(args.to_location) || pt::same(args.to_location, s.location) { fail("Pick another location"); }
+  let to = pt::find(t.locations, args.to_location);
+  if to == () { fail("That location doesn't exist"); }
+  if to.archived_at != () { fail(`${to.name} is archived`); }
+  let q = pt::num(args.quantity);
+  if q == () || q <= 0.0 { fail("Enter a quantity above 0"); }
+  let actor = if session.contact_id == () || session.contact_id == "" { () } else { session.contact_id };
+  let note = if pt::blank(args.note) { () } else { args.note };
+  let out = pt::post_entry(t, s.id, -q, "transfer", #{ reason: "inventory_reason:transferred", transfer_location: to.id,
+                                                       unit_cost: p.unit_cost, note: note }, actor);
+  if out.error != "" { fail(out.error); }
+  let target = pt::ensure_stock(t, p.id, to.id);
+  if target.error != "" { fail(target.error); }
+  let inn = pt::post_entry(t, target.stock, q, "transfer", #{ reason: "inventory_reason:transferred", transfer_location: s.location,
+                                                             unit_cost: p.unit_cost, note: note }, actor);
+  if inn.error != "" { fail(inn.error); }
+  #{ from_entry: out.entry, to_entry: inn.entry }

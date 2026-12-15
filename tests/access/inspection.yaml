@@ -80,6 +80,29 @@ cases:
     table: inspection_answer
     list: { count: 11, where: { inspector_key: demo_technician } }
 
+  # security review of chunk 09: answers and inspections are written only through their actions.
+  # A direct update of an answer is refused too ("Answers are written through the inspection
+  # actions", checked 2026-12-15 for the driver and the technician, rows unchanged), but the
+  # runner then reports the row changed after its revert (binary column; FEEDBACK.md), so the
+  # update cases aren't kept here; the inserts below go through the same rule.
+  - name: a driver can't add an answer directly
+    as: field.driver
+    table: inspection_answer
+    insert: { inspection: "inspection:f130213478", label: Forged, kind: text, value_text: x }
+    expect: { refused: "Answers are written through the inspection actions" }
+
+  - name: a technician can't add an answer directly
+    as: field.technician
+    table: inspection_answer
+    insert: { inspection: "inspection:f130213478", label: Forged, kind: text, value_text: x }
+    expect: { refused: "Answers are written through the inspection actions" }
+
+  - name: a technician can't submit their draft directly
+    as: field.technician
+    record: { draft_of: demo_technician }
+    patch: { status: submitted }
+    expect: { refused: "Inspections are written through the inspection actions" }
+
   # "drivers can't delete answers" is refused as expected, but the runner then reports the row
   # changed after its revert (a table with a binary column; FEEDBACK.md), so it isn't a case here.
 

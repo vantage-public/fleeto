@@ -181,3 +181,44 @@ bytes). A generated per-installation key (like a session secret) would avoid the
 ## `run_data_script` "no project is open yet" (2026-12-15, chunks 08/09)
 
 Several times in a row while the app was open and serving; a retry a minute later worked.
+
+## Table hooks are handed binary columns, so `put_file` over 1 MB fails (2026-12-15, chunk 11)
+
+`table("attachment").action("put_file", …)` ran the table's `normalise` hook with the row's new
+bytes in `record`, and a photo above 1 MB failed with "script exceeded its size limit" (the hook
+never touches `file`). We removed every hook from `attachment` and complete new rows in
+`lib/attachment.rhai prepare()`, called by each writer. `inspection_answer` (chunk 09) still has
+hooks, so a large imported answer photo would fail the same way. Asked for: binary columns left
+out of the `record` a hook sees (as lists leave them out), or passed as a size-only stub.
+
+## Same binary-column revert issue on `attachment` (2026-12-15, chunks 09/11)
+
+The access-test runner reports a refused update or delete on `attachment` (and on
+`inspection_answer`, security fix of 09) as "isn't as it was after the revert" although the row is
+unchanged in SurrealDB. Those cases are left out of `tests/access/attachment.yaml` and
+`inspection.yaml`; the refusals were checked by hand (rows unchanged).
+
+## Actions can't be called inside an atomic run (2026-12-15, chunk 11)
+
+`start_attachment_upload` calls `actions.sign_attachment_upload` (its own action so scenario tests
+can stub `presign_put`); with `atomic: true` that failed: "actions can't be called inside atomic".
+It now isn't atomic and deletes its pending row itself when signing fails. Stubbable helpers
+inside an atomic run (or a stub for `presign_put` itself) would keep such actions all-or-nothing.
+
+## A signed-in action can't find "who are the admins" (2026-12-15, chunk 10)
+
+The low-stock notice goes to every admin and manager, but a technician's `adjust_stock` can't
+read `app_user` ("only the `session` built-ins reach it"). We read `contact.user_role` (an
+`expr:` over `app_user`), which works live but is not computed by scenario tests, so the fixture
+states it. Asked for: a session built-in listing identities by role (ids only), for fan-out.
+
+## Scenario `db:` callbacks last one step (2026-12-15, chunk 10)
+
+A `db:` block on the first step doesn't restate `expr:` columns for later steps; every step that
+reads one repeats it (`db: *anchor`). A scenario- or file-level `db:` would say it once.
+
+## Cmd table conditions are also applied as row filters (2026-12-15, chunks 10/11)
+
+`table("fleetio_part").where("detail", true)` passed the condition to the cmd script and then
+dropped every row, because the rows have no `detail` column. A condition the script consumed
+(a flag, an output path) has to be echoed into each row or it filters everything out.

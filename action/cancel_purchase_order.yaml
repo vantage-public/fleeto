@@ -1,0 +1,23 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# Cancels a draft or ordered purchase order before anything arrived. Admin and manager.
+# agents/chunks/10-parts/notes/purchase-orders.md
+kind: script
+table: purchase_order
+label: Cancel order
+icon: Ban
+when: 'row.status == "draft" || row.status == "ordered"'
+params:
+  id: { type: string, required: false }
+returns:
+  status: { type: string }
+body: |
+  import "parts" as pt;
+  if !(session.is_desktop() || ["admin", "manager"].contains(session.role)) {
+    fail(`Your role (${session.role}) can't cancel purchase orders`);
+  }
+  let pos = table("purchase_order");
+  let po = if is_def_var("row") { row } else { pt::find(pos, args.id) };
+  if po == () { fail("That purchase order doesn't exist"); }
+  if po.status != "draft" && po.status != "ordered" { fail(`PO-${po.number} is ${po.status}; it can't be cancelled`); }
+  pos.patch(po.id, #{ status: "cancelled", closed_at: now() });
+  #{ status: "cancelled" }

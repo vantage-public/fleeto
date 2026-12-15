@@ -1,0 +1,36 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# Uploads a file from the desktop (a picked file, no signed URL): stores it as ready, makes the
+# thumbnail and the main photo as a browser upload does. Desktop only.
+# agents/chunks/11-documents/notes/attachments.md
+kind: script
+label: Upload file
+icon: FilePlus
+returns:
+  id: { type: string }
+body: |
+  import "attachment" as at;
+  if !session.is_desktop() { fail("Files are uploaded this way on the desktop only"); }
+  let f = actions.upload_attachment_form();
+  let sc = at::subject_column(f.subject);
+  if sc.error != "" { fail(sc.error); }
+  let subject = at::find(table(sc.column), f.subject);
+  if subject == () { fail(`No such record: ${f.subject}`); }
+  let file = f.file;
+  let ct = if file.content_type == () { "application/octet-stream" } else { file.content_type.to_lower() };
+  if !at::accepted_types().contains(ct) { fail("This file type isn't accepted. Use a photo, a PDF, an Office document or a text file."); }
+  if file.size > at::max_size() { fail("Files up to 20 MB"); }
+  let files = table("attachment");
+  let row = #{ name: file.name, content_type: ct, size: file.size, state: "pending", uploaded_at: now(), source: "fleeto" };
+  row[sc.column] = subject.id;
+  if !at::blank(f.description) { row.description = f.description; }
+  let p = at::prepare(table(sc.column), row);
+  if p.error != "" { fail(p.error); }
+  let id = files.insert(p.row);
+  files.action("put_file", #{ id: id, column: "file", path: file.path });
+  let r = at::finish(files, id);
+  if r.error != "" { fail(r.error); }
+  if r.needs_thumb {
+    try { actions.render_thumbnail(#{ id: id.to_string() }); } catch (e) { }
+  }
+  toast(`${file.name} uploaded`);
+  #{ id: id.to_string() }

@@ -6,6 +6,8 @@ columns:
   id: { type: string, flags: [id] }
   area: { type: string, flags: [mandatory, title, searchable] }
   scope: { type: string, label: Scope }
+  # chunk 12: a full re-import (every record read again); older runs read as not full
+  full: { type: bool, label: Full, default: false }
   started_at: { type: timestamp, label: Started, time_precision: seconds }
   finished_at: { type: timestamp, label: Finished, time_precision: seconds }
   status: { type: string, enum: [running, ok, partial, failed], default: running }

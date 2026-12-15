@@ -1,0 +1,318 @@
+# Parts, inventory and purchase orders (agents/chunks/10-parts/notes/parts-and-locations.md,
+# inventory.md, purchase-orders.md).
+# Stock is the journal: part_stock.on_hand and allocated are rollups (computed by the runner);
+# `available`, `needs_reorder` and the purchase order's discount / tax / total are SurrealDB
+# `expr:` columns, restated by the `db:` callbacks below with the notes' formulas.
+# Units: FLT-OIL-5W30 is kept in litres; messages print "L".
+fixtures: parts
+vars:
+  admin: { record: contact, id: "contact:admin" }
+  mira: { record: contact, id: "contact:mira" }
+  alice: { record: contact, id: "contact:alice" }
+  oil: { record: part, id: "part:oil" }
+  filter: { record: part, id: "part:filter" }
+  oil_main: { record: part_stock, id: "part_stock:oil_main" }
+  oil_van: { record: part_stock, id: "part_stock:oil_van" }
+  filter_main: { record: part_stock, id: "part_stock:filter_main" }
+  oil_main_entries: { vista: inventory_entry, where: { stock: $oil_main } }
+  oil_van_entries: { vista: inventory_entry, where: { stock: $oil_van } }
+  low_stock: { vista: notification, where: { kind: part_low_stock } }
+
+scenarios:
+  parts:
+    session: { app: fleeto, role: manager, contact_id: $mira, user_name: "Mira Berzina" }
+    clock: 2026-12-15T09:00:00Z
+    steps:
+      - step: The manager adds a wiper blade stocked at the main shop and in the van
+        # callbacks last one step: the steps that read `available` / `needs_reorder` repeat them
+        db: &restate_stock |
+          fn restate_stock() {
+            for s in table("part_stock").list() {
+              let on_hand = if s.on_hand == () { 0.0 } else { s.on_hand };
+              let allocated = if s.allocated == () { 0.0 } else { s.allocated };
+              set("part_stock", s.id, #{
+                available: on_hand - allocated,
+                needs_reorder: s.active && s.reorder_point != () && on_hand <= s.reorder_point,
+              });
+            }
+          }
+          db.ensures("inventory_entry", |e, id| restate_stock());
+          db.ensures("work_order_item", |i, id| restate_stock());
+        do:
+          action: save_part
+          args:
+            number: "FLT-WIPER-24"
+            description: "Wiper blade 24 in"
+            unit: each
+            unit_cost: 9.9
+            locations:
+              - { location: "part_location:main", aisle: "B", row: "1", bin: "4", reorder_point: 2.0, max_quantity: 6.0 }
+              - { location: "part_location:van" }
+        assert:
+          - table("part").get(result.part).number == "FLT-WIPER-24"
+          - table("part_stock").where("part", result.part).count() == 2
+          - table("part_stock").where("part", result.part).where("location", "part_location:main").first().reorder_point == 2.0
+          # a new part has no stock until something is booked in
+          - table("inventory_entry").where("part", result.part).count() == 0
+        what_if: [duplicate-number]
+
+      - step: The manager counts the oil at the main shop and finds 10 L instead of 12 L
+        do: { record: $oil_main, action: adjust_stock, args: { mode: count, counted: 10.0 } }
+        assert:
+          - result.on_hand == 10.0
+          - oil_main.on_hand == 10.0
+          - oil_main_entries.where("kind", "count").first().quantity == -2.0
+          - oil_main_entries.where("kind", "count").first().balance_after == 10.0
+          # a count needs no reason from the user: it is "Checked Inventory"
+          - oil_main_entries.where("kind", "count").first().reason == "inventory_reason:checked"
+          - oil_main_entries.where("kind", "count").first().created_by == mira.id
+          - oil.on_hand == 10.0
+
+      - step: 3 L were spilled (broken); the stock stays above the reorder point
+        db: *restate_stock
+        do: { record: $oil_main, action: adjust_stock, args: { mode: change, quantity: -3.0, reason: "inventory_reason:broken", note: "Canister cracked" } }
+        assert:
+          - oil_main.on_hand == 7.0
+          - oil_main.needs_reorder == false
+          - low_stock.count() == 0
+        # a what-if replaces the step naming it: these need the count of the step before
+        what_if: [change-without-reason, count-unchanged, below-zero]
+
+      - step: 2 L more are lost, which brings the oil down to its reorder point of 5 L
+        db: *restate_stock
+        do: { record: $oil_main, action: adjust_stock, args: { mode: change, quantity: -2.0, reason: "inventory_reason:lost" } }
+        assert:
+          - oil_main.on_hand == 5.0
+          - oil_main.needs_reorder == true
+          # admins and managers hear about it, except the manager who caused it
+          - low_stock.where("recipient", admin.id).count() == 1
+          - low_stock.where("recipient", mira.id).count() == 0
+          - low_stock.where("recipient", admin.id).first().part_stock == oil_main.id
+          - low_stock.where("recipient", admin.id).first().title == "FLT-OIL-5W30 is low at Fleeto Main Shop"
+
+      - step: The manager moves 2 L to the van; the main shop is already low, so nobody is told again
+        do: { record: $oil_main, action: transfer_stock, args: { to_location: "part_location:van", quantity: 2.0 } }
+        assert:
+          - oil_main.on_hand == 3.0
+          - oil_van.on_hand == 2.0
+          - oil_main_entries.where("kind", "transfer").first().quantity == -2.0
+          - oil_main_entries.where("kind", "transfer").first().transfer_location == "part_location:van"
+          - oil_van_entries.where("kind", "transfer").first().quantity == 2.0
+          - oil_van_entries.where("kind", "transfer").first().transfer_location == "part_location:main"
+          - oil_van_entries.where("kind", "transfer").first().reason == "inventory_reason:transferred"
+          # crossing the reorder point notifies once; going further down doesn't
+          - low_stock.count() == 1
+        what_if: [transfer-to-same-location]
+
+      - step: Alice opens a work order for an oil change with 2 L from the van; saving only allocates
+        db: *restate_stock
+        as: { app: fleeto, role: technician, contact_id: $alice, user_name: "Alice Rolfson" }
+        do:
+          action: save_work_order
+          args:
+            vehicle: "vehicle:truck"
+            lines:
+              - service_task: "service_task:oil"
+                items:
+                  # no unit cost given: the part's 8.50
+                  - { kind: part, part: "part:oil", stock: "part_stock:oil_van", quantity: 2.0 }
+        assert:
+          - table("work_order_item").where("work_order", result.work_order).first().unit_cost == 8.5
+          - table("work_order_item").where("work_order", result.work_order).first().amount == 17.0
+          - table("work_order_item").where("work_order", result.work_order).first().consumed == false
+          - oil_van.on_hand == 2.0
+          - oil_van.allocated == 2.0
+          - oil_van.available == 0.0
+          - oil_van_entries.where("kind", "work_order").count() == 0
+        vars:
+          job: { record: work_order, from: result.work_order }
+        what_if: [location-without-the-part]
+
+      - step: Alice completes the work order; the 2 L leave the van's stock
+        as: { app: fleeto, role: technician, contact_id: $alice, user_name: "Alice Rolfson" }
+        clock: +2h
+        do: |
+          actions.complete_work_order(job)
+        assert:
+          - oil_van.on_hand == 0.0
+          - oil_van.allocated == 0.0
+          - oil_van_entries.where("kind", "work_order").first().quantity == -2.0
+          - oil_van_entries.where("kind", "work_order").first().reason == "inventory_reason:used"
+          - oil_van_entries.where("kind", "work_order").first().work_order == job.id
+          - oil_van_entries.where("kind", "work_order").first().unit_cost == 8.5
+          - table("work_order_item").where("work_order", job.id).first().consumed == true
+          - table("work_order_item").where("work_order", job.id).first().inventory_entry == oil_van_entries.where("kind", "work_order").first().id
+          # the van has no reorder point: no alert
+          - low_stock.count() == 1
+          - oil.on_hand == 3.0
+        what_if: [not-enough-at-completion]
+
+  duplicate-number:
+    steps:
+      - step: Someone adds another part with the oil's number
+        do: { action: save_part, args: { number: "FLT-OIL-5W30", unit: litre, unit_cost: 9.0 } }
+        fails: "Part number FLT-OIL-5W30 is already used"
+
+  count-unchanged:
+    steps:
+      - step: The same count is entered a second time
+        do: { record: $oil_main, action: adjust_stock, args: { mode: count, counted: 10.0 } }
+        fails: "The count matches the stock"
+
+  below-zero:
+    steps:
+      - step: Someone books out 20 L when only 10 L are there
+        do: { record: $oil_main, action: adjust_stock, args: { mode: change, quantity: -20.0, reason: "inventory_reason:used" } }
+        fails: "Only 10 L of FLT-OIL-5W30 at Fleeto Main Shop"
+
+  change-without-reason:
+    steps:
+      - step: Someone removes stock without saying why
+        do: { record: $oil_main, action: adjust_stock, args: { mode: change, quantity: -1.0 } }
+        fails: "Pick a reason"
+
+  transfer-to-same-location:
+    steps:
+      - step: The manager picks the main shop as the target too
+        do: { record: $oil_main, action: transfer_stock, args: { to_location: "part_location:main", quantity: 1.0 } }
+        fails: "Pick another location"
+
+  location-without-the-part:
+    steps:
+      - step: Alice takes the oil from the filter's shelf
+        as: { app: fleeto, role: technician, contact_id: $alice, user_name: "Alice Rolfson" }
+        do:
+          action: save_work_order
+          args:
+            vehicle: "vehicle:truck"
+            lines: [ { service_task: "service_task:oil", items: [ { kind: part, part: "part:oil", stock: "part_stock:filter_main", quantity: 1.0 } ] } ]
+        fails: "doesn't stock FLT-OIL-5W30"
+
+  not-enough-at-completion:
+    steps:
+      - step: Alice opens a second job that needs 3 L from the van, where only 2 L are left
+        as: { app: fleeto, role: technician, contact_id: $alice, user_name: "Alice Rolfson" }
+        do:
+          action: save_work_order
+          args:
+            vehicle: "vehicle:truck"
+            lines: [ { service_task: "service_task:oil", items: [ { kind: part, part: "part:oil", stock: "part_stock:oil_van", quantity: 3.0 } ] } ]
+        assert:
+          # allocating more than is there is allowed: the form only warns
+          - oil_van.allocated == 5.0
+        vars:
+          big_job: { record: work_order, from: result.work_order }
+      - step: Completing it is refused and nothing is written
+        as: { app: fleeto, role: technician, contact_id: $alice, user_name: "Alice Rolfson" }
+        do: |
+          actions.complete_work_order(big_job)
+        fails: "Only 2 L of FLT-OIL-5W30 at Fleeto Van Stock"
+
+  purchase-order:
+    session: { app: fleeto, role: manager, contact_id: $mira, user_name: "Mira Berzina" }
+    clock: 2026-12-16T09:00:00Z
+    steps:
+      - step: The manager drafts an order for 10 L of oil and 4 filters from Riga Auto Parts
+        db: |
+          fn restate_po() {
+            for p in table("purchase_order").list() {
+              let sub = 0.0;
+              for l in table("purchase_order_line").where("purchase_order", p.id).list() { sub += l.amount; }
+              let disc = if p.discount_type == "fixed" { p.discount_value } else { (sub * p.discount_value).round() / 100.0 };
+              let tax = if p.tax_type == "fixed" { p.tax_value } else { ((sub - disc) * p.tax_value).round() / 100.0 };
+              set("purchase_order", p.id, #{ discount_amount: disc, tax_amount: tax, total: sub - disc + tax + p.shipping });
+            }
+          }
+          db.ensures("purchase_order_line", |l, id| restate_po());
+        do:
+          action: save_purchase_order
+          args:
+            vendor: "vendor:rigaparts"
+            location: "part_location:main"
+            reference: "RAP-5521"
+            discount_type: percent
+            discount_value: 0.0
+            tax_type: percent
+            tax_value: 21.0
+            shipping: 5.0
+            lines:
+              - { part: "part:oil", quantity: 10.0, unit_cost: 8.0 }
+              # no unit cost: the part's 12.50
+              - { part: "part:filter", quantity: 4.0 }
+        assert:
+          - result.number == 10001
+          - table("purchase_order").get(result.purchase_order).status == "draft"
+          - table("purchase_order").get(result.purchase_order).created_by == mira.id
+          - table("purchase_order").get(result.purchase_order).subtotal == 130.0
+          - table("purchase_order").get(result.purchase_order).tax_amount == 27.3
+          - table("purchase_order").get(result.purchase_order).total == 162.3
+        vars:
+          po: { record: purchase_order, from: result.purchase_order }
+        what_if: [fuel-vendor]
+
+      - step: The manager sends it and marks it as ordered
+        do: { record: $po, action: order_purchase_order }
+        assert:
+          - po.status == "ordered"
+          - po.ordered_by == mira.id
+          - po.ordered_at != ()
+          # nothing is in stock until it arrives
+          - oil_main.on_hand == 12.0
+        what_if: [receive-draft]
+
+      - step: Alice books in the 6 L that arrived first
+        as: { app: fleeto, role: technician, contact_id: $alice, user_name: "Alice Rolfson" }
+        clock: +1d
+        do: { record: $po, action: receive_purchase_order, args: { lines: [ { part: "part:oil", quantity: 6.0 } ] } }
+        assert:
+          - result.status == "partial"
+          - po.status == "partial"
+          - oil_main.on_hand == 18.0
+          - oil_main_entries.where("kind", "purchase_order").first().quantity == 6.0
+          - oil_main_entries.where("kind", "purchase_order").first().reason == "inventory_reason:received"
+          - oil_main_entries.where("kind", "purchase_order").first().purchase_order == po.id
+          - table("purchase_order_line").where("purchase_order", po.id).where("part", "part:oil").first().received_quantity == 6.0
+          # the last price paid becomes the part's unit cost
+          - oil.unit_cost == 8.0
+        what_if: [edit-ordered]
+
+      - step: The rest arrives; receiving without lines books in everything still open
+        as: { app: fleeto, role: technician, contact_id: $alice, user_name: "Alice Rolfson" }
+        clock: +1d
+        do: { record: $po, action: receive_purchase_order, args: {} }
+        assert:
+          - po.status == "received"
+          - po.received_at != ()
+          - oil_main.on_hand == 22.0
+          - filter_main.on_hand == 7.0
+          - table("purchase_order_line").where("purchase_order", po.id).where("part", "part:filter").first().received_quantity == 4.0
+          - filter.unit_cost == 12.5
+        what_if: [over-receive]
+
+  fuel-vendor:
+    steps:
+      - step: The manager picks the fuel station as the vendor
+        do: { action: save_purchase_order, args: { vendor: "vendor:shell", location: "part_location:main", lines: [ { part: "part:oil", quantity: 1.0 } ] } }
+        fails: "Pick a parts vendor"
+
+  receive-draft:
+    steps:
+      - step: Alice tries to book in the draft
+        as: { app: fleeto, role: technician, contact_id: $alice, user_name: "Alice Rolfson" }
+        do: { record: $po, action: receive_purchase_order, args: {} }
+        fails: "Order PO-10001 before receiving it"
+
+  edit-ordered:
+    steps:
+      - step: The manager changes a quantity after ordering
+        as: { app: fleeto, role: manager, contact_id: $mira, user_name: "Mira Berzina" }
+        do: |
+          actions.save_purchase_order(#{ id: po.id, vendor: "vendor:rigaparts", location: "part_location:main", lines: [#{ part: "part:oil", quantity: 20.0 }] })
+        fails: "only drafts can be changed"
+
+  over-receive:
+    steps:
+      - step: Alice books in 5 L where only 4 L are still to come
+        as: { app: fleeto, role: technician, contact_id: $alice, user_name: "Alice Rolfson" }
+        do: { record: $po, action: receive_purchase_order, args: { lines: [ { part: "part:oil", quantity: 5.0 } ] } }
+        fails: "Only 4 L of FLT-OIL-5W30 are still to receive"

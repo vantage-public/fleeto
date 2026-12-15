@@ -299,3 +299,14 @@ changed. Lists, photos and who sees which inspection: `run_data_script`, the web
   step, so the acknowledgement it needed didn't happen); the driver what-if names its `as:`.
 - Imported: 3 submissions (24 answers, 4 failures, 3 linked to issues #31–#33), 1 form rebuilt
   with 8 items, 1 active schedule (19 inactive Fleetio rows skipped).
+- Security fix (review, during chunk 11): inspections and answers are server-owned. Each table
+  has its own write rule (on `draft_of`) refusing a direct insert or update for every role but
+  admin ("Answers are written through the inspection actions", "Inspections are written through
+  the inspection actions"); the inspection actions that check role and ownership are its
+  exceptions (start_inspection, save_answer, start/confirm_answer_upload, submit_inspection,
+  discard_inspection, acknowledge_failure, create_issue_from_failure, save/delete_inspection_item
+  for answers, pull_vehicle, and 11's download_answer_photo). Reads stay with the datasource rule.
+  Access tests cover the inserts and the technician's direct submit; the scenario's "can't
+  change a submitted inspection" now checks both refusals. `inspection_item` (form settings,
+  office only) and `renewal` (office only; technicians and drivers can't write) keep the
+  datasource rule, as every other office table: the API serves them read-only.

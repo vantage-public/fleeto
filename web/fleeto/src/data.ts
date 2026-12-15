@@ -19,7 +19,15 @@ import type {
   VehicleAssignments,
   Vehicles,
   WorkOrders,
+  Parts,
+  PartStocks,
+  InventoryEntries,
+  PurchaseOrders,
+  PurchaseOrderLines,
+  WorkOrderItems,
 } from "./vantage.gen";
+import type { EntryRow, PartRow, PartUseRow, StockRow } from "./components/Parts";
+import type { PoLineRow, PoRow } from "./components/PurchaseOrders";
 import type { ServiceEntryRow, WorkOrderRow } from "./components/Service";
 import type { NotificationRow, ReminderRow } from "./components/Reminders";
 import type { FuelRow } from "./components/FuelTable";
@@ -55,6 +63,7 @@ export function vehicleRow(v: Vehicles): VehicleRow {
     archived: v.is_archived === true,
     operator: v.current_operator_name,
     operatorId: v.current_operator,
+    photo: v.photo,
   };
 }
 
@@ -71,6 +80,7 @@ export function contactRow(c: Contacts): ContactRow {
     userRole: c.user_role,
     vehicles: c.current_vehicles,
     archived: c.is_archived === true,
+    photo: c.photo,
   };
 }
 
@@ -346,5 +356,116 @@ export function areaRow(a: ImportAreas): AreaRow {
     updated: a.last_updated,
     failed: a.last_failed,
     message: a.last_message,
+  };
+}
+
+// ---------- chunk 10 ----------
+export function partRow(p: Parts): PartRow {
+  return {
+    id: p.id,
+    number: p.number,
+    description: p.description,
+    category: p["category.name"],
+    manufacturer: p["manufacturer.name"],
+    mfrNumber: p.manufacturer_part_number,
+    unit: p.unit,
+    unitCost: p.unit_cost,
+    onHand: p.on_hand,
+    value: p.inventory_value,
+    photo: p.photo,
+    archived: p.is_archived === true,
+    lowCount: p.low_count,
+  };
+}
+
+export function stockRow(s: PartStocks): StockRow {
+  return {
+    id: s.id,
+    partId: s.part.id ?? null,
+    partNumber: s["part.number"],
+    description: s["part.description"],
+    unit: s["part.unit"],
+    unitCost: s["part.unit_cost"],
+    locationId: s.location.id ?? null,
+    location: s["location.name"],
+    place: s.place_label,
+    onHand: s.on_hand,
+    allocated: s.allocated,
+    available: s.available,
+    reorder: s.reorder_point,
+    max: s.max_quantity,
+    low: s.needs_reorder === true,
+    suggested: s.suggested_order,
+    active: s.active !== false,
+  };
+}
+
+export function entryRow(e: InventoryEntries): EntryRow {
+  return {
+    id: e.id,
+    at: e.occurred_at,
+    location: e["location.name"],
+    kind: e.kind,
+    reason: e["reason.name"],
+    quantity: e.quantity,
+    balance: e.balance_after,
+    unit: e["part.unit"],
+    partId: e.part.id ?? null,
+    partNumber: e["part.number"],
+    woId: e.work_order.id ?? null,
+    woNumber: e["work_order.number"],
+    poId: e.purchase_order.id ?? null,
+    poNumber: e["purchase_order.number"],
+    transferWith: e["transfer_location.name"],
+    note: e.note,
+    by: e.created_by_name || null,
+  };
+}
+
+export function partUseRow(i: WorkOrderItems): PartUseRow {
+  return {
+    id: i.id,
+    woId: i.work_order.id ?? null,
+    woNumber: i["work_order.number"],
+    vehicle: i.vehicle_name,
+    issuedAt: i["work_order.issued_at"],
+    location: i.location_name || null,
+    quantity: i.quantity,
+    unit: i["part.unit"],
+    unitCost: i.unit_cost,
+    amount: i.amount,
+    consumed: i.consumed === true,
+    completed: i.wo_completed === true,
+  };
+}
+
+export function poRow(p: PurchaseOrders): PoRow {
+  return {
+    id: p.id,
+    number: p.number,
+    status: p.status,
+    location: p["location.name"],
+    vendor: p["vendor.name"],
+    parts: p.part_names,
+    description: p.description,
+    createdBy: p.created_by_name || null,
+    createdAt: p.created_at,
+    expected: p.expected_at,
+    total: p.total,
+  };
+}
+
+export function poLineRow(l: PurchaseOrderLines): PoLineRow {
+  return {
+    id: l.id,
+    partId: l.part.id ?? null,
+    partNumber: l["part.number"],
+    description: l["part.description"],
+    unit: l["part.unit"],
+    quantity: l.quantity,
+    received: l.received_quantity,
+    open: l.open_quantity,
+    unitCost: l.unit_cost,
+    amount: l.amount,
   };
 }

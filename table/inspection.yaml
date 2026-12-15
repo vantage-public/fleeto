@@ -55,8 +55,30 @@ columns:
   created_at: { type: timestamp, label: Created, time_precision: minutes }
   updated_at: { type: timestamp, label: Updated, time_precision: minutes }
 references:
+  # chunk 11: photos and documents
+  attachments: { table: attachment, kind: has_many, foreign_key: inspection }
   answers: { table: inspection_answer, kind: has_many, foreign_key: inspection }
   comments: { table: comment, kind: has_many, foreign_key: inspection }
+# Inspections are server-owned: started, answered, submitted and discarded only through their
+# actions (which check whose draft it is), so a direct insert or update is refused for every role
+# but admin (the import). Reads stay narrowed by the datasource's `id` rule. Security review of
+# chunk 09.
+invariants:
+  draft_of:
+    script: |
+      if session.role != "admin" {
+        table.before_insert(|record| throw "Inspections are written through the inspection actions");
+        table.before_update(|record, stored| throw "Inspections are written through the inspection actions");
+      }
+    exceptions:
+      - { type: action, name: start_inspection }
+      - { type: action, name: save_answer }
+      - { type: action, name: start_answer_upload }
+      - { type: action, name: confirm_answer_upload }
+      - { type: action, name: submit_inspection }
+      - { type: action, name: discard_inspection }
+      - { type: action, name: create_issue_from_failure }
+      - { type: action, name: pull_vehicle }
 hook:
   normalise: |
     import "stamp" as s;

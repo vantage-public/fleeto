@@ -1,0 +1,70 @@
+{
+  "vehicle": [
+    { "id": "vehicle:truck", "name": "TRUCK-01", "meter_unit": "km", "secondary_meter_unit": "none", "ownership": "owned", "current_meter": 50000.0, "source": "fleeto" },
+    { "id": "vehicle:van", "name": "VAN-01", "meter_unit": "km", "secondary_meter_unit": "none", "ownership": "owned", "current_meter": 20000.0, "source": "fleeto" }
+  ],
+  "contact": [
+    { "id": "contact:mira", "first_name": "Mira", "last_name": "Berzina", "is_operator": false, "is_technician": false, "is_employee": true, "source": "fleeto" },
+    { "id": "contact:jacob", "first_name": "Jacob", "last_name": "Silva", "is_operator": true, "is_technician": false, "is_employee": true, "source": "fleeto" }
+  ],
+  "app_user": [
+    { "id": "app_user:mira", "email": "mira@fleeto.test", "name": "Mira Berzina", "contact": "contact:mira", "role": "manager", "status": "active" },
+    { "id": "app_user:jacob", "email": "jacob@fleeto.test", "name": "Jacob Silva", "contact": "contact:jacob", "role": "driver", "status": "active" }
+  ],
+  "issue_priority": [
+    { "id": "issue_priority:none", "name": "No Priority", "description": "No Priority", "color": "grey", "position": 0, "is_default": true, "source": "fleeto" }
+  ],
+  "issue": [
+    { "id": "issue:f21073634", "number": 30, "vehicle": "vehicle:truck", "priority": "issue_priority:none", "summary": "FLEETO-T Wipers smearing", "status": "open", "origin": "manual", "reported_at": "2026-12-15T13:23:00Z", "reported_by": "contact:jacob", "source": "fleetio", "fleetio_id": 21073634 }
+  ],
+  "attachment": [
+    {
+      "id": "attachment:truck_photo",
+      "name": "truck-front.png",
+      "kind": "photo",
+      "content_type": "image/png",
+      "size": 225,
+      "state": "pending",
+      "vehicle": "vehicle:truck",
+      "scope_vehicle": "vehicle:truck",
+      "subject_type": "vehicle",
+      "inspector_key": "",
+      "uploaded_by": "contact:jacob",
+      "uploaded_at": "2026-12-15T10:00:00Z",
+      "file": { "$binary": "iVBORw0KGgoAAAANSUhEUgAAAHgAAABQCAIAAABd+SbeAAAAqElEQVR4nO3QAQkAIADAMJMYzMTGsoXCHTzA2Zhr60Lj+cEngQbdCjToVqBBtwINuhVo0K1Ag24FGnQr0KBbgQbdCjToVqBBtwINuhVo0K1Ag24FGnQr0KBbgQbdCjToVqBBtwINuhVo0K1Ag24FGnQr0KBbgQbdCjToVqBBtwINuhVo0K1Ag24FGnQr0KBbgQbdCjToVqBBtwINuhVo0K1Ag24FGnSrA34T4rOW9pmLAAAAAElFTkSuQmCC" },
+      "source": "fleeto"
+    },
+    {
+      "id": "attachment:truck_side",
+      "name": "truck-side.png",
+      "kind": "photo",
+      "content_type": "image/png",
+      "size": 171,
+      "state": "ready",
+      "vehicle": "vehicle:truck",
+      "scope_vehicle": "vehicle:truck",
+      "subject_type": "vehicle",
+      "inspector_key": "",
+      "uploaded_by": "contact:mira",
+      "uploaded_at": "2026-12-15T09:00:00Z",
+      "is_main": false,
+      "file": { "$binary": "iVBORw0KGgoAAAANSUhEUgAAAFAAAABQCAIAAAABc2X6AAAAcklEQVR4nO3PAQ0AIAzAsMtGPi5OMloF25zPzOuAbYbrDNcZrjNcZ7jOcJ3hOsN1husM1xmuM1xnuM5wneE6w3WG6wzXGa4zXGe4znCd4TrDdYbrDNcZrjNcZ7jOcJ3hOsN1husM1xmuM1xnuM5wneG6CyGoKg6D3b5bAAAAAElFTkSuQmCC" },
+      "source": "fleeto"
+    },
+    {
+      "id": "attachment:wiper_pdf",
+      "name": "wiper-quote.pdf",
+      "kind": "document",
+      "content_type": "application/pdf",
+      "size": 125,
+      "state": "pending",
+      "issue": "issue:f21073634",
+      "scope_vehicle": "vehicle:truck",
+      "subject_type": "issue",
+      "inspector_key": "",
+      "uploaded_by": "contact:jacob",
+      "uploaded_at": "2026-12-15T10:05:00Z",
+      "source": "fleeto"
+    }
+  ]
+}

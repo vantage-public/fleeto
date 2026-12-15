@@ -1,0 +1,31 @@
+# yaml-language-server: $schema=./page-schema-1.json
+# Inventory history (admin): the journal, newest first. Entries are never edited; a correction is
+# a new entry (Stock → Adjust stock). agents/chunks/10-parts/notes/inventory.md
+title: Inventory History
+body:
+  - kind: binder
+    name: journal
+    observe: inventory_entry
+    params:
+      allow_add: false
+      allow_edit: false
+      allow_delete: false
+      default_sort: { column: occurred_at, direction: desc }
+      filter: [part, location, kind, reason, ">=occurred_at"]
+      columns:
+        occurred_at: { label: Date, pin: true }
+        part.number: { label: Part }
+        location.name: { label: Location }
+        kind:
+          label: Kind
+          labels: { initial: Opening stock, count: Stock count, adjustment: Adjustment, transfer: Transfer, work_order: Work order, purchase_order: Purchase order }
+          color: { grey: [initial], blue: [count, transfer], warning: [adjustment], teal: [work_order], success: [purchase_order] }
+        reason.name: { label: Reason }
+        quantity: { label: Quantity, color: { success: [">0"], danger: ["<0"] } }
+        balance_after: { label: Balance }
+        unit_cost: { label: Unit cost }
+        transfer_location.name: { label: Transfer with }
+        work_order.number: { label: Work order }
+        purchase_order.number: { label: PO }
+        note: { label: Note, width: 200 }
+        created_by_name: { label: By }

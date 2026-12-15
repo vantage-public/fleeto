@@ -1,0 +1,21 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# Deletes uploads that were started more than a day ago and never confirmed (the browser was
+# closed or the PUT failed), one by one. Admin (desktop toolbar).
+# agents/chunks/11-documents/notes/attachments.md
+kind: script
+label: Clear stale uploads
+icon: Eraser
+returns:
+  deleted: { type: int }
+body: |
+  if !(session.is_desktop() || session.role == "admin") { fail("Only an admin can clear uploads"); }
+  let files = table("attachment");
+  let n = 0;
+  for a in files.where("state", "pending").list() {
+    if a.uploaded_at == () || date(a.uploaded_at) < now().add_hours(-24) {
+      files.delete(a.id);
+      n += 1;
+    }
+  }
+  toast(`${n} unfinished uploads removed`);
+  #{ deleted: n }

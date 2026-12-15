@@ -4,9 +4,11 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { observer, useAction, useRecord, useWindow } from "@vantage-ui/client/react";
 import { Archive, ArrowLeft, Pencil, Plus, RotateCcw, Search } from "lucide-react";
-import { canAddVendor, canManage, useUser } from "@/auth";
+import { canAddVendor, canManage, canService, useUser } from "@/auth";
 import { dateTime } from "@/lib/format";
-import { useDb } from "@/data";
+import { poRow, useDb } from "@/data";
+import { PoTable } from "@/components/PurchaseOrders";
+import { AttachmentsPanel } from "@/components/AttachmentsPanel";
 import type { Vendors } from "@/vantage.gen";
 import { Chips, ErrorNote, Loading, PageHeader } from "@/components/fleet";
 import { VendorTable, type VendorRow } from "@/components/VendorTable";
@@ -277,7 +279,40 @@ export const VendorProfile = observer(() => {
           </p>
         </div>
       </div>
+      {v.is_parts && canService(user) && (
+        <Card className="mt-4">
+          <CardHeader>
+            <CardTitle>Purchase orders</CardTitle>
+            {canManage(user) && !archived && (
+              <Button size="sm" variant="ghost" asChild>
+                <Link to="/purchase-orders/new">New purchase order</Link>
+              </Button>
+            )}
+          </CardHeader>
+          <VendorPurchaseOrders vendor={v.id} />
+        </Card>
+      )}
+      <div className="mt-4">
+        <AttachmentsPanel subject="vendor" id={v.id} />
+      </div>
     </div>
+  );
+});
+
+// chunk 10: the vendor's purchase orders
+const VendorPurchaseOrders = observer(({ vendor }: { vendor: string }) => {
+  const db = useDb();
+  const navigate = useNavigate();
+  const page = useWindow(db.purchase_orders.where({ vendor }).sort("number", "desc"), 0, 100);
+  return (
+    <PoTable
+      showVendor={false}
+      rows={page.items.flatMap((p) => (p ? [poRow(p)] : []))}
+      loading={!page.settled}
+      error={page.error}
+      onOpen={(r) => navigate(`/purchase-orders/${encodeURIComponent(r.id)}`)}
+      emptyText="No purchase orders with this vendor."
+    />
   );
 });
 

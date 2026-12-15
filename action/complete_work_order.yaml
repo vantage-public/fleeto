@@ -33,7 +33,8 @@ body: |
              entry_lines: table("service_entry_line"), entry_issues: table("service_entry_issue"), issues: table("issue"),
              readings: table("meter_entry"), vehicles: table("vehicle"), contacts: table("contact"),
              reminders: table("service_reminder"), comments: table("comment"), notifications: table("notification"),
-             faults: table("fault"), recalls: table("recall"), assignees: table("issue_assignee") };
+             faults: table("fault"), recalls: table("recall"), assignees: table("issue_assignee"),
+             parts: table("part"), stocks: table("part_stock"), locations: table("part_location"), journal: table("inventory_entry") };
   let actor = if session.contact_id == () || session.contact_id == "" { () } else { session.contact_id };
   let may_change = session.is_desktop() || session.role == "admin" || session.role == "manager";
   let r = sv::complete_work_order(t, wo, #{ completed_at: args.completed_at, completion_meter: args.completion_meter,

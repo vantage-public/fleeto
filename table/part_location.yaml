@@ -1,0 +1,44 @@
+# yaml-language-server: $schema=./table-schema-1.json
+# Where parts are kept: a warehouse, a shop, a van. Archived, never deleted once it has stock
+# history. agents/chunks/10-parts/notes/parts-and-locations.md
+datasource: fleeto
+title: Part location
+columns:
+  id: { type: string, flags: [id] }
+  name: { type: string, flags: [mandatory, title, searchable] }
+  description: { type: string, flags: [searchable] }
+  archived_at: { type: timestamp, label: Archived, time_precision: minutes }
+  is_archived:
+    type: bool
+    label: Archived
+    expr: 'surreal::expr("archived_at != NONE AND archived_at != NULL")'
+  part_count:
+    type: int
+    label: Parts
+    rollup: { relation: stocks, op: count, where: { active: true } }
+  source: { type: string, enum: [fleeto, fleetio], default: fleeto }
+  fleetio_id: { type: int, label: Fleetio ID }
+  fleetio_synced_at: { type: timestamp, label: Synced from Fleetio, time_precision: minutes }
+  created_at: { type: timestamp, label: Created, time_precision: minutes }
+  updated_at: { type: timestamp, label: Updated, time_precision: minutes }
+references:
+  stocks: { table: part_stock, kind: has_many, foreign_key: location }
+hook:
+  normalise: |
+    import "stamp" as s;
+    if record.name != () { let n = record.name; n.trim(); record.name = n; }
+    s::stamp(record, op, now())
+  validate: |
+    import "parts" as pt;
+    if pt::blank(record.name) { throw "Enter a name"; }
+    let same = table("part_location").where("name", record.name).first();
+    if same != () && (op == "insert" || (stored != () && stored.name != record.name)) { throw `${record.name} is already a part location`; }
+    // archiving: not while parts are still there
+    if op != "insert" && stored != () && stored.archived_at == () && record.archived_at != () && record.source != "fleetio" {
+      let left = 0.0;
+      for e in table("inventory_entry").where("location", stored.id).list() { left += pt::num(e.quantity) ?? 0.0; }
+      if left.abs() > 0.0001 { throw `Move or count out the ${pt::show(left)} parts at ${record.name} first`; }
+    }
+  before_delete: |
+    if table("inventory_entry").where("location", row.id).count() > 0 { throw "Archive it instead: it has stock history"; }
+    if table("part_stock").where("location", row.id).count() > 0 { throw "Parts are set up at this location; archive it instead"; }
