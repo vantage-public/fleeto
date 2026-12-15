@@ -11,6 +11,7 @@ import { Badge } from "./ui/card";
 import { Button } from "./ui/button";
 import { Input, Label } from "./ui/input";
 import { Table, TBody, TD, TH, THead, TR } from "./ui/table";
+import { SortTH } from "./DataTable";
 
 export interface IssueRow {
   id: string;
@@ -86,15 +87,15 @@ export function IssueTable({
         <Table>
           <THead>
             <TR>
-              <TH>Priority</TH>
-              {showVehicle && <TH>Vehicle</TH>}
-              <TH>Issue</TH>
-              <TH>Summary</TH>
-              <TH>Status</TH>
-              <TH>Source</TH>
-              <TH>Reported</TH>
+              <SortTH column="priority.position">Priority</SortTH>
+              {showVehicle && <SortTH column="vehicle.name">Vehicle</SortTH>}
+              <SortTH column="number">Issue</SortTH>
+              <SortTH column="summary">Summary</SortTH>
+              <SortTH column="status">Status</SortTH>
+              <SortTH column="origin">Source</SortTH>
+              <SortTH column="reported_at">Reported</SortTH>
               <TH>Assigned</TH>
-              <TH>Due</TH>
+              <SortTH column="due_date">Due</SortTH>
               <TH>Labels</TH>
             </TR>
           </THead>

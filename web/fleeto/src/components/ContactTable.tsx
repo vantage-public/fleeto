@@ -4,6 +4,7 @@ import { cn } from "@/lib/utils";
 import { ROLE_LABELS } from "@/lib/format";
 import { Table, TBody, TD, TH, THead, TR } from "./ui/table";
 import { Chips, Empty, ErrorNote, Loading, PersonMark } from "./fleet";
+import { SortTH } from "./DataTable";
 
 export interface ContactRow {
   id: string;
@@ -54,11 +55,11 @@ export function ContactTable({
         <Table>
           <THead>
             <TR>
-              <TH className="w-[26%]">Name</TH>
-              <TH>Email</TH>
+              <SortTH column="name" className="w-[26%]">Name</SortTH>
+              <SortTH column="email">Email</SortTH>
               <TH>Classifications</TH>
-              <TH>Group</TH>
-              <TH>User role</TH>
+              <SortTH column="group.path">Group</SortTH>
+              <SortTH column="user_role">User role</SortTH>
               <TH>Assigned vehicles</TH>
             </TR>
           </THead>

@@ -11,6 +11,7 @@ import { PageHeader, QuickFilter } from "@/components/fleet";
 import { AssignmentTable, type AssignmentRow } from "@/components/AssignmentTable";
 import { AssignmentTimeline, windowOf } from "@/components/AssignmentTimeline";
 import { AssignVehicleButton, UnassignFlow } from "@/components/AssignmentFlows";
+import { DataTable, useServerList } from "@/components/DataTable";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
@@ -34,12 +35,10 @@ export const VehicleAssignments = observer(() => {
   const where: Record<string, unknown> = {};
   if (vehicle) where.vehicle = vehicle;
   if (current) where.is_current = true;
-  // The scheduler lists vehicles A–Z; the list shows the newest first. Both orders are the server's.
-  const ordered =
-    view === "timeline"
-      ? db.vehicle_assignments.where(where).sort("vehicle.name", "asc")
-      : db.vehicle_assignments.where(where).sort("started_at", "desc");
-  const page = useWindow(ordered, 0, 500);
+  // The scheduler lists vehicles A–Z (still one window of 500: it needs a date-range filter on
+  // the API to page by period); the list is paged and sorted on the server, newest first.
+  const page = useWindow(db.vehicle_assignments.where(where).sort("vehicle.name", "asc"), 0, view === "timeline" ? 500 : 0);
+  const list = useServerList(db.vehicle_assignments.where(where), { column: "started_at", direction: "desc" }, view === "list" ? undefined : 0);
   const rows = page.items.flatMap((a) => (a ? [assignmentRow(a)] : []));
   const vehicles = useCollection(db.vehicles.where({ is_archived: false }).sort("name", "asc").limit(500)).items;
   const w = windowOf(anchor, span);
@@ -103,12 +102,14 @@ export const VehicleAssignments = observer(() => {
         {view === "timeline" ? (
           <AssignmentTimeline rows={rows} from={w.from} to={w.to} days={w.days} loading={!page.settled} error={page.error} />
         ) : (
-          <AssignmentTable
-            rows={rows}
-            loading={!page.settled}
-            error={page.error}
-            onUnassign={canManage(user) ? setUnassign : undefined}
-          />
+          <DataTable list={list} noun="assignments">
+            <AssignmentTable
+              rows={list.rows.map(assignmentRow)}
+              loading={!list.settled}
+              error={list.error}
+              onUnassign={canManage(user) ? setUnassign : undefined}
+            />
+          </DataTable>
         )}
       </div>
       {unassign && <UnassignFlow row={unassign} onClose={() => setUnassign(null)} />}

@@ -3,7 +3,8 @@
 // opens the viewer; ⋯ Download, Rename, Delete. No upload here: files always belong to a record.
 import { useState } from "react";
 import { useSearchParams } from "react-router";
-import { observer, useCollection, useWindow } from "@vantage-ui/client/react";
+import { observer, useCollection } from "@vantage-ui/client/react";
+import { DataTable, useServerList } from "@/components/DataTable";
 import { Search } from "lucide-react";
 import { useUser } from "@/auth";
 import { useDb } from "@/data";
@@ -34,8 +35,8 @@ export const DocumentList = observer(() => {
   if (by) where.uploaded_by = by;
   const term = q.trim().toLowerCase();
   if (term) where.search_text = { like: term };
-  const page = useWindow(db.attachments.where(where).sort("uploaded_at", "desc"), 0, 300);
-  const models = page.items.flatMap((a) => (a ? [a] : []));
+  const list = useServerList(db.attachments.where(where), { column: "uploaded_at", direction: "desc" });
+  const models = list.rows;
   const rows = models.map((a) => fileRow(a, user));
   const people = useCollection(db.contacts.where({ is_archived: false }).sort("first_name", "asc")).items;
   const find = (id: string) => models.find((a) => a.id === id);
@@ -67,10 +68,11 @@ export const DocumentList = observer(() => {
         </div>
       </div>
       <div className="border-y border-border bg-card md:mx-6 md:rounded-lg md:border">
+        <DataTable list={list} noun="files">
         <DocumentsTable
           rows={rows}
-          loading={!page.settled}
-          error={page.error}
+          loading={!list.settled}
+          error={list.error}
           emptyText={tab || subject || by || term ? "No files match these filters." : "No files yet. Add them on a vehicle, issue, work order or any other record."}
           onOpen={(r) => openFile(r, setViewing)}
           onRename={async (r, name, description) => {
@@ -86,6 +88,7 @@ export const DocumentList = observer(() => {
             return out.ok ? null : out.error.message;
           }}
         />
+        </DataTable>
       </div>
       <p className="px-6 py-3 text-xs text-muted-foreground">Files are added on the record they belong to.</p>
       <PhotoViewer photos={rows.filter((r) => r.kind === "photo")} current={viewing} onChange={setViewing} />

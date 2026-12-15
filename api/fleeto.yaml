@@ -437,8 +437,8 @@ entities:
     read_only: true
     params:
       columns: [title, description, color, creates_issues, vehicle_type, vehicle_type.name, group,
-        group.name, archived_at, item_count, submission_count, schedule_count, source, created_at]
-      filter: [archived_at, vehicle_type, group]
+        group.name, archived_at, is_archived, item_count, submission_count, schedule_count, source, created_at]
+      filter: [archived_at, is_archived, vehicle_type, group]
       default_sort: title
       row_actions: [copy_inspection_form, archive_inspection_form, restore_inspection_form]
 

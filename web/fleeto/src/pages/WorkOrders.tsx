@@ -2,9 +2,10 @@
 // technician's own list), a work order's page (details, resolved issues, line items, cost
 // summary, timeline; status menu with the completion dialog, Edit, Delete, Print) and the
 // new / edit form. Writes: save_work_order and the row actions; the server checks every role.
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
-import { observer, useAction, useCollection, useRecord, useWindow } from "@vantage-ui/client/react";
+import { observer, useAction, useCollection, useRecord } from "@vantage-ui/client/react";
+import { DataTable, useListKeys, useServerList } from "@/components/DataTable";
 import { ArrowLeft, Pencil, Plus, Printer, Search, Trash2 } from "lucide-react";
 import { canManage, canService, useUser } from "@/auth";
 import { timelineItem, useDb, workOrderRow } from "@/data";
@@ -67,26 +68,14 @@ export const WorkOrderList = observer(({ mine = false }: { mine?: boolean }) => 
   if (priority) where.repair_priority = priority;
   const term = q.trim().toLowerCase();
   if (term) where.search_text = { like: term };
-  const page = useWindow(db.work_orders.where(where).sort("number", "desc"), 0, 300);
-  const rows = page.items.flatMap((w) => (w ? [workOrderRow(w)] : []));
+  const list = useServerList(db.work_orders.where(where), { column: "number", direction: "desc" });
+  const rows = list.rows.map(workOrderRow);
   const vehicles = useVehicleOptions();
   const groups = useCollection(db.vehicle_groups.all).items;
   const people = useCollection(db.contacts.where({ is_archived: false }).sort("first_name", "asc")).items;
   const vendors = useCollection(db.vendors.where({ is_service: true, is_archived: false }).sort("name", "asc")).items;
 
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) {
-      const el = e.target as HTMLElement;
-      const typing = el.tagName === "INPUT" || el.tagName === "SELECT" || el.tagName === "TEXTAREA";
-      if (e.key === "/" && !typing) return (e.preventDefault(), searchBox.current?.focus());
-      if (typing && el !== searchBox.current) return;
-      if (e.key === "ArrowDown") (e.preventDefault(), setSelected((s) => Math.min(s + 1, rows.length - 1)));
-      else if (e.key === "ArrowUp") (e.preventDefault(), setSelected((s) => Math.max(s - 1, 0)));
-      else if (e.key === "Enter" && rows[selected]) navigate(`/work-orders/${encodeURIComponent(rows[selected]!.id)}`);
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  });
+  useListKeys({ list, count: rows.length, selected, setSelected, search: searchBox, onOpen: (i) => navigate(`/work-orders/${encodeURIComponent(rows[i]!.id)}`) });
 
   return (
     <div>
@@ -145,16 +134,18 @@ export const WorkOrderList = observer(({ mine = false }: { mine?: boolean }) => 
         </div>
       </div>
       <div className="border-y border-border bg-card md:mx-6 md:rounded-lg md:border">
-        <WorkOrderTable
-          rows={rows}
-          loading={!page.settled}
-          error={page.error}
-          selected={selected}
-          onOpen={(r) => navigate(`/work-orders/${encodeURIComponent(r.id)}`)}
-          emptyText="No work orders match these filters."
-        />
+        <DataTable list={list} noun="work orders">
+          <WorkOrderTable
+            rows={rows}
+            loading={!list.settled}
+            error={list.error}
+            selected={selected}
+            onOpen={(r) => navigate(`/work-orders/${encodeURIComponent(r.id)}`)}
+            emptyText="No work orders match these filters."
+          />
+        </DataTable>
       </div>
-      <p className="hidden px-6 py-3 text-xs text-muted-foreground md:block">↑ ↓ to move, Enter to open, / to search</p>
+      <p className="hidden px-6 py-3 text-xs text-muted-foreground md:block">↑ ↓ to move, Enter to open, / to search, PgUp / PgDn to turn the page</p>
     </div>
   );
 });

@@ -4,7 +4,8 @@
 // drivers: the server removes those columns, and the card says so.
 import { useMemo, useState, type ReactNode } from "react";
 import { Link, useParams } from "react-router";
-import { observer, useAction, useRecord, useWindow } from "@vantage-ui/client/react";
+import { observer, useAction, useRecord } from "@vantage-ui/client/react";
+import { DataTable, useServerList } from "@/components/DataTable";
 import { Archive, ArrowLeft, Pencil, RotateCcw, UserPlus } from "lucide-react";
 import { canManage, useUser } from "@/auth";
 import { date, dateTime, money, ROLE_LABELS } from "@/lib/format";
@@ -35,17 +36,18 @@ const country = (code: string | null) => (code ? (COUNTRIES.find((c) => c.value 
 
 const Assignments = observer(({ c, current, onUnassign }: { c: Contacts; current: boolean; onUnassign?: (r: AssignmentRow) => void }) => {
   const coll = current ? c.assignments.where({ is_current: true }) : c.assignments;
-  const page = useWindow(coll.sort("started_at", "desc"), 0, 100);
-  const rows = page.items.flatMap((a) => (a ? [assignmentRow(a)] : []));
+  const list = useServerList(coll, { column: "started_at", direction: "desc" });
   return (
-    <AssignmentTable
-      rows={rows}
-      loading={!page.settled}
-      error={page.error}
-      show="vehicle"
-      onUnassign={onUnassign}
-      emptyText={current ? "No currently active vehicle assignments" : "No vehicle assignments yet."}
-    />
+    <DataTable list={list} noun="assignments">
+      <AssignmentTable
+        rows={list.rows.map(assignmentRow)}
+        loading={!list.settled}
+        error={list.error}
+        show="vehicle"
+        onUnassign={onUnassign}
+        emptyText={current ? "No currently active vehicle assignments" : "No vehicle assignments yet."}
+      />
+    </DataTable>
   );
 });
 

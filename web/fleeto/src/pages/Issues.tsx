@@ -2,9 +2,10 @@
 // (details, resolution, faults, timeline with comments; Resolve / Close / Reopen / Delete) and the
 // report / edit form (phone first for drivers). Writes: save_issue, the issue row actions and
 // add_comment; the server checks every role.
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
-import { observer, useAction, useCollection, useRecord, useWindow } from "@vantage-ui/client/react";
+import { observer, useAction, useCollection, useRecord } from "@vantage-ui/client/react";
+import { DataTable, useListKeys, useServerList } from "@/components/DataTable";
 import { ArrowLeft, CircleCheck, CircleX, Pencil, Plus, RotateCcw, Search, Trash2 } from "lucide-react";
 import { canResolve, useUser } from "@/auth";
 import { issueRow, timelineItem, useDb } from "@/data";
@@ -56,27 +57,15 @@ export const IssueList = observer(() => {
   if (origin) where.origin = origin;
   const term = q.trim().toLowerCase();
   if (term) where.search_text = { like: term };
-  const page = useWindow(db.issues.where(where).sort("number", "desc"), 0, 300);
-  const rows = page.items.flatMap((i) => (i ? [issueRow(i)] : []));
+  const list = useServerList(db.issues.where(where), { column: "number", direction: "desc" });
+  const rows = list.rows.map(issueRow);
   const vehicles = useVehicleOptions();
   const groups = useCollection(db.vehicle_groups.all).items;
   const priorities = useCollection(db.issue_priorities.all).items;
   const labels = useCollection(db.labels.all).items;
   const people = useCollection(db.contacts.where({ is_archived: false }).sort("first_name", "asc")).items;
 
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) {
-      const el = e.target as HTMLElement;
-      const typing = el.tagName === "INPUT" || el.tagName === "SELECT" || el.tagName === "TEXTAREA";
-      if (e.key === "/" && !typing) return (e.preventDefault(), searchBox.current?.focus());
-      if (typing && el !== searchBox.current) return;
-      if (e.key === "ArrowDown") (e.preventDefault(), setSelected((s) => Math.min(s + 1, rows.length - 1)));
-      else if (e.key === "ArrowUp") (e.preventDefault(), setSelected((s) => Math.max(s - 1, 0)));
-      else if (e.key === "Enter" && rows[selected]) navigate(`/issues/${encodeURIComponent(rows[selected]!.id)}`);
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  });
+  useListKeys({ list, count: rows.length, selected, setSelected, search: searchBox, onOpen: (i) => navigate(`/issues/${encodeURIComponent(rows[i]!.id)}`) });
 
   return (
     <div>
@@ -125,16 +114,18 @@ export const IssueList = observer(() => {
         </div>
       </div>
       <div className="border-y border-border bg-card md:mx-6 md:rounded-lg md:border">
-        <IssueTable
-          rows={rows}
-          loading={!page.settled}
-          error={page.error}
-          selected={selected}
-          onOpen={(r) => navigate(`/issues/${encodeURIComponent(r.id)}`)}
-          emptyText={tab === "overdue" ? "Nothing overdue." : "No issues match these filters."}
-        />
+        <DataTable list={list} noun="issues">
+          <IssueTable
+            rows={rows}
+            loading={!list.settled}
+            error={list.error}
+            selected={selected}
+            onOpen={(r) => navigate(`/issues/${encodeURIComponent(r.id)}`)}
+            emptyText={tab === "overdue" ? "Nothing overdue." : "No issues match these filters."}
+          />
+        </DataTable>
       </div>
-      <p className="hidden px-6 py-3 text-xs text-muted-foreground md:block">↑ ↓ to move, Enter to open, / to search</p>
+      <p className="hidden px-6 py-3 text-xs text-muted-foreground md:block">↑ ↓ to move, Enter to open, / to search, PgUp / PgDn to turn the page</p>
     </div>
   );
 });

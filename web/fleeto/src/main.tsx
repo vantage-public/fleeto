@@ -1,4 +1,4 @@
-import { StrictMode, type ReactNode } from "react";
+import { StrictMode, Suspense, lazy, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router";
 import { createVantage } from "@vantage-ui/client";
@@ -13,7 +13,6 @@ import { VehicleProfile } from "./pages/VehicleProfile";
 import { MeterHistory } from "./pages/MeterHistory";
 import { SettingsList } from "./pages/SettingsList";
 import { Migration } from "./pages/Migration";
-import { Gallery } from "./pages/Gallery";
 import { ContactList } from "./pages/ContactList";
 import { ContactProfile } from "./pages/ContactProfile";
 import { ContactEdit } from "./pages/ContactEdit";
@@ -38,6 +37,10 @@ import { Home } from "./pages/Home";
 import { Cutover } from "./pages/Cutover";
 import { ReportScreen, ReportsIndex } from "./pages/Reports";
 import "./index.css";
+
+// The component gallery exists in development builds only (vite.config.ts): in production
+// `__GALLERY__` is false, so the import below is dropped and /gallery falls through to the app.
+const Gallery = __GALLERY__ ? lazy(() => import("./pages/Gallery").then((m) => ({ default: m.Gallery }))) : null;
 
 // chunk 09: photos and signatures load through the API's media routes, which read the session
 // from a cookie (an <img> sends no Authorization header).
@@ -180,7 +183,16 @@ createRoot(document.getElementById("root")!).render(
     <VantageProvider db={db} fallback={<Loading label="Connecting…" />}>
       <BrowserRouter>
         <Routes>
-          <Route path="/gallery" element={<Gallery />} />
+          {Gallery && (
+            <Route
+              path="/gallery"
+              element={
+                <Suspense fallback={<Loading label="Loading gallery…" />}>
+                  <Gallery />
+                </Suspense>
+              }
+            />
+          )}
           <Route path="*" element={<App />} />
         </Routes>
       </BrowserRouter>

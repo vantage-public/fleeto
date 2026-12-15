@@ -6,7 +6,8 @@
 // Writes go through the inspection actions; the server checks every role and whose draft it is.
 import { useEffect, useMemo, useState } from "react";
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-router";
-import { observer, useCollection, useRecord, useWindow } from "@vantage-ui/client/react";
+import { observer, useCollection, useCount, useRecord, useWindow } from "@vantage-ui/client/react";
+import { DataTable, useServerList } from "@/components/DataTable";
 import { ArrowLeft, ClipboardCheck, Copy, Archive, Plus, Printer, RotateCcw, Send, Trash2, CircleAlert } from "lucide-react";
 import { canManage, canResolve, isAdmin, useUser } from "@/auth";
 import { failureRow, inspectionRow, scheduleRow, timelineItem, useDb } from "@/data";
@@ -66,8 +67,8 @@ export const InspectionHistory = observer(() => {
   if (vehicle) where.vehicle = vehicle;
   if (form) where.form = form;
   if (group) where["vehicle.group"] = group;
-  const page = useWindow(db.inspections.where(where).sort("submitted_at", "desc"), 0, 500);
-  const rows = page.items.flatMap((i) => (i ? [inspectionRow(i)] : []));
+  const list = useServerList(db.inspections.where(where), { column: "submitted_at", direction: "desc" });
+  const rows = list.rows.map(inspectionRow);
   const drafts = useWindow(db.inspections.where({ status: "draft" }).sort("started_at", "desc"), 0, 20).items.flatMap((i) => (i ? [inspectionRow(i)] : []));
   const vehicles = useVehicleOptions();
   const forms = useCollection(db.inspection_forms.all.sort("title", "asc")).items;
@@ -106,7 +107,9 @@ export const InspectionHistory = observer(() => {
         </div>
       </div>
       <div className="border-y border-border bg-card md:mx-6 md:rounded-lg md:border">
-        <InspectionTable rows={rows} loading={!page.settled} error={page.error} onOpen={(r) => navigate(`/inspections/${encodeURIComponent(r.id)}`)} emptyText="No inspections in this period." />
+        <DataTable list={list} noun="inspections">
+          <InspectionTable rows={rows} loading={!list.settled} error={list.error} onOpen={(r) => navigate(`/inspections/${encodeURIComponent(r.id)}`)} emptyText="No inspections in this period." />
+        </DataTable>
       </div>
     </div>
   );
@@ -117,20 +120,22 @@ export const VehicleInspections = observer(({ vehicle }: { vehicle: string }) =>
   const db = useDb();
   const navigate = useNavigate();
   const sch = useCollection(db.inspection_schedules.where({ vehicle, active: true }));
-  const page = useWindow(db.inspections.where({ vehicle, status: "submitted" }).sort("submitted_at", "desc"), 0, 200);
+  const list = useServerList(db.inspections.where({ vehicle, status: "submitted" }), { column: "submitted_at", direction: "desc" });
   return (
     <div className="grid gap-2">
       {sch.items.length > 0 && (
         <ScheduleTable rows={sch.items.map(scheduleRow)} showVehicle={false} onStart={(r) => navigate(`/inspections/start?vehicle=${encodeURIComponent(vehicle)}&form=${encodeURIComponent(r.formId ?? "")}`)} />
       )}
-      <InspectionTable rows={page.items.flatMap((i) => (i ? [inspectionRow(i)] : []))} showVehicle={false} loading={!page.settled} error={page.error} onOpen={(r) => navigate(`/inspections/${encodeURIComponent(r.id)}`)} emptyText="No inspections of this vehicle yet." />
+      <DataTable list={list} noun="inspections">
+        <InspectionTable rows={list.rows.map(inspectionRow)} showVehicle={false} loading={!list.settled} error={list.error} onOpen={(r) => navigate(`/inspections/${encodeURIComponent(r.id)}`)} emptyText="No inspections of this vehicle yet." />
+      </DataTable>
     </div>
   );
 });
 
 export const FailureBadge = observer(({ vehicle }: { vehicle: string }) => {
   const db = useDb();
-  const n = useWindow(db.inspection_answers.where({ vehicle, failure_status: "needs_action" }), 0, 50).items.filter(Boolean).length;
+  const n = useCount(db.inspection_answers.where({ vehicle, failure_status: "needs_action" })).count ?? 0;
   return n > 0 ? <Badge tone="danger" className="ml-1.5">{n}</Badge> : null;
 });
 
@@ -320,8 +325,8 @@ export const FailureList = observer(() => {
   const tab = params.get("tab") ?? "all";
   const where: Record<string, unknown> = { result: "fail", inspection_status: "submitted" };
   if (tab !== "all") where.failure_status = tab;
-  const page = useWindow(db.inspection_answers.where(where).sort("submitted_at", "desc"), 0, 500);
-  const models = page.items.flatMap((a) => (a ? [a] : []));
+  const list = useServerList(db.inspection_answers.where(where), { column: "submitted_at", direction: "desc" });
+  const models = list.rows;
   const [ack, setAck] = useState<FailureRow | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const model = (r: FailureRow) => models.find((m) => m.id === r.id);
@@ -342,10 +347,11 @@ export const FailureList = observer(() => {
       </div>
       {problem && <ErrorNote message={problem} />}
       <div className="mt-3 border-y border-border bg-card md:mx-6 md:rounded-lg md:border">
+        <DataTable list={list} noun="failed items">
         <FailureTable
           rows={models.map(failureRow)}
-          loading={!page.settled}
-          error={page.error}
+          loading={!list.settled}
+          error={list.error}
           onOpen={(r) => r.inspectionId && navigate(`/inspections/${encodeURIComponent(r.inspectionId)}`)}
           onAcknowledge={may ? setAck : undefined}
           onCreateIssue={
@@ -364,6 +370,7 @@ export const FailureList = observer(() => {
           }
           emptyText={tab === "needs_action" ? "No failed item needs action." : "No failed items here."}
         />
+        </DataTable>
       </div>
       <Dialog open={!!ack} onOpenChange={(o) => !o && setAck(null)}>
         <DialogContent title="Acknowledge Failure">
@@ -399,7 +406,7 @@ export const ScheduleList = observer(() => {
   if (tab === "inactive") where.active = false;
   else if (tab !== "all") where.status = tab;
   if (form) where.form = form;
-  const page = useWindow(db.inspection_schedules.where(where).sort("next_due_date", "asc"), 0, 500);
+  const list = useServerList(db.inspection_schedules.where(where), { column: "next_due_date", direction: "asc" });
   const forms = useCollection(db.inspection_forms.all.sort("title", "asc")).items;
   const [open, setOpen] = useState(false);
   return (
@@ -425,13 +432,15 @@ export const ScheduleList = observer(() => {
         </div>
       </div>
       <div className="border-y border-border bg-card md:mx-6 md:rounded-lg md:border">
-        <ScheduleTable
-          rows={page.items.flatMap((s) => (s ? [scheduleRow(s)] : []))}
-          loading={!page.settled}
-          error={page.error}
-          onStart={(r) => navigate(`/inspections/start?vehicle=${encodeURIComponent(r.vehicleId ?? "")}&form=${encodeURIComponent(r.formId ?? "")}`)}
-          emptyText={tab === "overdue" ? "No inspection is overdue." : "No inspection schedules here."}
-        />
+        <DataTable list={list} noun="schedules">
+          <ScheduleTable
+            rows={list.rows.map(scheduleRow)}
+            loading={!list.settled}
+            error={list.error}
+            onStart={(r) => navigate(`/inspections/start?vehicle=${encodeURIComponent(r.vehicleId ?? "")}&form=${encodeURIComponent(r.formId ?? "")}`)}
+            emptyText={tab === "overdue" ? "No inspection is overdue." : "No inspection schedules here."}
+          />
+        </DataTable>
       </div>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent title="Schedule vehicles">
@@ -560,9 +569,8 @@ export const FormList = observer(() => {
   const user = useUser();
   const navigate = useNavigate();
   const [tab, setTab] = useState("active");
-  const page = useWindow(db.inspection_forms.all.sort("title", "asc"), 0, 300);
-  const all = page.items.flatMap((f) => (f ? [f] : []));
-  const rows = all.filter((f) => (tab === "active") === !f.archived_at);
+  const list = useServerList(db.inspection_forms.where({ is_archived: tab === "archived" }), { column: "title", direction: "asc" });
+  const rows = list.rows;
   return (
     <div>
       <PageHeader title="Inspection Forms">
@@ -590,6 +598,7 @@ export const FormList = observer(() => {
         </Tabs>
       </div>
       <div className="border-y border-border bg-card md:mx-6 md:rounded-lg md:border">
+        <DataTable list={list} noun="forms">
         <FormTable
           rows={rows.map((f) => ({
             id: f.id,
@@ -602,11 +611,12 @@ export const FormList = observer(() => {
             appliesTo: appliesTo(f),
             archived: !!f.archived_at,
           }))}
-          loading={!page.settled}
-          error={page.error}
+          loading={!list.settled}
+          error={list.error}
           onOpen={(r) => navigate(`/inspection-forms/${encodeURIComponent(r.id)}`)}
           emptyText={tab === "archived" ? "No archived forms." : "Easily customise forms, and schedule recurring inspections."}
         />
+        </DataTable>
       </div>
     </div>
   );

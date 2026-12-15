@@ -15,6 +15,7 @@ import { Badge, Card, CardContent, CardHeader, CardTitle } from "./ui/card";
 import { Button } from "./ui/button";
 import { Input, Label } from "./ui/input";
 import { Table, TBody, TD, TH, THead, TR } from "./ui/table";
+import { SortTH } from "./DataTable";
 
 // ---------- chips ----------
 
@@ -97,17 +98,17 @@ export function WorkOrderTable({
         <Table>
           <THead>
             <TR>
-              <TH>Number</TH>
-              {showVehicle && <TH>Vehicle</TH>}
-              <TH>Status</TH>
-              <TH>Repair priority</TH>
+              <SortTH column="number">Number</SortTH>
+              {showVehicle && <SortTH column="vehicle.name">Vehicle</SortTH>}
+              <SortTH column="status.position">Status</SortTH>
+              <SortTH column="repair_priority">Repair priority</SortTH>
               <TH>Service tasks</TH>
-              <TH>Issued</TH>
-              <TH>Started</TH>
-              <TH>Completed</TH>
-              <TH>Vendor</TH>
-              <TH>Assigned to</TH>
-              <TH className="text-right">Total</TH>
+              <SortTH column="issued_at">Issued</SortTH>
+              <SortTH column="started_at">Started</SortTH>
+              <SortTH column="completed_at">Completed</SortTH>
+              <SortTH column="vendor.name">Vendor</SortTH>
+              <SortTH column="assigned_to_name">Assigned to</SortTH>
+              <SortTH column="total" className="text-right">Total</SortTH>
             </TR>
           </THead>
           <TBody>
@@ -173,6 +174,7 @@ export function ServiceEntryTable({
   showVehicle = true,
   onOpen,
   emptyText = "No service recorded here.",
+  summary,
 }: {
   rows: ServiceEntryRow[];
   loading?: boolean;
@@ -180,6 +182,8 @@ export function ServiceEntryTable({
   showVehicle?: boolean;
   onOpen?: (r: ServiceEntryRow) => void;
   emptyText?: string;
+  /** What the total row covers (a paged list's `sumLabel`); else "<n> entries". */
+  summary?: string;
 }) {
   if (error) return <ErrorNote message={error} />;
   if (loading && rows.length === 0) return <Loading label="Loading service history…" />;
@@ -189,14 +193,14 @@ export function ServiceEntryTable({
     <Table>
       <THead>
         <TR>
-          {showVehicle && <TH>Vehicle</TH>}
-          <TH>Completed</TH>
-          <TH>Odometer</TH>
+          {showVehicle && <SortTH column="vehicle.name">Vehicle</SortTH>}
+          <SortTH column="completed_at">Completed</SortTH>
+          <SortTH column="meter">Odometer</SortTH>
           <TH>Service tasks</TH>
           <TH>Issues</TH>
-          <TH>Vendor</TH>
-          <TH>Work order</TH>
-          <TH className="text-right">Total</TH>
+          <SortTH column="vendor.name">Vendor</SortTH>
+          <SortTH column="work_order.number">Work order</SortTH>
+          <SortTH column="total" className="text-right">Total</SortTH>
         </TR>
       </THead>
       <TBody>
@@ -224,7 +228,7 @@ export function ServiceEntryTable({
         ))}
         <TR>
           <TD colSpan={showVehicle ? 7 : 6} className="text-right text-xs text-muted-foreground">
-            {rows.length} entries
+            {summary ?? `${rows.length} entries`}
           </TD>
           <TD className="text-right font-medium tabular-nums">{money(sum)}</TD>
         </TR>

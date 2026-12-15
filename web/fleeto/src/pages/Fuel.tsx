@@ -1,9 +1,10 @@
 // Fuel History (list, filters, totals), a fuel entry's page (figures vs. the vehicle's average,
 // comments) and the add / edit form (phone first for drivers). Writes: save_fuel_entry,
 // delete_fuel_entry, add_comment; the server checks every role.
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
-import { observer, useAction, useCollection, useRecord, useWindow } from "@vantage-ui/client/react";
+import { observer, useAction, useCollection, useRecord } from "@vantage-ui/client/react";
+import { DataTable, useListKeys, useServerList } from "@/components/DataTable";
 import { ArrowLeft, Pencil, Plus, Trash2 } from "lucide-react";
 import { canLogFuel, canManage, useUser } from "@/auth";
 import { fuelRow, timelineItem, useDb, vehicleOption } from "@/data";
@@ -66,26 +67,19 @@ export const FuelList = observer(() => {
   if (vendor) where.vendor = vendor;
   if (fuelType) where.fuel_type = fuelType;
   if (flag) where[flag] = true;
-  const page = useWindow(db.fuel_entries.where(where).sort("date", "desc"), 0, 500);
-  const rows = page.items.flatMap((f) => (f ? [fuelRow(f)] : []));
+  const list = useServerList(db.fuel_entries.where(where), { column: "date", direction: "desc" });
+  const rows = list.rows.map((f) => fuelRow(f));
+  // The API has no sums over a filter (FEEDBACK.md "No aggregates over the API"): the entry
+  // count covers every match, the sums only the rows on screen, and say so when paged.
   const sum = fuelTotals(rows);
+  const partial = list.hasPrev || list.hasNext;
 
   const vehicles = useVehicleOptions();
   const groups = useCollection(db.vehicle_groups.all).items;
   const vendors = useCollection(db.vendors.where({ is_fuel: true }).sort("name", "asc")).items;
   const types = useCollection(db.fuel_types.all).items;
 
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) {
-      const t = e.target as HTMLElement;
-      if (t.tagName === "INPUT" || t.tagName === "SELECT" || t.tagName === "TEXTAREA") return;
-      if (e.key === "ArrowDown") (e.preventDefault(), setSelected((s) => Math.min(s + 1, rows.length - 1)));
-      else if (e.key === "ArrowUp") (e.preventDefault(), setSelected((s) => Math.max(s - 1, 0)));
-      else if (e.key === "Enter" && rows[selected]) navigate(`/fuel/${encodeURIComponent(rows[selected]!.id)}`);
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  });
+  useListKeys({ list, count: rows.length, selected, setSelected, onOpen: (i) => navigate(`/fuel/${encodeURIComponent(rows[i]!.id)}`) });
 
   return (
     <div>
@@ -122,8 +116,9 @@ export const FuelList = observer(() => {
       </div>
       <div className="flex flex-wrap gap-x-6 gap-y-1 px-4 pb-2 text-[13px] md:px-6" aria-label="Totals">
         <span>
-          <span className="text-muted-foreground">Entries</span> <span className="font-medium tabular-nums">{rows.length}</span>
+          <span className="text-muted-foreground">Entries</span> <span className="font-medium tabular-nums">{list.exact ? list.total : `${list.total}+`}</span>
         </span>
+        {partial && <span className="text-muted-foreground">Sums of entries {list.start + 1}–{list.start + rows.length}:</span>}
         <span>
           <span className="text-muted-foreground">Volume</span> <span className="font-medium tabular-nums">{litres(sum.litres)}</span>
         </span>
@@ -135,9 +130,11 @@ export const FuelList = observer(() => {
         </span>
       </div>
       <div className="border-y border-border bg-card md:mx-6 md:rounded-lg md:border">
-        <FuelTable rows={rows} loading={!page.settled} error={page.error} selected={selected} onOpen={(r) => navigate(`/fuel/${encodeURIComponent(r.id)}`)} />
+        <DataTable list={list} noun="fuel entries">
+          <FuelTable rows={rows} loading={!list.settled} error={list.error} selected={selected} onOpen={(r) => navigate(`/fuel/${encodeURIComponent(r.id)}`)} />
+        </DataTable>
       </div>
-      <p className="hidden px-6 py-3 text-xs text-muted-foreground md:block">↑ ↓ to move, Enter to open</p>
+      <p className="hidden px-6 py-3 text-xs text-muted-foreground md:block">↑ ↓ to move, Enter to open, PgUp / PgDn to turn the page</p>
     </div>
   );
 });

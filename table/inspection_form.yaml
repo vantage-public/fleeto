@@ -16,6 +16,11 @@ columns:
   group: { type: string, references: { table: vehicle_group, kind: has_one, name: group } }
   group.name: { type: string, label: Group }
   archived_at: { type: timestamp, label: Archived, time_precision: minutes }
+  # the web's Active / Archived tabs filter on this (a null can't be named in an API filter)
+  is_archived:
+    type: bool
+    label: Archived
+    expr: 'surreal::expr("archived_at != NONE AND archived_at != NULL")'
   item_count: { type: int, label: Items, rollup: { relation: items, op: count, where: { active: true } } }
   submission_count: { type: int, label: Submissions, rollup: { relation: inspections, op: count, where: { status: submitted } } }
   schedule_count: { type: int, label: Schedules, rollup: { relation: schedules, op: count } }

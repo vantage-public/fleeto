@@ -10,6 +10,7 @@ import { Badge } from "./ui/card";
 import { Button } from "./ui/button";
 import { Input, Label } from "./ui/input";
 import { Table, TBody, TD, TH, THead, TR } from "./ui/table";
+import { SortTH } from "./DataTable";
 
 export function RenewalStatusChip({ status }: { status: string | null | undefined }) {
   const s = RENEWAL_STATUS[status ?? ""];
@@ -65,11 +66,11 @@ export function RenewalTable({
     <Table>
       <THead>
         <TR>
-          {showSubject && <TH>{subjectLabel}</TH>}
-          <TH>Renewal type</TH>
-          <TH>Status</TH>
-          <TH>Due date</TH>
-          <TH>Last renewed</TH>
+          {showSubject && <SortTH column="subject_name">{subjectLabel}</SortTH>}
+          <SortTH column="renewal_type.name">Renewal type</SortTH>
+          <SortTH column="status">Status</SortTH>
+          <SortTH column="next_due_date">Due date</SortTH>
+          <SortTH column="last_renewed_on">Last renewed</SortTH>
           {onRenew && <TH className="w-24" />}
         </TR>
       </THead>

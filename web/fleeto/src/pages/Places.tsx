@@ -3,7 +3,7 @@
 // come with telematics.
 import { useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
-import { observer, useRecord, useWindow } from "@vantage-ui/client/react";
+import { observer, useRecord } from "@vantage-ui/client/react";
 import { ArrowLeft, MapPin, Pencil, Plus, Search } from "lucide-react";
 import { canManage, useUser } from "@/auth";
 import { cn } from "@/lib/utils";
@@ -16,6 +16,7 @@ import { PlaceForm, emptyPlace, type PlaceValues } from "@/components/PlaceForm"
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
+import { DataTable, SortTH, useServerList } from "@/components/DataTable";
 
 export const PlaceList = observer(() => {
   const db = useDb();
@@ -23,8 +24,8 @@ export const PlaceList = observer(() => {
   const navigate = useNavigate();
   const [q, setQ] = useState("");
   const term = q.trim().toLowerCase();
-  const page = useWindow(db.places.where(term ? { search_text: { like: term } } : {}).sort("name", "asc"), 0, 200);
-  const rows = page.items.flatMap((p) => (p ? [p] : []));
+  const list = useServerList(db.places.where(term ? { search_text: { like: term } } : {}), { column: "name", direction: "asc" });
+  const rows = list.rows;
   const open = (p: Places) => navigate(`/places/${encodeURIComponent(p.id)}`);
   return (
     <div>
@@ -51,9 +52,10 @@ export const PlaceList = observer(() => {
         </div>
       </div>
       <div className="border-y border-border bg-card md:mx-6 md:rounded-lg md:border">
-        {page.error ? (
-          <ErrorNote message={page.error} />
-        ) : !page.settled && rows.length === 0 ? (
+        <DataTable list={list} noun="places">
+        {list.error ? (
+          <ErrorNote message={list.error} />
+        ) : !list.settled && rows.length === 0 ? (
           <Loading label="Loading places…" />
         ) : rows.length === 0 ? (
           <Empty>No places yet. A place is a depot, yard or site with a geofence.</Empty>
@@ -61,9 +63,9 @@ export const PlaceList = observer(() => {
           <Table>
             <THead>
               <TR>
-                <TH>Name</TH>
-                <TH className="hidden sm:table-cell">Address</TH>
-                <TH className="text-right">Geofence</TH>
+                <SortTH column="name">Name</SortTH>
+                <SortTH column="address" className="hidden sm:table-cell">Address</SortTH>
+                <SortTH column="radius_m" className="text-right">Geofence</SortTH>
               </TR>
             </THead>
             <TBody>
@@ -82,6 +84,7 @@ export const PlaceList = observer(() => {
             </TBody>
           </Table>
         )}
+        </DataTable>
       </div>
     </div>
   );

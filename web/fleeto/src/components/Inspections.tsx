@@ -25,6 +25,7 @@ import { Badge } from "./ui/card";
 import { Button } from "./ui/button";
 import { Input, Label } from "./ui/input";
 import { Table, TBody, TD, TH, THead, TR } from "./ui/table";
+import { SortTH } from "./DataTable";
 
 export function FailureStatusChip({ status, issueNumber }: { status: string | null | undefined; issueNumber?: number | null }) {
   const s = FAILURE_STATUS[status ?? ""];
@@ -89,13 +90,13 @@ export function InspectionTable({
     <Table>
       <THead>
         <TR>
-          {showVehicle && <TH>Vehicle</TH>}
-          {showVehicle && <TH>Group</TH>}
-          <TH>Submitted</TH>
-          <TH>Duration</TH>
-          <TH>Inspection form</TH>
-          <TH>Inspector</TH>
-          <TH>Failed items</TH>
+          {showVehicle && <SortTH column="vehicle.name">Vehicle</SortTH>}
+          {showVehicle && <SortTH column="group_name">Group</SortTH>}
+          <SortTH column="submitted_at">Submitted</SortTH>
+          <SortTH column="duration_s">Duration</SortTH>
+          <SortTH column="form.title">Inspection form</SortTH>
+          <SortTH column="inspector_name">Inspector</SortTH>
+          <SortTH column="failed_count">Failed items</SortTH>
         </TR>
       </THead>
       <TBody>
@@ -157,13 +158,13 @@ export function FailureTable({
     <Table>
       <THead>
         <TR>
-          <TH>Submitted</TH>
-          <TH>Vehicle</TH>
-          <TH>Item</TH>
+          <SortTH column="submitted_at">Submitted</SortTH>
+          <SortTH column="vehicle_name">Vehicle</SortTH>
+          <SortTH column="label">Item</SortTH>
           <TH>Answer</TH>
           <TH>Remark</TH>
-          <TH>Inspection form</TH>
-          <TH>Status</TH>
+          <SortTH column="form_title">Inspection form</SortTH>
+          <SortTH column="failure_status">Status</SortTH>
           {acts && <TH />}
         </TR>
       </THead>
@@ -286,11 +287,11 @@ export function ScheduleTable({
     <Table>
       <THead>
         <TR>
-          {showVehicle && <TH>Vehicle</TH>}
-          <TH>Inspection form</TH>
-          <TH>Status</TH>
-          <TH>Next due</TH>
-          <TH>Last inspected</TH>
+          {showVehicle && <SortTH column="vehicle.name">Vehicle</SortTH>}
+          <SortTH column="form.title">Inspection form</SortTH>
+          <SortTH column="status">Status</SortTH>
+          <SortTH column="next_due_date">Next due</SortTH>
+          <SortTH column="last_inspected_on">Last inspected</SortTH>
           <TH>Frequency</TH>
           {onStart && <TH />}
         </TR>
@@ -374,10 +375,10 @@ export function FormTable({
     <Table>
       <THead>
         <TR>
-          <TH>Title</TH>
-          <TH>Items</TH>
-          <TH>Submissions</TH>
-          <TH>Schedules</TH>
+          <SortTH column="title">Title</SortTH>
+          <SortTH column="item_count">Items</SortTH>
+          <SortTH column="submission_count">Submissions</SortTH>
+          <SortTH column="schedule_count">Schedules</SortTH>
           <TH>Applies to</TH>
         </TR>
       </THead>

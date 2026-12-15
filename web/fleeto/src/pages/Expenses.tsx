@@ -2,7 +2,8 @@
 // Admin and manager only; the server's role rule hides expenses from everyone else.
 import { useMemo, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router";
-import { observer, useCollection, useRecord, useWindow } from "@vantage-ui/client/react";
+import { observer, useCollection, useRecord } from "@vantage-ui/client/react";
+import { DataTable, sumLabel, useServerList } from "@/components/DataTable";
 import { Plus } from "lucide-react";
 import { canSeeExpenses, useUser } from "@/auth";
 import { expenseRow, useDb } from "@/data";
@@ -67,8 +68,8 @@ export const ExpenseList = observer(() => {
   if (group) where["vehicle.group"] = group;
   if (type) where.expense_type = type;
   if (vendor) where.vendor = vendor;
-  const page = useWindow(db.expense_entries.where(where).sort("date", tab === "future" ? "asc" : "desc"), 0, 500);
-  const rows = page.items.flatMap((e) => (e ? [expenseRow(e)] : []));
+  const list = useServerList(db.expense_entries.where(where), { column: "date", direction: tab === "future" ? "asc" : "desc" });
+  const rows = list.rows.map(expenseRow);
   const vehicles = useVehicleOptions();
   const groups = useCollection(db.vehicle_groups.all).items;
   const types = useCollection(db.expense_types.all).items;
@@ -99,13 +100,16 @@ export const ExpenseList = observer(() => {
       {del.problem && <ErrorNote message={del.problem} />}
       {del.dialog}
       <div className="border-y border-border bg-card md:mx-6 md:rounded-lg md:border">
-        <ExpenseTable
-          rows={rows}
-          loading={!page.settled}
-          error={page.error}
-          onDelete={(r, s) => del.run(r, s)}
-          emptyText={tab === "future" ? "No future expenses. A recurring expense creates them." : "No expenses match these filters."}
-        />
+        <DataTable list={list} noun="expense entries">
+          <ExpenseTable
+            rows={rows}
+            loading={!list.settled}
+            error={list.error}
+            onDelete={(r, s) => del.run(r, s)}
+            emptyText={tab === "future" ? "No future expenses. A recurring expense creates them." : "No expenses match these filters."}
+            summary={sumLabel(list, "entries")}
+          />
+        </DataTable>
       </div>
     </div>
   );

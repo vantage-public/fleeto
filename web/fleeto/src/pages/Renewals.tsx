@@ -4,7 +4,8 @@
 // renew, add_comment; the server checks every role.
 import { useMemo, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
-import { observer, useCollection, useRecord, useWindow } from "@vantage-ui/client/react";
+import { observer, useCollection, useCount, useRecord, useWindow } from "@vantage-ui/client/react";
+import { DataTable, useServerList } from "@/components/DataTable";
 import { ArrowLeft, Pencil, Plus, RefreshCw } from "lucide-react";
 import { canManage, useUser } from "@/auth";
 import { renewalRow, timelineItem, useDb } from "@/data";
@@ -23,7 +24,6 @@ import { useVehicleOptions } from "./Fuel";
 
 type Kind = "vehicle" | "contact";
 const ROUTE: Record<Kind, string> = { vehicle: "/vehicle-renewals", contact: "/contact-renewals" };
-const ORDER: Record<string, number> = { overdue: 0, due_soon: 1, ok: 2, inactive: 3 };
 
 /** Renewal types of one subject, with their interval. */
 function useTypes(kind: Kind): TypeOption[] {
@@ -78,23 +78,26 @@ const RenewalRows = observer(({ kind, where, showSubject = true, emptyText }: { 
   const user = useUser();
   const navigate = useNavigate();
   const types = useTypes(kind);
-  const page = useWindow(db.renewals.where({ applies_to: kind, ...where }).sort("next_due_date", "asc"), 0, 500);
-  const models = page.items.flatMap((r) => (r ? [r] : []));
+  // Soonest due first, in the server's order (overdue ones have the earliest dates).
+  const list = useServerList(db.renewals.where({ applies_to: kind, ...where }), { column: "next_due_date", direction: "asc" });
+  const models = list.rows;
   const interval = (id: string | null) => types.find((t) => t.value === id)?.intervalMonths ?? null;
-  const rows = models.map((r) => renewalRow(r, interval(r.renewal_type.id ?? null))).sort((a, b) => (ORDER[a.status ?? ""] ?? 9) - (ORDER[b.status ?? ""] ?? 9));
+  const rows = models.map((r) => renewalRow(r, interval(r.renewal_type.id ?? null)));
   const [renewing, setRenewing] = useState<RenewalRow | null>(null);
   return (
     <>
-      <RenewalTable
-        rows={rows}
-        subjectLabel={kind === "vehicle" ? "Vehicle" : "Contact"}
-        showSubject={showSubject}
-        loading={!page.settled}
-        error={page.error}
-        onOpen={(r) => navigate(`/renewals/${encodeURIComponent(r.id)}`)}
-        onRenew={canManage(user) ? setRenewing : undefined}
-        emptyText={emptyText}
-      />
+      <DataTable list={list} noun="renewals">
+        <RenewalTable
+          rows={rows}
+          subjectLabel={kind === "vehicle" ? "Vehicle" : "Contact"}
+          showSubject={showSubject}
+          loading={!list.settled}
+          error={list.error}
+          onOpen={(r) => navigate(`/renewals/${encodeURIComponent(r.id)}`)}
+          onRenew={canManage(user) ? setRenewing : undefined}
+          emptyText={emptyText}
+        />
+      </DataTable>
       <RenewDialog row={renewing} model={models.find((m) => m.id === renewing?.id) ?? null} onClose={() => setRenewing(null)} />
     </>
   );
@@ -102,8 +105,7 @@ const RenewalRows = observer(({ kind, where, showSubject = true, emptyText }: { 
 
 const TabCount = observer(({ kind, status }: { kind: Kind; status: string }) => {
   const db = useDb();
-  // a window holds empty slots until rows arrive: count the rows, not the slots
-  const n = useWindow(db.renewals.where({ applies_to: kind, status }), 0, 300).items.filter(Boolean).length;
+  const n = useCount(db.renewals.where({ applies_to: kind, status })).count ?? 0;
   return n > 0 ? <span className="ml-1 text-muted-foreground">({n})</span> : null;
 });
 
@@ -180,7 +182,7 @@ export function SubjectRenewals({ kind, id }: { kind: Kind; id: string }) {
 
 export const RenewalOverdueBadge = observer(({ kind, id }: { kind: Kind; id: string }) => {
   const db = useDb();
-  const n = useWindow(db.renewals.where({ [kind]: id, status: "overdue" }), 0, 50).items.filter(Boolean).length;
+  const n = useCount(db.renewals.where({ [kind]: id, status: "overdue" })).count ?? 0;
   return n > 0 ? <Badge tone="danger" className="ml-1.5">{n}</Badge> : null;
 });
 

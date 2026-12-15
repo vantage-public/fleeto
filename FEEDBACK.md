@@ -339,3 +339,58 @@ not refused`, although `access-tests.md` promises `refused: outside ben's set`. 
 can't read the row's vehicle (no `table()` in its closures, and `where(|t| …)` relation rules are
 refused on SurrealDB), so a clear per-row refusal needs a table hook (`lib/scope.rhai`). Asked
 for: classify the SurrealDB set error as a refusal, and let rule write checks follow a has_one.
+
+# Vantage 1.20.2 (architecture review, 2026-12-15, agents/architecture-review.md)
+
+## No declared roles on an action
+- **Wanted:** say once which roles may run each action, and let a web or mobile client ask
+  which actions the signed-in person may run, so it can hide buttons without copying the
+  rules.
+- **Tried:** a `roles: [admin, manager]` key on `action/<key>.yaml`, and something in the API
+  that lists the actions a session may call.
+- **Happened:** no such key or verb exists. 115 of the app's 145 actions open with a hand-written
+  `if !(session.is_desktop() || …) { fail(…) }` line, in two spellings. The web client copies
+  the same role sets in `auth.ts` (about 55 calls) and in 10 inline `role ===` checks.
+- **Workaround (planned):** a `lib/roles.rhai` map from action to roles, one `r::may()` line
+  per action, and a read-only `my_permissions` action that the clients call at sign-in.
+
+## Rule scripts can't import lib/
+- **Wanted:** the role rule in `datasource/fleeto.yaml` and the table rules use the same
+  helpers and registries as the hooks and actions: the id helper `bare`, and the list of
+  record types a comment can belong to.
+- **Tried:** `import "stamp" as s;` at the top of an `invariants.<col>.script`.
+- **Happened:** `Module not found` (documented in vantage-rhai: "datasource rule scripts: no").
+- **Workaround:** `bare` is copied as a closure into three rule scripts. The registry of
+  commentable records is kept twice, once in `datasource/fleeto.yaml:59-74` and once in
+  `lib/comment.rhai parents()`, with comments pointing at each other. A record type added to
+  one copy and not the other fails closed, but quietly.
+
+## Sub-folders for actions and pages
+- **Wanted:** group 145 actions and 49 pages by area (`action/fleetio/`, `action/parts/`), so
+  a company customising the app can find, or delete, one area's files.
+- **Tried:** sub-folders under `action/` and `page/`, as `table/` allows.
+- **Happened:** only `table/` loads sub-folders (vantage-architect skill).
+- **Workaround:** name prefixes (`import_*`, `save_*`, `delete_*`, `notify_*`) in one flat
+  folder.
+
+## No aggregates over the API
+- **Wanted:** the web lists show totals under the rows (Fuel History: litres, cost, average
+  economy; Expense History and Service History: the amount column) for every row the filters
+  match, now that the lists are paged 50 rows at a time.
+- **Tried:** the client's collections and windows (`count` exists, `useCount`), the protocol
+  frames in vantage-client `references/protocol.md`, and `aggregates:` on the table, which
+  desktop stats read as `<table>#<name>`.
+- **Happened:** the API serves `count` but no sum or average over a filtered collection, and a
+  table's `aggregates:` can't be named by a web client.
+- **Workaround:** the count covers every match (`useCount`); the sums cover the page on
+  screen, and the sum row says so once a list has more than one page ("580 entries; sum of
+  51–100 on this page"). A read-only action per list that sums the same filters would work,
+  but repeats each list's filters in Rhai.
+
+## A null can't be named in an API filter
+- **Wanted:** the Inspection Forms tabs Active / Archived filter on `archived_at` being empty
+  or set.
+- **Tried:** `where({ archived_at: null })` and `where({ archived_at: { ne: null } })`.
+- **Happened:** both are accepted; the first matches no row, the second every row.
+- **Workaround:** an `is_archived` `expr:` column on `inspection_form`, as the other archivable
+  tables have, in the entity's `filter`.

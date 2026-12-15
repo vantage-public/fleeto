@@ -1,8 +1,9 @@
 // Vendors (chunk 03): list with Fleetio's tabs by classification and Archived, search; the
 // profile (details, location map, Archive / Restore); new and edit through save_vendor.
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
-import { observer, useAction, useRecord, useWindow } from "@vantage-ui/client/react";
+import { observer, useAction, useRecord } from "@vantage-ui/client/react";
+import { DataTable, useListKeys, useServerList } from "@/components/DataTable";
 import { Archive, ArrowLeft, Pencil, Plus, RotateCcw, Search } from "lucide-react";
 import { canAddVendor, canManage, canService, useUser } from "@/auth";
 import { dateTime } from "@/lib/format";
@@ -60,38 +61,15 @@ export const VendorList = observer(() => {
   if (tab.startsWith("is_")) where[tab] = true;
   const term = q.trim().toLowerCase();
   if (term) where.search_text = { like: term };
-  const page = useWindow(db.vendors.where(where).sort("name", "asc"), 0, 200);
-  const rows = page.items.flatMap((v) => (v ? [vendorRow(v)] : []));
+  const list = useServerList(db.vendors.where(where), { column: "name", direction: "asc" });
+  const rows = list.rows.map(vendorRow);
 
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) {
-      const el = e.target as HTMLElement;
-      const typing = el.tagName === "INPUT" || el.tagName === "SELECT" || el.tagName === "TEXTAREA";
-      if (e.key === "/" && !typing) {
-        e.preventDefault();
-        searchBox.current?.focus();
-        return;
-      }
-      if (typing && el !== searchBox.current) return;
-      if (e.key === "ArrowDown") {
-        e.preventDefault();
-        setSelected((s) => Math.min(s + 1, rows.length - 1));
-      } else if (e.key === "ArrowUp") {
-        e.preventDefault();
-        setSelected((s) => Math.max(s - 1, 0));
-      } else if (e.key === "Enter" && rows[selected]) {
-        e.preventDefault();
-        navigate(`/vendors/${encodeURIComponent(rows[selected]!.id)}`);
-      }
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  });
+  useListKeys({ list, count: rows.length, selected, setSelected, search: searchBox, onOpen: (i) => navigate(`/vendors/${encodeURIComponent(rows[i]!.id)}`) });
 
   return (
     <div>
       <PageHeader title="Vendors">
-        <span className="text-xs text-muted-foreground">{page.lengthExact ? `${page.length} vendors` : ""}</span>
+        <span className="text-xs text-muted-foreground">{list.exact ? `${list.total} vendors` : ""}</span>
         {canAddVendor(user) && (
           <Button size="sm" asChild>
             <Link to="/vendors/new">
@@ -138,15 +116,17 @@ export const VendorList = observer(() => {
         </div>
       </div>
       <div className="border-y border-border bg-card md:mx-6 md:rounded-lg md:border">
-        <VendorTable
-          rows={rows}
-          loading={!page.settled}
-          error={page.error}
-          selected={selected}
-          onSelect={setSelected}
-          onOpen={(r) => navigate(`/vendors/${encodeURIComponent(r.id)}`)}
-          emptyText={tab === "archived" ? "No archived vendors." : "No vendors match."}
-        />
+        <DataTable list={list} noun="vendors">
+          <VendorTable
+            rows={rows}
+            loading={!list.settled}
+            error={list.error}
+            selected={selected}
+            onSelect={setSelected}
+            onOpen={(r) => navigate(`/vendors/${encodeURIComponent(r.id)}`)}
+            emptyText={tab === "archived" ? "No archived vendors." : "No vendors match."}
+          />
+        </DataTable>
       </div>
       <p className="hidden px-6 py-3 text-xs text-muted-foreground md:block">↑ ↓ to move, Enter to open, / to search</p>
     </div>
@@ -303,16 +283,18 @@ export const VendorProfile = observer(() => {
 const VendorPurchaseOrders = observer(({ vendor }: { vendor: string }) => {
   const db = useDb();
   const navigate = useNavigate();
-  const page = useWindow(db.purchase_orders.where({ vendor }).sort("number", "desc"), 0, 100);
+  const list = useServerList(db.purchase_orders.where({ vendor }), { column: "number", direction: "desc" });
   return (
-    <PoTable
-      showVendor={false}
-      rows={page.items.flatMap((p) => (p ? [poRow(p)] : []))}
-      loading={!page.settled}
-      error={page.error}
-      onOpen={(r) => navigate(`/purchase-orders/${encodeURIComponent(r.id)}`)}
-      emptyText="No purchase orders with this vendor."
-    />
+    <DataTable list={list} noun="purchase orders">
+      <PoTable
+        showVendor={false}
+        rows={list.rows.map(poRow)}
+        loading={!list.settled}
+        error={list.error}
+        onOpen={(r) => navigate(`/purchase-orders/${encodeURIComponent(r.id)}`)}
+        emptyText="No purchase orders with this vendor."
+      />
+    </DataTable>
   );
 });
 
