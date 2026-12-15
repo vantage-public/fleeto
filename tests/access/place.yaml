@@ -1,0 +1,18 @@
+# Places (chunk 03): admin and manager write; technicians and drivers read.
+app: fleeto
+table: place
+cases:
+  - name: everyone reads places
+    as: "*"
+    record: { fleetio_id: 264384 }
+    read: { visible: true }
+
+  - name: managers add a place
+    as: office.manager
+    insert: { name: Nashville yard, latitude: 36.16, longitude: -86.78 }
+    expect: allowed
+
+  - name: technicians and drivers can't add places
+    as: field.*
+    insert: { name: My spot, latitude: 36.16, longitude: -86.78 }
+    expect: { refused: "can't change places" }

@@ -1,0 +1,58 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# Adds a vendor, or edits one when `id` is given (the web vendor form). Admin, manager and
+# technician add; admin and manager edit (the role rule decides). Only the name is required.
+kind: script
+label: Save vendor
+icon: Save
+params:
+  id: { type: string, required: false }
+  name: { type: string, label: Name }
+  phone: { type: string, required: false }
+  website: { type: string, required: false }
+  street_address: { type: string, required: false }
+  street_address_2: { type: string, required: false }
+  city: { type: string, required: false }
+  region: { type: string, required: false }
+  postal_code: { type: string, required: false }
+  country: { type: string, required: false }
+  latitude: { type: float, required: false }
+  longitude: { type: float, required: false }
+  contact_name: { type: string, required: false }
+  contact_phone: { type: string, required: false }
+  contact_email: { type: string, required: false }
+  notes: { type: string, required: false }
+  is_fuel: { type: bool, required: false }
+  is_service: { type: bool, required: false }
+  is_vehicle: { type: bool, required: false }
+  is_charging: { type: bool, required: false }
+  is_parts: { type: bool, required: false }
+body: |
+  import "geo" as g;
+  let editing = args.id != () && args.id != "";
+  let may = if editing { ["admin", "manager"] } else { ["admin", "manager", "technician"] };
+  if !(session.is_desktop() || may.contains(session.role)) {
+    fail(if editing { "Only an admin or a fleet manager can edit vendors" } else { "Your role can't add vendors" });
+  }
+  if g::blank(args.name) { fail("Enter the vendor's name"); }
+  let row = #{};
+  for k in ["name", "phone", "website", "street_address", "street_address_2", "city", "region",
+            "postal_code", "country", "contact_name", "contact_phone", "contact_email", "notes"] {
+    row[k] = if g::blank(args[k]) { () } else { args[k] };
+  }
+  row.latitude = args.latitude;
+  row.longitude = args.longitude;
+  for k in ["is_fuel", "is_service", "is_vehicle", "is_charging", "is_parts"] { row[k] = args[k] == true; }
+  let problem = g::coords_problem(row.latitude, row.longitude, false, "vendor");
+  if problem != "" { fail(problem); }
+  let vendors = table("vendor");
+  if !editing {
+    for k in row.keys() { if row[k] == () { row.remove(k); } }
+    let id = vendors.insert(row);
+    #{ id: id.to_string() }
+  } else {
+    let old = vendors.get(args.id);
+    if old == () { fail("That vendor doesn't exist"); }
+    if old.archived_at != () { fail("This vendor is archived. Restore it to make changes."); }
+    vendors.patch(args.id, row);
+    #{ id: args.id }
+  }

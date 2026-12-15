@@ -16,6 +16,8 @@ body: |
     runs: table("import_run"), errors: table("import_error"),
     vehicle: table("vehicle"), meter_entry: table("meter_entry"),
     f_vehicle: table("fleetio_vehicle"), f_meter_entry: table("fleetio_meter_entry"),
+    contact: table("contact"), vehicle_assignment: table("vehicle_assignment"),
+    f_contact: table("fleetio_contact"), f_vehicle_assignment: table("fleetio_vehicle_assignment"),
   };
   let r = fi::pull_vehicle(t, row.id, row.fleetio_id);
   if r.status == "failed" { fail(`Pull from Fleetio failed: ${r.message}`); }

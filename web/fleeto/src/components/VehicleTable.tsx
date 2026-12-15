@@ -20,6 +20,9 @@ export interface VehicleRow {
   meter: number | null;
   meterUnit: string | null;
   archived: boolean;
+  /** chunk 02: the current operator's name and contact id */
+  operator?: string | null;
+  operatorId?: string | null;
 }
 
 export function VehicleTable({
@@ -54,6 +57,7 @@ export function VehicleTable({
               <TH>Status</TH>
               <TH>Type</TH>
               <TH>Group</TH>
+              <TH>Operator</TH>
               <TH className="text-right">Current meter</TH>
             </TR>
           </THead>
@@ -91,6 +95,7 @@ export function VehicleTable({
                 <TD className="max-w-48 truncate" title={r.groupPath ?? undefined}>
                   {r.groupPath ?? "—"}
                 </TD>
+                <TD className="max-w-40 truncate">{r.operator || <span className="text-muted-foreground">Unassigned</span>}</TD>
                 <TD className="text-right whitespace-nowrap tabular-nums">{meter(r.meter, r.meterUnit)}</TD>
               </TR>
             ))}
@@ -120,6 +125,7 @@ export function VehicleTable({
                   <StatusDot name={r.statusName} color={r.statusColor} />
                   <span className="text-muted-foreground">{r.typeName}</span>
                   <span className="truncate text-muted-foreground">{r.groupPath}</span>
+                  {r.operator && <span className="truncate">{r.operator}</span>}
                 </div>
               </div>
             </button>

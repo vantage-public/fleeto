@@ -2,10 +2,12 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { Link, useParams } from "react-router";
 import { observer, useAction, useRecord, useWindow } from "@vantage-ui/client/react";
-import { ArrowLeft, RefreshCw } from "lucide-react";
-import { canPull, useUser } from "@/auth";
+import { ArrowLeft, RefreshCw, UserMinus, UserPlus } from "lucide-react";
+import { canManage, canPull, useUser } from "@/auth";
 import { date, dateTime, meter, money, vehicleLine } from "@/lib/format";
-import { meterRow, useDb, vehicleRow } from "@/data";
+import { assignmentRow, meterRow, useDb, vehicleRow } from "@/data";
+import { AssignmentTable, type AssignmentRow } from "@/components/AssignmentTable";
+import { AssignVehicleButton, UnassignFlow } from "@/components/AssignmentFlows";
 import type { Vehicles } from "@/vantage.gen";
 import { ErrorNote, Loading, StatusDot, VehicleMark } from "@/components/fleet";
 import { MeterTable } from "@/components/MeterTable";
@@ -29,6 +31,25 @@ const MeterHistoryTab = observer(({ v }: { v: Vehicles }) => {
   const page = useWindow(v.meter_entries.sort("date", "desc"), 0, 100);
   const rows = page.items.flatMap((m) => (m ? [meterRow(m)] : []));
   return <MeterTable rows={rows} loading={!page.settled} error={page.error} showVehicle={false} />;
+});
+
+// chunk 02: the vehicle's assignments, newest first.
+const AssignmentsTab = observer(({ v, onUnassign }: { v: Vehicles; onUnassign?: (r: AssignmentRow) => void }) => {
+  const page = useWindow(v.assignments.sort("started_at", "desc"), 0, 100);
+  const rows = page.items.flatMap((a) => (a ? [assignmentRow(a)] : []));
+  return <AssignmentTable rows={rows} loading={!page.settled} error={page.error} show="contact" onUnassign={onUnassign} />;
+});
+
+// chunk 02: the current assignment as a row, for "Unassign" in the header.
+const CurrentAssignment = observer(({ v, onUnassign }: { v: Vehicles; onUnassign: (r: AssignmentRow) => void }) => {
+  const page = useWindow(v.assignments.where({ is_current: true }).sort("started_at", "desc"), 0, 1);
+  const a = page.items[0];
+  if (!a) return null;
+  return (
+    <Button size="sm" variant="outline" onClick={() => onUnassign(assignmentRow(a))}>
+      <UserMinus /> Unassign
+    </Button>
+  );
 });
 
 const PullButton = observer(({ v }: { v: Vehicles }) => {
@@ -65,6 +86,7 @@ export const VehicleProfile = observer(() => {
   const user = useUser();
   const ref = useMemo(() => db.vehicles.ref(id), [db, id]);
   const { value: v, status, error } = useRecord(ref);
+  const [unassign, setUnassign] = useState<AssignmentRow | null>(null);
 
   if (status === "error") return <ErrorNote message={error ?? "This vehicle can't be opened"} />;
   if (status === "missing") return <ErrorNote message={`No vehicle ${id}`} />;
@@ -90,10 +112,32 @@ export const VehicleProfile = observer(() => {
             <StatusDot name={r.statusName} color={r.statusColor} />
             <span className="tabular-nums">{meter(r.meter, r.meterUnit)}</span>
             <span className="text-muted-foreground">{r.groupPath}</span>
+            <span>
+              Operator:{" "}
+              {r.operatorId ? (
+                <Link to={`/contacts/${encodeURIComponent(r.operatorId)}`} className="font-medium text-brand hover:underline">
+                  {r.operator}
+                </Link>
+              ) : (
+                <span className="text-muted-foreground">Unassigned</span>
+              )}
+            </span>
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
           {canPull(user) && <PullButton v={v} />}
+          {canManage(user) && !r.archived && (r.operatorId ? (
+            <CurrentAssignment v={v} onUnassign={setUnassign} />
+          ) : (
+            <AssignVehicleButton
+              vehicle={v.id}
+              trigger={
+                <Button size="sm" variant="outline">
+                  <UserPlus /> Assign
+                </Button>
+              }
+            />
+          ))}
           <AddMeterEntryDialog
             unit={r.meterUnit}
             current={r.meter}
@@ -109,6 +153,7 @@ export const VehicleProfile = observer(() => {
         <TabsList>
           <TabsTrigger value="overview">Overview</TabsTrigger>
           <TabsTrigger value="meter">Meter History</TabsTrigger>
+          <TabsTrigger value="assignments">Vehicle Assignments</TabsTrigger>
         </TabsList>
         <TabsContent value="overview" className="grid gap-4 pt-4 lg:grid-cols-2">
           <Card>
@@ -130,6 +175,7 @@ export const VehicleProfile = observer(() => {
                 <Field label="Type">{r.typeName}</Field>
                 <Field label="Fuel type">{v["fuel_type.name"]}</Field>
                 <Field label="Group">{r.groupPath}</Field>
+                <Field label="Operator">{r.operator || null}</Field>
                 <Field label="Status">
                   <StatusDot name={r.statusName} color={r.statusColor} />
                 </Field>
@@ -186,7 +232,13 @@ export const VehicleProfile = observer(() => {
             <MeterHistoryTab v={v} />
           </Card>
         </TabsContent>
+        <TabsContent value="assignments" className="pt-4">
+          <Card>
+            <AssignmentsTab v={v} onUnassign={canManage(user) ? setUnassign : undefined} />
+          </Card>
+        </TabsContent>
       </Tabs>
+      {unassign && <UnassignFlow row={unassign} currentMeter={r.meter} onClose={() => setUnassign(null)} />}
     </div>
   );
 });

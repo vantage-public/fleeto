@@ -1,0 +1,60 @@
+# yaml-language-server: $schema=./table-schema-1.json
+# A shop, fuel station, dealer or supplier. Only the name is required; coordinates are typed,
+# imported or picked on the web map (no geocoding service). Archived vendors are read-only and
+# can't be picked on new entries in later chunks.
+datasource: fleeto
+title: Vendor
+columns:
+  id: { type: string, flags: [id] }
+  name: { type: string, flags: [mandatory, title, searchable] }
+  phone: { type: string }
+  website: { type: string }
+  street_address: { type: string, label: Address }
+  street_address_2: { type: string, label: Address line 2 }
+  city: { type: string, flags: [searchable] }
+  region: { type: string, label: State / province / region }
+  postal_code: { type: string, label: Postal code }
+  country: { type: string, label: Country (ISO code) }
+  full_address:
+    type: string
+    label: Full address
+    expr: 'surreal::expr("array::join(array::filter([street_address, street_address_2, city, string::join('' '', region ?? '''', postal_code ?? ''''), country], |$v| $v != NONE AND $v != NULL AND string::trim($v) != ''''), '', '')")'
+  latitude: { type: float }
+  longitude: { type: float }
+  contact_name: { type: string, label: Contact name, flags: [searchable] }
+  contact_phone: { type: string, label: Contact phone }
+  contact_email: { type: string, label: Contact email }
+  notes: { type: string }
+  is_fuel: { type: bool, label: Fuel, default: false }
+  is_service: { type: bool, label: Service, default: false }
+  is_vehicle: { type: bool, label: Vehicle, default: false }
+  is_charging: { type: bool, label: Charging, default: false }
+  is_parts: { type: bool, label: Parts, default: false }
+  archived_at: { type: timestamp, label: Archived, time_precision: minutes }
+  is_archived:
+    type: bool
+    label: Archived
+    expr: 'surreal::expr("(archived_at != NONE AND archived_at != NULL)")'
+  search_text:
+    type: string
+    label: Name, city or contact
+    expr: 'surreal::expr("string::lowercase(string::concat(name ?? '''', '' '', city ?? '''', '' '', contact_name ?? '''', '' '', contact_email ?? ''''))")'
+  source: { type: string, enum: [fleeto, fleetio], default: fleeto }
+  fleetio_id: { type: int, label: Fleetio ID }
+  fleetio_synced_at: { type: timestamp, label: Synced from Fleetio, time_precision: minutes }
+  created_at: { type: timestamp, label: Created, time_precision: minutes }
+  updated_at: { type: timestamp, label: Updated, time_precision: minutes }
+hook:
+  normalise: |
+    import "stamp" as s;
+    for k in ["is_fuel", "is_service", "is_vehicle", "is_charging", "is_parts"] { if record[k] == () { record[k] = false; } }
+    s::stamp(record, op, now())
+  validate: |
+    import "geo" as g;
+    if g::blank(record.name) { throw "Enter the vendor's name"; }
+    let problem = g::coords_problem(record.latitude, record.longitude, false, "vendor");
+    if problem != "" { throw problem; }
+    let archived = g::archived_problem(record, if op == "insert" { () } else { stored }, "vendor");
+    if archived != "" { throw archived; }
+  before_delete: |
+    if row.archived_at == () { throw "Archive the vendor before deleting it"; }

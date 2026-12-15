@@ -27,3 +27,49 @@ reads as `SELECT VALUE ...` and refuses (`Parse error: Unexpected token an ident
 FROM`). Every read of `vehicle` failed. Workaround: an `expr:` column with the field written as
 `⟨value⟩`. Asked for: the SurrealDB query builder escapes field names that are keywords
 (`value`, `group`, ...) everywhere it renders them.
+
+## Role rules on SurrealDB can't use relation closures (2026-12-15, chunk 02)
+
+`table.where(|t| t.ref("vehicle").exists())` in a rule script fails the build on `surreal-db`
+("`where(|t| …)` needs a backend that takes relation rules"). A manager limited to a vehicle
+group needs the same limit on `meter_entry` and `vehicle_assignment`; we wrote it as
+`table.with_condition(surreal::expr("<string> vehicle.group INSIDE [{}, {}]", ids))`, building
+one `{}` per id because `surreal::expr` refuses an array parameter ("unsupported param type
+'array'"). Asked for: relation rules on SurrealDB, and array parameters in `surreal::expr`.
+
+## The sign-in action can't stamp the identity row (2026-12-15, chunk 02)
+
+We wanted `app_user.last_sign_in_at` (Fleetio shows a login count). `sign_in` runs signed out,
+and only the `session` built-ins reach the identity table there, so it can't be written. Asked
+for: `session.create` stamping a declared identity column (e.g. `last_sign_in_at`), or
+`session.touch_identity(id, #{…})` for a short list of non-secret columns.
+
+## Session and identity tables need their own datasource when rules exist (2026-12-15, chunk 02)
+
+With `invariants:` on the main SurrealDB datasource, the `session` and `app_user` tables had to
+move to a second datasource file pointing at the same database (`datasource/auth.yaml`). It
+works, but it is easy to miss and doubles the connection config. Asked for: let a datasource
+rule skip the session/identity tables by itself (they are reached only by the built-ins anyway).
+
+## A row action can't get both its row and form arguments from a desktop body (2026-12-15, chunk 02)
+
+`actions.unassign_vehicle(row)` binds the row with empty `args`; `actions.x(#{…})` gives args and
+no row. A desktop row entry that opens a form first then has to pass the id inside args, and the
+body tests `is_def_var("row")`. Over the API a row method gets both. Asked for:
+`actions.x(row, #{…})` on the desktop, or a by-key row entry opening a form from the action's
+`params:`.
+
+## Rhai `trim()` / `replace()` return nothing (2026-12-15, chunk 02)
+
+`s.trim() == ""` and `` `${t.replace("_", " ")}` `` silently compare / print `()` because these
+string methods change the string in place. It produced wrong refusals ("can't change s") until an
+access test caught it. Asked for: a load-time warning when the result of an in-place string method
+is used, or value-returning variants.
+
+## MCP `run_data_script` stuck on "no project is open yet" (2026-12-15, chunk 02)
+
+After about an hour of edits, including a moment when the project's rules failed to load (an
+action's `log_events` without `into:`), `run_data_script` answered "no project is open yet" on
+every call. Meanwhile `ui_navigate`, `ui_tree`, `test_run`, `list_logs` and live pages kept working
+on the same project. Fixing the YAML didn't bring it back. Asked for: the data tools follow the open
+project as the UI tools do, or say what is closed instead.

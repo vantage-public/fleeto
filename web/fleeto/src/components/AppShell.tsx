@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, NavLink, useNavigate } from "react-router";
 import { observer, useCollection } from "@vantage-ui/client/react";
-import { ChevronDown, Database, Gauge, LogOut, Menu, Search, Settings, Truck, X } from "lucide-react";
+import { ChevronDown, Database, Gauge, LogOut, MapPin, Menu, Search, Settings, Store, Truck, Users, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { vehicleLine } from "@/lib/format";
 import { isAdmin, signOut, useUser } from "@/auth";
@@ -21,6 +21,8 @@ import {
 interface NavItem {
   to: string;
   label: string;
+  /** chunk 02: shown to this role only */
+  role?: string;
 }
 interface NavSection {
   label: string;
@@ -34,10 +36,16 @@ export const NAV: NavSection[] = [
     label: "Vehicles",
     icon: Truck,
     items: [
+      { to: "/my-vehicles", label: "My Vehicles", role: "driver" },
       { to: "/vehicles", label: "Vehicle List" },
+      { to: "/vehicle-assignments", label: "Vehicle Assignments" },
       { to: "/meter-history", label: "Meter History" },
     ],
   },
+  // chunks 02/03, in Fleetio's sidebar order
+  { label: "Vendors", icon: Store, items: [{ to: "/vendors", label: "Vendors" }] },
+  { label: "Places", icon: MapPin, items: [{ to: "/places", label: "Places" }] },
+  { label: "Contacts", icon: Users, items: [{ to: "/contacts", label: "Contacts" }] },
   {
     label: "Settings",
     icon: Settings,
@@ -80,7 +88,7 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
           <div className="mb-1 flex items-center gap-2 px-2 text-[11px] font-semibold tracking-wide text-slate-400 uppercase">
             <s.icon className="size-3.5" /> {s.label}
           </div>
-          {s.items.map((i) => (
+          {s.items.filter((i) => !i.role || i.role === user?.role).map((i) => (
             <NavLink
               key={i.to}
               to={i.to}
@@ -101,13 +109,44 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   );
 }
 
-const SearchResults = observer(({ q, onPick }: { q: string; onPick: (id: string) => void }) => {
+// chunk 02/03: contacts and vendors under the vehicles, each by name (and email / city).
+const OtherResults = observer(({ q, onPick }: { q: string; onPick: (path: string) => void }) => {
+  const db = useDb();
+  const contacts = useCollection(db.contacts.where({ search_text: { like: q }, is_archived: false }).limit(5)).items;
+  const vendors = useCollection(db.vendors.where({ search_text: { like: q }, is_archived: false }).limit(5)).items;
+  const item = (key: string, path: string, title: string | null, sub: string | null, kind: string) => (
+    <li key={key}>
+      <button
+        type="button"
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => onPick(path)}
+        className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left hover:bg-muted"
+      >
+        <span className="min-w-0">
+          <span className="block truncate font-medium">{title ?? "—"}</span>
+          {sub && <span className="block truncate text-xs text-muted-foreground">{sub}</span>}
+        </span>
+        <span className="text-[11px] text-muted-foreground">{kind}</span>
+      </button>
+    </li>
+  );
+  if (contacts.length + vendors.length === 0) return null;
+  return (
+    <ul className="border-t border-border">
+      {contacts.map((c) => item(c.id, `/contacts/${encodeURIComponent(c.id)}`, c.name, c.email, "Contact"))}
+      {vendors.map((v) => item(v.id, `/vendors/${encodeURIComponent(v.id)}`, v.name, v.full_address, "Vendor"))}
+    </ul>
+  );
+});
+
+const SearchResults = observer(({ q, onPick }: { q: string; onPick: (path: string) => void }) => {
   const db = useDb();
   const { items, loadState, error } = useCollection(db.vehicles.where({ search_text: { like: q.toLowerCase() } }).limit(8));
   if (error) return <p className="p-3 text-xs text-red-700">{error}</p>;
   if (loadState === "loading" && items.length === 0) return <p className="p-3 text-xs text-muted-foreground">Searching…</p>;
-  if (items.length === 0) return <p className="p-3 text-xs text-muted-foreground">No vehicle matches “{q}”.</p>;
   return (
+    <>
+    {items.length === 0 && <p className="p-3 text-xs text-muted-foreground">No vehicle matches “{q}”.</p>}
     <ul>
       {items.map((v) => {
         const r = vehicleRow(v);
@@ -116,7 +155,7 @@ const SearchResults = observer(({ q, onPick }: { q: string; onPick: (id: string)
             <button
               type="button"
               onMouseDown={(e) => e.preventDefault()}
-              onClick={() => onPick(v.id)}
+              onClick={() => onPick(`/vehicles/${encodeURIComponent(v.id)}`)}
               className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left hover:bg-muted"
             >
               <span className="min-w-0">
@@ -131,6 +170,8 @@ const SearchResults = observer(({ q, onPick }: { q: string; onPick: (id: string)
         );
       })}
     </ul>
+    <OtherResults q={q.toLowerCase()} onPick={onPick} />
+    </>
   );
 });
 
@@ -144,8 +185,8 @@ function GlobalSearch() {
       <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
       <input
         type="search"
-        aria-label="Search vehicles by name, VIN or plate"
-        placeholder="Search vehicles by name, VIN or plate"
+        aria-label="Search vehicles, contacts and vendors"
+        placeholder="Search vehicles, contacts, vendors"
         value={q}
         onChange={(e) => {
           setQ(e.target.value);
@@ -160,10 +201,10 @@ function GlobalSearch() {
         <div className="absolute top-9 right-0 left-0 z-30 max-h-96 overflow-y-auto rounded-md border border-border bg-card shadow-lg">
           <SearchResults
             q={term}
-            onPick={(id) => {
+            onPick={(path) => {
               setOpen(false);
               setQ("");
-              navigate(`/vehicles/${encodeURIComponent(id)}`);
+              navigate(path);
             }}
           />
         </div>

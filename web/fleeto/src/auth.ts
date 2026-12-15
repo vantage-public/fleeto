@@ -9,6 +9,8 @@ export interface User {
   name: string;
   email: string;
   role: Role;
+  /** The person's contact id ("" when the sign-in has none): "My vehicles". */
+  contact?: string;
 }
 
 const TOKEN = "fleeto.token";
@@ -58,10 +60,13 @@ export async function signIn(db: Db, email: string, password: string): Promise<s
   const run = db.run.sign_in.start({ email, password });
   const outcome = await run.done;
   if (!outcome.ok) return outcome.error?.message ?? "Sign-in failed";
-  const r = outcome.value as { token?: string; name?: string; email?: string; role?: Role } | null;
+  const r = outcome.value as { token?: string; name?: string; email?: string; role?: Role; contact?: string } | null;
   if (!r?.token) return "Sign-in failed";
   localStorage.setItem(TOKEN, r.token);
-  localStorage.setItem(USER, JSON.stringify({ name: r.name ?? email, email: r.email ?? email, role: r.role ?? "driver" }));
+  localStorage.setItem(
+    USER,
+    JSON.stringify({ name: r.name ?? email, email: r.email ?? email, role: r.role ?? "driver", contact: r.contact ?? "" }),
+  );
   const conn = await db.reconnect();
   emit();
   return conn.halted ? (conn.error ?? "Sign-in refused") : null;
@@ -78,3 +83,6 @@ export async function signOut(db: Db) {
 
 export const isAdmin = (u: User | null) => u?.role === "admin";
 export const canPull = (u: User | null) => u?.role === "admin" || u?.role === "manager";
+// chunk 02/03: what the screens offer (the server's role rules are the boundary).
+export const canManage = (u: User | null) => u?.role === "admin" || u?.role === "manager";
+export const canAddVendor = (u: User | null) => canManage(u) || u?.role === "technician";

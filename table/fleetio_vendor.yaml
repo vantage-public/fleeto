@@ -1,0 +1,50 @@
+# yaml-language-server: $schema=./table-schema-1.json
+# Read-only, straight from the Fleetio API (import source only).
+# Conditions: archived (true: vendors/archived, read whole), updated_after (ISO time).
+datasource: fleetio
+title: Fleetio vendor
+columns:
+  id: { type: int, flags: [id] }
+  name: { type: string, flags: [title, searchable] }
+  phone: { type: string }
+  website: { type: string }
+  notes: { type: string }
+  street_address: { type: string }
+  street_address_line_2: { type: string }
+  city: { type: string }
+  region: { type: string }
+  postal_code: { type: string }
+  country: { type: string }
+  latitude: { type: float }
+  longitude: { type: float }
+  contact_name: { type: string }
+  contact_phone: { type: string }
+  contact_email: { type: string }
+  fuel: { type: bool }
+  service: { type: bool }
+  vehicle: { type: bool }
+  parts: { type: bool }
+  archived_at: { type: string }
+  archived: { type: bool }
+  created_at: { type: string }
+  updated_at: { type: string }
+  updated_after: { type: string }
+cmd:
+  rhai: |
+    let archived = false;
+    let params = [];
+    for c in conditions {
+      if c.field == "archived" && c.value == true { archived = true; }
+      if c.field == "updated_after" && c.value != () { params += [`filter[updated_at][gt]=${c.value}`]; }
+    }
+    let out = if archived { run(["list", "vendors/archived"]) } else { run(["list", "vendors"] + params) };
+    if out.exit_code != 0 { throw out.stderr; }
+    let rows = parse_json(out.stdout);
+    for i in 0..rows.len() {
+      rows[i].archived = archived;
+      for k in ["latitude", "longitude"] {
+        let v = rows[i][k];
+        if type_of(v) == "string" { rows[i][k] = parse_float(v); }
+      }
+    }
+    rows

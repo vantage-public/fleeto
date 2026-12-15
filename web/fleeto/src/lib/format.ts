@@ -66,6 +66,40 @@ export function statusColor(name: string | null | undefined): string {
   return STATUS_COLORS[name.toLowerCase()] ?? (name.startsWith("#") ? name : STATUS_COLORS.gray!);
 }
 
+// chunk 02: "13h 3m", "4d 2h" between two times (end missing = now).
+export function duration(start: unknown, end: unknown, now: Date = new Date()): string {
+  const s = toDate(start);
+  if (!s) return "—";
+  const e = toDate(end) ?? now;
+  const mins = Math.max(0, Math.round((e.getTime() - s.getTime()) / 60000));
+  const d = Math.floor(mins / 1440);
+  const h = Math.floor((mins % 1440) / 60);
+  const m = mins % 60;
+  if (d > 0) return `${d}d ${h}h`;
+  if (h > 0) return `${h}h ${m}m`;
+  return `${m}m`;
+}
+
+// The value of a <input type="datetime-local"> for a time (local), and back to ISO (UTC).
+export function toLocalInput(value: unknown): string {
+  const d = toDate(value);
+  if (!d) return "";
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+export function fromLocalInput(value: string): string | undefined {
+  if (!value) return undefined;
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) ? undefined : d.toISOString();
+}
+
+export const ROLE_LABELS: Record<string, string> = {
+  admin: "Admin",
+  manager: "Fleet manager",
+  technician: "Technician",
+  driver: "Driver",
+};
+
 export function initials(name: string | null | undefined): string {
   if (!name) return "?";
   const clean = name.replace(/[^A-Za-z0-9 ]/g, " ").trim();

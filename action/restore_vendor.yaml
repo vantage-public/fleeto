@@ -1,0 +1,13 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# Restores an archived vendor.
+kind: script
+table: vendor
+label: Restore
+icon: RotateCcw
+when: 'row.archived_at != ()'
+body: |
+  if !(session.is_desktop() || session.role == "admin" || session.role == "manager") {
+    fail("Only an admin or a fleet manager can restore vendors");
+  }
+  table("vendor").patch(row.id, #{ archived_at: () });
+  #{ restored: row.id.to_string() }

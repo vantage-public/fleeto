@@ -16,9 +16,12 @@ entities:
         secondary_meter_unit, secondary_meter, in_service_date, in_service_meter,
         out_of_service_date, out_of_service_meter, estimated_service_months,
         estimated_replacement_meter, estimated_resale_price, archived_at, is_archived, search_text,
+        current_operator, current_operator_name, is_assigned,
         source, fleetio_id, fleetio_synced_at, created_at, updated_at]
       # search_text (name, VIN and plate in lower case) takes `like` for the search boxes.
-      filter: [search_text, name, vin, license_plate, status, vehicle_type, group, ownership, fuel_type, is_archived, source]
+      # current_operator: "My vehicles" for a driver; is_assigned: the Assigned / Unassigned tabs.
+      filter: [search_text, name, vin, license_plate, status, vehicle_type, group, ownership, fuel_type, is_archived, source,
+        current_operator, is_assigned]
       default_sort: name
       row_actions: [pull_vehicle, add_meter_entry]
 
@@ -66,6 +69,56 @@ entities:
       default_sort: name
     api: { load: instant }
 
+  # ---------- chunk 02: contacts and vehicle assignments ----------
+  # Personal columns are removed for technicians and drivers by the role rule
+  # (datasource/fleeto.yaml), so they never reach those sessions; search_text holds no
+  # personal field. app_user is never served: user_role / has_access come from expressions.
+  - name: contacts
+    observe: contact
+    read_only: true
+    params:
+      columns: [name, first_name, middle_name, last_name, email, group, group.path, image_url,
+        is_operator, is_technician, is_employee, mobile_phone, home_phone, work_phone, other_phone,
+        street_address, street_address_2, city, region, postal_code, country, job_title,
+        employee_number, birth_date, start_date, leave_date, license_number, license_class,
+        license_region, hourly_labor_rate, archived_at, is_archived, user_role, has_access,
+        current_vehicles, search_text, source, fleetio_id, fleetio_synced_at, created_at, updated_at]
+      filter: [search_text, is_operator, is_technician, is_employee, group, is_archived, has_access]
+      default_sort: first_name
+      row_actions: [archive_contact, restore_contact]
+
+  - name: vehicle_assignments
+    observe: vehicle_assignment
+    read_only: true
+    params:
+      columns: [vehicle, vehicle.name, vehicle.meter_unit, contact, contact_name, started_at, ended_at,
+        start_meter, end_meter, comment, is_current, source, created_at]
+      filter: [vehicle, contact, is_current, source]
+      default_sort: { column: started_at, direction: desc }
+      row_actions: [unassign_vehicle]
+
+  # ---------- chunk 03: vendors and places ----------
+  - name: vendors
+    observe: vendor
+    read_only: true
+    params:
+      columns: [name, phone, website, street_address, street_address_2, city, region, postal_code,
+        country, full_address, latitude, longitude, contact_name, contact_phone, contact_email, notes,
+        is_fuel, is_service, is_vehicle, is_charging, is_parts, archived_at, is_archived, search_text,
+        source, fleetio_id, created_at, updated_at]
+      filter: [search_text, is_fuel, is_service, is_vehicle, is_charging, is_parts, is_archived]
+      default_sort: name
+      row_actions: [archive_vendor, restore_vendor]
+
+  - name: places
+    observe: place
+    read_only: true
+    params:
+      columns: [name, description, address, latitude, longitude, radius_m, polygon, search_text,
+        source, fleetio_id, created_at, updated_at]
+      filter: [search_text]
+      default_sort: name
+
   - name: import_runs
     observe: import_run
     read_only: true
@@ -93,7 +146,11 @@ entities:
 
 # Only what the web app calls. Every import action checks the caller's role in its body
 # (admin; pull_vehicle: admin or manager), so the server refuses anyone else.
-actions: [sign_in, sign_out, import_all, import_area, check_fleetio]
+# Chunk 02/03 writes: assign_vehicle (admin, manager), save_contact (admin, manager),
+# save_vendor (add: admin, manager, technician; edit: admin, manager), save_place (admin,
+# manager); each checks the role in its body and the role rule checks it again.
+actions: [sign_in, sign_out, import_all, import_area, check_fleetio, assign_vehicle, save_contact,
+  save_vendor, save_place]
 
 auth:
   local:

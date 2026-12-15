@@ -1,0 +1,13 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# The desktop "Unassign" dialog; its values go to unassign_vehicle.
+kind: form
+dialog:
+  title: Unassign ${row.contact_name}
+  description: This ends the vehicle assignment now, or at the End you give (YYYY-MM-DD HH:MM).
+  confirm_label: Unassign
+  size: sm
+form:
+  fields:
+    - { name: ended_at, type: string, label: End, required: false, placeholder: "YYYY-MM-DD HH:MM" }
+    - { name: end_meter, type: float, label: Ending odometer, required: false }
+    - { name: comment, type: string, label: Comment, required: false, multiline: true }

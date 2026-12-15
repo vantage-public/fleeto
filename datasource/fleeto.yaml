@@ -1,6 +1,88 @@
 # yaml-language-server: $schema=./datasource-schema-1.json
+# Fleeto's own database. The `id` rule below is the whole role model: the four native roles
+# (session.role, copied from app_user.role at sign-in) and what each may read and write, per
+# table. To change what a role may do, edit this script. The desktop is the unlimited admin
+# (Vantage's default `app = vantage` exception); everything here guards the API and web app.
 type: surreal-db
 description: Fleeto's own database (SurrealDB, run by composer.yaml on this machine)
 url: cbor://root:root@surrealdb:8000
 namespace: main
 database: main
+invariants:
+  id:
+    script: |
+      // Deny by default: every table is listed; a table or role not named here gets nothing.
+      let role = session.role;
+      let t = table_name;
+      let fleet = ["vehicle", "vehicle_group", "vehicle_status", "vehicle_type", "fuel_type",
+                   "meter_entry", "contact", "vehicle_assignment", "vendor", "place"];
+      let imports = ["import_run", "import_error", "import_area_status"];
+      let known = fleet + imports;
+      if !known.contains(t) {
+        throw `table ${t} isn't in the role rules yet; add it to datasource/fleeto.yaml`;
+      }
+      let nothing = || table.where("id", "is", null());
+      let no_writes = |msg| {
+        table.before_insert(|record| throw msg);
+        table.before_update(|record| throw msg);
+        table.before_delete(|id| throw msg);
+      };
+      // Personal details of a contact: removed for technicians and drivers.
+      let personal = ["mobile_phone", "home_phone", "work_phone", "other_phone", "street_address",
+                      "street_address_2", "city", "region", "postal_code", "country", "birth_date",
+                      "employee_number", "job_title", "start_date", "leave_date", "license_number",
+                      "license_class", "license_region", "hourly_labor_rate", "fleetio_user_type"];
+
+      if role == "admin" {
+        // every row, every write
+      } else if role == "manager" {
+        if imports.contains(t) { nothing.call(); no_writes.call("Only an admin can import from Fleetio"); }
+        if ["vehicle_group", "vehicle_status", "vehicle_type", "fuel_type"].contains(t) {
+          table.before_delete(|id| throw "Your role (manager) can't delete settings; ask an admin");
+        }
+        // A manager with a group sees that group's vehicles (and their readings and assignments).
+        if session.group_ids != () && session.group_ids != "" {
+          let ids = session.group_ids.split(",");
+          let holes = ids.map(|x| "{}").reduce(|acc, h| if acc == () { h } else { acc + ", " + h });
+          if t == "vehicle" { table.with_condition(surreal::expr(`<string> group INSIDE [${holes}]`, ids)); }
+          if t == "meter_entry" || t == "vehicle_assignment" {
+            table.with_condition(surreal::expr(`<string> vehicle.group INSIDE [${holes}]`, ids));
+          }
+        }
+      } else if role == "technician" || role == "driver" {
+        if imports.contains(t) { nothing.call(); no_writes.call("Only an admin can import from Fleetio"); }
+        if t == "vehicle" {
+          table.before_insert(|record| throw `Your role (${role}) can't add vehicles`);
+          table.before_delete(|id| throw `Your role (${role}) can't delete vehicles`);
+          table.before_update(|record, stored| {
+            for k in record.keys() {
+              if k == "status" || k == "updated_at" { continue; }
+              if record[k] != stored[k] { throw `Your role (${role}) can't change vehicles except their status`; }
+            }
+          });
+        }
+        if ["vehicle_group", "vehicle_status", "vehicle_type", "fuel_type", "place", "vehicle_assignment"].contains(t) {
+          let what = #{ vehicle_group: "groups", vehicle_status: "vehicle statuses", vehicle_type: "vehicle types",
+                        fuel_type: "fuel types", place: "places", vehicle_assignment: "vehicle assignments" };
+          no_writes.call(`Your role (${role}) can't change ${what[t]}`);
+        }
+        if t == "meter_entry" {
+          table.before_update(|record| throw `Your role (${role}) can't change meter entries`);
+          table.before_delete(|id| throw `Your role (${role}) can't delete meter entries`);
+        }
+        if t == "contact" {
+          for c in personal { table.remove_column(c); }
+          no_writes.call(`Your role (${role}) can't change contacts`);
+        }
+        if t == "vendor" {
+          if role == "driver" { table.before_insert(|record| throw "Your role (driver) can't add vendors"); }
+          table.before_update(|record| throw `Your role (${role}) can't change vendors`);
+          table.before_delete(|id| throw `Your role (${role}) can't delete vendors`);
+        }
+      } else {
+        nothing.call();
+        no_writes.call("This sign-in has no role");
+      }
+    exceptions:
+      # sign_in runs signed out and reads the manager's vehicle groups to fill group_ids
+      - { type: action, name: sign_in }

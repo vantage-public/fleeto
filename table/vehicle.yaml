@@ -55,6 +55,19 @@ columns:
     type: bool
     label: Archived
     expr: 'surreal::expr("(archived_at != NONE AND archived_at != NULL)")'
+  # chunk 02: the operator of the vehicle's current assignment (derived, never stored)
+  current_operator:
+    type: string
+    label: Operator id
+    expr: 'surreal::expr("<string> (SELECT VALUE contact FROM vehicle_assignment WHERE vehicle = $parent.id AND (started_at = NONE OR started_at = NULL OR started_at <= time::now()) AND (ended_at = NONE OR ended_at = NULL OR ended_at > time::now()) ORDER BY started_at DESC LIMIT 1)[0]")'
+  current_operator_name:
+    type: string
+    label: Operator
+    expr: 'surreal::expr("(SELECT VALUE array::join(array::filter([contact.first_name, contact.last_name], |$v| $v != NONE AND $v != NULL), '' '') FROM vehicle_assignment WHERE vehicle = $parent.id AND (started_at = NONE OR started_at = NULL OR started_at <= time::now()) AND (ended_at = NONE OR ended_at = NULL OR ended_at > time::now()) ORDER BY started_at DESC LIMIT 1)[0]")'
+  is_assigned:
+    type: bool
+    label: Assigned
+    expr: 'surreal::expr("count((SELECT VALUE id FROM vehicle_assignment WHERE vehicle = $parent.id AND (started_at = NONE OR started_at = NULL OR started_at <= time::now()) AND (ended_at = NONE OR ended_at = NULL OR ended_at > time::now()))) > 0")'
   source: { type: string, enum: [fleeto, fleetio], default: fleeto }
   fleetio_id: { type: int, label: Fleetio ID }
   fleetio_synced_at: { type: timestamp, label: Synced from Fleetio, time_precision: minutes }
@@ -62,9 +75,11 @@ columns:
   updated_at: { type: timestamp, label: Updated, time_precision: minutes }
 references:
   meter_entries: { table: meter_entry, kind: has_many, foreign_key: vehicle }
+  assignments: { table: vehicle_assignment, kind: has_many, foreign_key: vehicle }
 hook:
   normalise: |
     import "stamp" as s;
     s::stamp(record, op, now())
   before_delete: |
     if table("meter_entry").where("vehicle", id).count() > 0 { throw `"${row.name}" has meter history; archive it instead` }
+    if table("vehicle_assignment").where("vehicle", id).count() > 0 { throw `"${row.name}" has assignment history; archive it instead` }

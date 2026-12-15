@@ -14,6 +14,13 @@ import { MeterHistory } from "./pages/MeterHistory";
 import { SettingsList } from "./pages/SettingsList";
 import { Migration } from "./pages/Migration";
 import { Gallery } from "./pages/Gallery";
+import { ContactList } from "./pages/ContactList";
+import { ContactProfile } from "./pages/ContactProfile";
+import { ContactEdit } from "./pages/ContactEdit";
+import { VehicleAssignments } from "./pages/VehicleAssignments";
+import { MyVehicles } from "./pages/MyVehicles";
+import { VendorEdit, VendorList, VendorProfile } from "./pages/Vendors";
+import { PlaceEdit, PlaceList, PlaceProfile } from "./pages/Places";
 import "./index.css";
 
 // No URL: the client connects to /v1/ws on the origin that served the page.
@@ -38,12 +45,33 @@ function Gate({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
+// chunk 02: a driver's home is "My vehicles"; everyone else starts on the vehicle list. Read
+// when the route renders (after sign-in), not when the app first mounted.
+function Home() {
+  const home = useUser()?.role === "driver" ? "/my-vehicles" : "/vehicles";
+  return <Navigate to={home} replace />;
+}
+
 function App() {
   return (
     <Gate>
       <AppShell>
         <Routes>
-          <Route path="/" element={<Navigate to="/vehicles" replace />} />
+          <Route path="/" element={<Home />} />
+          <Route path="/my-vehicles" element={<MyVehicles />} />
+          <Route path="/vehicle-assignments" element={<VehicleAssignments />} />
+          <Route path="/contacts" element={<ContactList />} />
+          <Route path="/contacts/new" element={<ContactEdit />} />
+          <Route path="/contacts/:id" element={<ContactProfile />} />
+          <Route path="/contacts/:id/edit" element={<ContactEdit />} />
+          <Route path="/vendors" element={<VendorList />} />
+          <Route path="/vendors/new" element={<VendorEdit />} />
+          <Route path="/vendors/:id" element={<VendorProfile />} />
+          <Route path="/vendors/:id/edit" element={<VendorEdit />} />
+          <Route path="/places" element={<PlaceList />} />
+          <Route path="/places/new" element={<PlaceEdit />} />
+          <Route path="/places/:id" element={<PlaceProfile />} />
+          <Route path="/places/:id/edit" element={<PlaceEdit />} />
           <Route path="/vehicles" element={<VehicleList />} />
           <Route path="/vehicles/:id" element={<VehicleProfile />} />
           <Route path="/meter-history" element={<MeterHistory />} />
@@ -52,7 +80,7 @@ function App() {
           <Route path="/settings/types" element={<SettingsList kind="types" />} />
           <Route path="/settings/fuel-types" element={<SettingsList kind="fuel-types" />} />
           <Route path="/migration" element={<Migration />} />
-          <Route path="*" element={<Navigate to="/vehicles" replace />} />
+          <Route path="*" element={<Home />} />
         </Routes>
       </AppShell>
     </Gate>

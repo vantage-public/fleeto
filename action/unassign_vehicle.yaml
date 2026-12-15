@@ -1,0 +1,42 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# Ends an open assignment (row action on vehicle_assignment; the desktop passes the
+# assignment's id in `assignment` after its form). The ending odometer is written as a meter
+# entry through the meter rule, so a lower reading is refused.
+kind: script
+table: vehicle_assignment
+label: Unassign
+icon: UserMinus
+when: 'row.ended_at == ()'
+atomic: true
+params:
+  assignment: { type: string, required: false, label: Assignment }
+  ended_at: { type: string, required: false, label: End }
+  end_meter: { type: float, required: false, label: Ending odometer }
+  comment: { type: string, required: false, label: Comment }
+body: |
+  import "meter" as m;
+  import "assignment" as a;
+  if !(session.is_desktop() || session.role == "admin" || session.role == "manager") {
+    fail("Only an admin or a fleet manager can unassign vehicles");
+  }
+  let asg = if is_def_var("row") { row } else { table("vehicle_assignment").get(args.assignment) };
+  if asg == () { fail("That assignment doesn't exist"); }
+  let end = if args.ended_at == () || args.ended_at == "" { now() } else { a::when(args.ended_at) };
+  if asg.ended_at != () && date(asg.ended_at) <= now() { fail("This assignment has already ended"); }
+  if asg.started_at != () && end <= date(asg.started_at) { fail("The end must be after the start"); }
+  let patch = #{ ended_at: end };
+  if args.end_meter != () {
+    patch.end_meter = args.end_meter.to_float();
+    let entry = #{ vehicle: asg.vehicle, date: end.to_date_string(), value: args.end_meter.to_float(),
+                   is_secondary: false, note: "Assignment end", source: "fleeto" };
+    entry["void"] = false;
+    let reading = m::reading_problem(table("meter_entry"), entry, ());
+    if reading != "" { fail(reading); }
+    table("meter_entry").insert(entry);
+  }
+  if args.comment != () && args.comment != "" {
+    patch.comment = if asg.comment == () || asg.comment == "" { args.comment } else { asg.comment + "\n" + args.comment };
+  }
+  table("vehicle_assignment").patch(asg.id, patch);
+  table("vehicle").patch(asg.vehicle, #{ updated_at: now() });
+  #{ assignment: asg.id.to_string() }

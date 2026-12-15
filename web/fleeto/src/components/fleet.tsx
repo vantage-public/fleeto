@@ -30,6 +30,35 @@ export function VehicleMark({ name, size = "sm" }: { name: string | null | undef
   );
 }
 
+// chunk 02: a person's initials in a round mark (no photos until chunk 11).
+export function PersonMark({ name, size = "sm" }: { name: string | null | undefined; size?: "sm" | "lg" }) {
+  return (
+    <span
+      className={cn(
+        "inline-flex shrink-0 items-center justify-center rounded-full bg-slate-200 font-semibold text-slate-700",
+        size === "sm" ? "size-8 text-[11px]" : "size-16 text-lg",
+      )}
+      aria-hidden
+    >
+      {initials(name)}
+    </span>
+  );
+}
+
+// chunk 02/03: small tag chips (classifications, vendor kinds).
+export function Chips({ items }: { items: string[] }) {
+  if (items.length === 0) return <span className="text-muted-foreground">—</span>;
+  return (
+    <span className="flex flex-wrap gap-1">
+      {items.map((t) => (
+        <span key={t} className="rounded bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground">
+          {t}
+        </span>
+      ))}
+    </span>
+  );
+}
+
 export function Loading({ label = "Loading…" }: { label?: string }) {
   return (
     <div className="flex items-center gap-2 p-6 text-muted-foreground" role="status">

@@ -6,9 +6,12 @@
 //
 // `t` is a map of table handles built by the action (helpers have no table() of their own):
 //   runs, errors, vehicle_group, vehicle_status, vehicle_type, fuel_type, vehicle, meter_entry,
-//   f_vehicle_group, f_vehicle_status, f_vehicle_type, f_fuel_type, f_vehicle, f_meter_entry
+//   f_vehicle_group, f_vehicle_status, f_vehicle_type, f_fuel_type, f_vehicle, f_meter_entry,
+//   contact, vehicle_assignment, f_contact, f_vehicle_assignment (02),
+//   vendor, place, f_vendor, f_place (03)
 
-fn areas() { ["vehicle_groups", "vehicle_statuses", "vehicle_types", "fuel_types", "vehicles", "meter_entries"] }
+fn areas() { ["vehicle_groups", "vehicle_statuses", "vehicle_types", "fuel_types", "vehicles", "meter_entries",
+               "contacts", "vehicle_assignments", "vendors", "places"] }
 
 fn area_label(area) {
     switch area {
@@ -18,6 +21,10 @@ fn area_label(area) {
         "fuel_types" => "Fuel types",
         "vehicles" => "Vehicles",
         "meter_entries" => "Meter entries",
+        "contacts" => "Contacts",
+        "vehicle_assignments" => "Vehicle assignments",
+        "vendors" => "Vendors",
+        "places" => "Places",
         "pull_vehicle" => "Pull one vehicle",
         _ => area
     }
@@ -32,6 +39,10 @@ fn fleetio_path(area) {
         "fuel_types" => "fuel_types",
         "vehicles" => "vehicles",
         "meter_entries" => "meter_entries",
+        "contacts" => "contacts",
+        "vehicle_assignments" => "vehicle_assignments",
+        "vendors" => "vendors",
+        "places" => "places",
         _ => ()
     }
 }
@@ -132,6 +143,97 @@ fn map_meter_entry(f, units, at) {
     m.value = meter(f.value, unit);
     m.is_secondary = sec;
     m["void"] = f["void"] == true;
+    m
+}
+
+// chunk 02: contacts. `archived_at` is set for rows read from contacts/archived (Fleetio's
+// own archive time isn't in its API) unless Fleeto already has one.
+fn map_contact(f, at) {
+    let m = common(f, at);
+    m.first_name = if f.first_name == () || f.first_name == "" { f.name } else { f.first_name };
+    m.middle_name = f.middle_name;
+    m.last_name = f.last_name;
+    m.email = f.email;
+    m.group = link("vehicle_group", f.group_id);
+    m.image_url = f.default_image_url;
+    m.is_operator = f.vehicle_operator == true;
+    m.is_technician = f.technician == true;
+    m.is_employee = f.employee == true;
+    m.mobile_phone = f.mobile_phone_number;
+    m.home_phone = f.home_phone_number;
+    m.work_phone = f.work_phone_number;
+    m.other_phone = f.other_phone_number;
+    m.street_address = f.street_address;
+    m.street_address_2 = f.street_address_line_2;
+    m.city = f.city;
+    m.region = f.region;
+    m.postal_code = f.postal_code;
+    m.country = f.country;
+    m.job_title = f.job_title;
+    let num_ = f.employee_number;
+    if num_ != () && num_.starts_with("#") { num_ = num_.sub_string(1); }
+    m.employee_number = num_;
+    m.birth_date = date_only(f.birth_date);
+    m.start_date = date_only(f.start_date);
+    m.leave_date = date_only(f.leave_date);
+    m.license_number = f.license_number;
+    m.license_class = f.license_class;
+    m.license_region = f.license_state;
+    m.hourly_labor_rate = num(f.hourly_labor_rate);
+    m.fleetio_user_type = f.user_type;
+    m
+}
+
+// `units` maps a Fleetio vehicle id (text) to #{ primary, secondary } meter units.
+fn map_assignment(f, units, at) {
+    let u = units[f.vehicle_id.to_string()];
+    let unit = if u == () { "km" } else { u.primary };
+    let m = common(f, at);
+    m.vehicle = link("vehicle", f.vehicle_id);
+    m.contact = link("contact", f.contact_id);
+    m.started_at = f.started_at;
+    m.ended_at = f.ended_at;
+    m.start_meter = meter(f.starting_meter_entry_value, unit);
+    m.end_meter = meter(f.ending_meter_entry_value, unit);
+    m
+}
+
+// chunk 03: vendors and places
+fn map_vendor(f, at) {
+    let m = common(f, at);
+    m.name = f.name;
+    m.phone = f.phone;
+    m.website = f.website;
+    m.notes = f.notes;
+    m.street_address = f.street_address;
+    m.street_address_2 = f.street_address_line_2;
+    m.city = f.city;
+    m.region = f.region;
+    m.postal_code = f.postal_code;
+    m.country = f.country;
+    m.latitude = num(f.latitude);
+    m.longitude = num(f.longitude);
+    m.contact_name = f.contact_name;
+    m.contact_phone = f.contact_phone;
+    m.contact_email = f.contact_email;
+    m.is_fuel = f.fuel == true;
+    m.is_service = f.service == true;
+    m.is_vehicle = f.vehicle == true;
+    m.is_parts = f.parts == true;
+    m.is_charging = false;
+    m.archived_at = if f.archived_at != () { f.archived_at } else if f.archived == true { at } else { () };
+    m
+}
+
+fn map_place(f, at) {
+    let m = common(f, at);
+    m.name = f.name;
+    m.description = f.description;
+    m.address = f.address;
+    m.latitude = num(f.latitude);
+    m.longitude = num(f.longitude);
+    m.radius_m = f.radius_in_meters;
+    m.polygon = f.polygon;
     m
 }
 
@@ -247,6 +349,46 @@ fn run_area(t, area, full) {
                     c = put(t.meter_entry, t.errors, run_id, area, f.id, map_meter_entry(f, units, at), c);
                 }
             }
+            "contacts" => {
+                // active ones changed since the last run, plus the (short) archived list whole
+                let src = if after == () { t.f_contact.list() } else { t.f_contact.where("updated_after", after).list() };
+                let archived = t.f_contact.where("archived", true).list();
+                c.fetched = src.len() + archived.len();
+                c = put_all(t.contact, t.errors, run_id, area, src.map(|f| map_contact(f, at)), c);
+                for f in archived {
+                    let m = map_contact(f, at);
+                    let had = t.contact.get(key(f.id));
+                    if had == () || had.archived_at == () { m.archived_at = at; }
+                    c = put(t.contact, t.errors, run_id, area, f.id, m, c);
+                }
+            }
+            "vehicle_assignments" => {
+                let units = units_of(t.f_vehicle.list());
+                let src = if after == () { t.f_vehicle_assignment.list() } else { t.f_vehicle_assignment.where("updated_after", after).list() };
+                c.fetched = src.len();
+                for f in src {
+                    let missing = if t.vehicle.get(key(f.vehicle_id)) == () { `Vehicle ${f.vehicle_id} isn't imported yet; import vehicles first` }
+                                  else if t.contact.get(key(f.contact_id)) == () { `Contact ${f.contact_id} isn't imported yet; import contacts first` }
+                                  else { "" };
+                    if missing != "" {
+                        c.failed += 1;
+                        t.errors.insert(#{ run: run_id, area: area, fleetio_id: f.id, created_at: now(), message: missing });
+                        continue;
+                    }
+                    c = put(t.vehicle_assignment, t.errors, run_id, area, f.id, map_assignment(f, units, at), c);
+                }
+            }
+            "vendors" => {
+                let src = if after == () { t.f_vendor.list() } else { t.f_vendor.where("updated_after", after).list() };
+                let archived = t.f_vendor.where("archived", true).list();
+                c.fetched = src.len() + archived.len();
+                c = put_all(t.vendor, t.errors, run_id, area, (src + archived).map(|f| map_vendor(f, at)), c);
+            }
+            "places" => {
+                let src = if after == () { t.f_place.list() } else { t.f_place.where("updated_after", after).list() };
+                c.fetched = src.len();
+                c = put_all(t.place, t.errors, run_id, area, src.map(|f| map_place(f, at)), c);
+            }
             _ => { message = `Unknown import area ${area}`; }
         }
     } catch (e) {
@@ -277,6 +419,16 @@ fn pull_vehicle(t, vehicle_id, fid) {
             c.fetched += src.len();
             for e in src {
                 c = put(t.meter_entry, t.errors, run_id, "meter_entries", e.id, map_meter_entry(e, units, at), c);
+            }
+            // chunk 02: the vehicle's assignments, and their operators when Fleeto lacks them
+            let asg = t.f_vehicle_assignment.where("vehicle_id", fid).list();
+            c.fetched += asg.len();
+            for a in asg {
+                if t.contact.get(key(a.contact_id)) == () {
+                    let fc = t.f_contact.where("id", a.contact_id).first();
+                    if fc != () { c = put(t.contact, t.errors, run_id, "contacts", fc.id, map_contact(fc, at), c); }
+                }
+                c = put(t.vehicle_assignment, t.errors, run_id, "vehicle_assignments", a.id, map_assignment(a, units, at), c);
             }
         }
     } catch (e) {

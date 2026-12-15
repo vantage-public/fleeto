@@ -1,0 +1,84 @@
+# Chunk 03, agents/chunks/03-vendors-places/notes/vendors.md and places.md
+fixtures: people
+vars:
+  shell: { record: vendor, id: "vendor:f15247755" }
+  vendors: { vista: vendor }
+  places: { vista: place }
+
+scenarios:
+  vendor:
+    session: desktop
+    clock: 2026-12-15T09:00:00Z
+    steps:
+      - step: A mobile mechanic is added with a name and phone only
+        do: |
+          table("vendor").insert(#{ name: "Mobile Mechanic Jānis", phone: "+371 2000 0000", is_service: true })
+        assert:
+          - vendors.where("name", "Mobile Mechanic Jānis").count() == 1
+        what_if: [vendor-no-name, vendor-half-coordinates, vendor-bad-latitude]
+
+      - step: Deleting Shell while it is active is refused
+        do: |
+          table("vendor").delete("vendor:f15247755");
+        fails: "Archive the vendor before deleting it"
+
+      - step: The manager archives Shell
+        do: { record: $shell, action: archive_vendor }
+        assert:
+          - shell.archived_at != ()
+
+      - step: An archived vendor can't be edited
+        do: |
+          table("vendor").patch("vendor:f15247755", #{ phone: "803-000-0000" });
+        fails: "This vendor is archived"
+
+      - step: Restored, Shell can be edited again
+        do: { record: $shell, action: restore_vendor }
+        assert:
+          - shell.archived_at == ()
+
+  vendor-no-name:
+    steps:
+      - step: A vendor without a name is refused
+        do: |
+          table("vendor").insert(#{ name: " ", phone: "123" })
+        fails: "Enter the vendor's name"
+
+  vendor-half-coordinates:
+    steps:
+      - step: Latitude without longitude is refused
+        do: |
+          table("vendor").insert(#{ name: "Half pin", latitude: 56.95 })
+        fails: "Enter both latitude and longitude, or neither"
+
+  vendor-bad-latitude:
+    steps:
+      - step: A latitude outside -90..90 is refused
+        do: |
+          table("vendor").insert(#{ name: "Bad pin", latitude: 156.95, longitude: 24.1 })
+        fails: "Latitude must be between"
+
+  place:
+    session: desktop
+    clock: 2026-12-15T09:00:00Z
+    steps:
+      - step: The depot is added with coordinates and the default radius
+        do: |
+          table("place").insert(#{ name: "Riga depot", latitude: 56.9552, longitude: 24.1185 })
+        assert:
+          - places.where("name", "Riga depot").list()[0].radius_m == 200
+        what_if: [place-no-coordinates, place-radius-too-small]
+
+  place-no-coordinates:
+    steps:
+      - step: A place without coordinates is refused
+        do: |
+          table("place").insert(#{ name: "Nowhere", address: "Brivibas iela 1, Riga" })
+        fails: "Enter the place's latitude and longitude"
+
+  place-radius-too-small:
+    steps:
+      - step: A 5 m geofence is refused
+        do: |
+          table("place").insert(#{ name: "Tiny", latitude: 56.9, longitude: 24.1, radius_m: 5 })
+        fails: "The geofence radius must be between 10 and 50,000 metres"

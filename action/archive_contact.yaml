@@ -1,0 +1,44 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# Archives a contact: it stays in history but can't be assigned or edited. Current assignments
+# end now, future ones (not started yet) are deleted, and the person's sign-in is switched off
+# and signed out. Switching off a sign-in is user admin, so a contact with a sign-in is
+# archived on the desktop; on the web only contacts without one.
+kind: script
+table: contact
+label: Archive
+icon: Archive
+when: 'row.archived_at == ()'
+body: |
+  import "people" as p;
+  if !(session.is_desktop() || session.role == "admin" || session.role == "manager") {
+    fail("Only an admin or a fleet manager can archive contacts");
+  }
+  if row.archived_at != () { fail("This contact is already archived"); }
+  if !session.is_desktop() && session.contact_id == row.id.to_string() { fail("You can't archive your own contact"); }
+  let at = now();
+  let user = ();
+  if session.is_desktop() {
+    user = table("app_user").where("contact", row.id).first();
+    if user != () && user.status != "disabled" {
+      let problem = p::user_problem(table("app_user"), #{ role: user.role, status: "disabled" }, user);
+      if problem != "" { fail(problem); }
+    }
+  } else if row.has_access == true {
+    fail(`${p::full_name(row)} has a sign-in; an admin archives them on the desktop`);
+  }
+  // atomic: the contact and its assignments change together.
+  atomic {
+    table("contact").patch(row.id, #{ archived_at: at });
+    let asg = table("vehicle_assignment");
+    for a in asg.where("contact", row.id).list() {
+      if a.ended_at != () && date(a.ended_at) <= at { continue; }
+      if a.started_at != () && date(a.started_at) > at { asg.delete(a.id); }
+      else { asg.patch(a.id, #{ ended_at: at }); table("vehicle").patch(a.vehicle, #{ updated_at: at }); }
+    }
+  }
+  // The sign-in lives on the auth datasource and signing out can't be rolled back: after.
+  if user != () && user.status != "disabled" {
+    table("app_user").patch(user.id, #{ status: "disabled" });
+    session.end_all(user.id);
+  }
+  #{ archived: row.id.to_string() }

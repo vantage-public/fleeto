@@ -1,0 +1,29 @@
+# Vendors (chunk 03): admin and manager write; technicians read and add; drivers read.
+app: fleeto
+table: vendor
+cases:
+  - name: everyone reads vendors
+    as: "*"
+    list: { count: 16 }
+
+  - name: technicians add a vendor
+    as: field.technician
+    insert: { name: Roadside Tyres }
+    expect: allowed
+
+  - name: drivers can't add vendors
+    as: field.driver
+    insert: { name: Roadside Tyres }
+    expect: { refused: "can't add vendors" }
+
+  - name: technicians and drivers can't edit vendors
+    as: field.*
+    record: { fleetio_id: 15248078 }
+    patch: { phone: "+371 2000 0001" }
+    expect: refused
+
+  - name: managers edit vendors
+    as: office.manager
+    record: { fleetio_id: 15248078 }
+    patch: { phone: "+371 2000 0001" }
+    expect: allowed

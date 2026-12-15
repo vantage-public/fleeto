@@ -155,3 +155,41 @@ script action and stub it in the scenario. Sign-in itself and what each role rea
 writes are access checks: `access_test_run` with one test per role row of the table above
 (`tests/access/roles.yaml`, written by the implementer with `vantage-verification`
 references/access-tests.md), plus `explain_access` for the removed contact columns.
+
+## Decisions during build (chunk 02, 2026-12-15)
+- **Roles are one native rule.** `datasource/fleeto.yaml` `invariants.id.script` is the whole role
+  model: admin everything; manager everything but imports (and no delete of groups/statuses/types/
+  fuel types); technician and driver read, change only a vehicle's `status`, add meter entries,
+  personal contact columns removed; technician also adds vendors. Deny by default: an unknown
+  role reads nothing, and a table not listed fails its build with "add it to datasource/fleeto.yaml".
+  No `lib/roles.rhai`, no permission tables. Checked by 45 access cases in `tests/access/`.
+- **Session and identity on their own datasource.** Vantage refuses a session/identity table on a
+  datasource with rules, so `app_user` and `session` moved to `datasource/auth.yaml` (same
+  SurrealDB database, no rules). `contact.user_role` / `has_access` read `app_user` through an
+  `expr:` (no relation into the identity table, which Vantage refuses).
+- **Manager group limit.** `app_user.group` (optional). Sign-in puts that group and its subgroups
+  in `session.group_ids` (comma-joined); the rule narrows `vehicle` by group and `meter_entry` /
+  `vehicle_assignment` by their vehicle's group (`with_condition`, since SurrealDB rules take no
+  relation closures). Contacts, vendors and places are not limited. The demo manager is limited to
+  Tennessee. Vehicles without a group are hidden from a limited manager.
+- **User admin = desktop binder over `app_user`** (role, status, contact, group) plus two actions
+  Vantage needs: `grant_user_access` (row on a contact: creates the sign-in and sets the first
+  password with `session.set_password`) and `set_password`. `revoke_user_access` and
+  `set_user_role` were dropped: editing `status` / `role` does it, `valid:` signs the person out
+  (`identity.status != "disabled" && identity.role == session.role`). The `app_user` hook keeps
+  one active admin ("Keep at least one active admin"). The contact scenario's revoke steps became
+  desktop edits of `app_user.status`.
+- **Archive with a sign-in is desktop-only.** Web sessions can't reach the identity table, so on
+  the web `archive_contact` refuses a contact that has a sign-in ("… has a sign-in; an admin
+  archives them on the desktop"). On the desktop it ends assignments (atomic block), then disables
+  the sign-in and ends its sessions (outside the block: the sign-in is on `auth`, and signing out
+  can't be rolled back).
+- **`last_sign_in_at` is not stamped**: a signed-out `sign_in` run can't write the identity table.
+  The column stays for later; see FEEDBACK.md.
+- **Search columns hold no personal data.** `contact.search_text` is names and email only, since
+  every role reads it (security review); employee numbers are searchable on the desktop binder.
+- **Web writes go through actions**: `save_contact`, `assign_vehicle`, `unassign_vehicle`
+  (row), `archive_contact` / `restore_contact` (row). Entities stay read-only.
+- Driver home is "My vehicles" (`vehicle.current_operator == session contact`, a list filter).
+  `sign_in` returns `contact` for it.
+- Scheduler: Week / Month timeline plus the List view; no Day view and no menu on a bar yet.

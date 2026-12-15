@@ -1,0 +1,16 @@
+# The import health report is the admin's: nobody else sees or writes import runs.
+app: fleeto
+table: import_run
+cases:
+  - name: only the admin sees import runs
+    as: field.*
+    list: { count: 0 }
+
+  - name: managers don't see import runs either
+    as: office.manager
+    list: { count: 0 }
+
+  - name: nobody but the admin writes an import run
+    as: office.manager
+    insert: { area: vehicles, scope: all, status: ok }
+    expect: { refused: "Only an admin" }

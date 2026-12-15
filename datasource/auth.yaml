@@ -1,0 +1,9 @@
+# yaml-language-server: $schema=./datasource-schema-1.json
+# The same SurrealDB database as `fleeto`, for the people who sign in (app_user) and their
+# sessions only. Vantage keeps session and identity tables on a datasource without access
+# rules; the role rules live on `fleeto`.
+type: surreal-db
+description: Sign-ins and sessions (same database as fleeto, no access rules)
+url: cbor://root:root@surrealdb:8000
+namespace: main
+database: main

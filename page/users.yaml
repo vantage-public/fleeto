@@ -1,4 +1,7 @@
 # yaml-language-server: $schema=./page-schema-1.json
+# User admin on the desktop: edit role, status (disabled signs the person out), the contact
+# and an optional group that limits a manager. New sign-ins come from a contact's
+# "Give sign-in" row action; "Set password" resets one.
 title: Users
 body:
   - kind: binder
@@ -6,8 +9,25 @@ body:
     observe: app_user
     params:
       default_sort: { column: email, direction: asc }
+      filter: [role, status]
       columns:
         email: { label: Email, pin: true, width: 220 }
         name: { label: Name }
-        role: { label: Role, labels: { admin: Admin } }
+        role:
+          label: Role
+          labels: { admin: Admin, manager: Fleet manager, technician: Technician, driver: Driver }
+        status:
+          label: Status
+          labels: { active: Active, disabled: Disabled }
+          color: { success: [active], muted: [disabled] }
+        contact: { label: Contact }
+        group: { label: Limited to group }
+        last_sign_in_at: { label: Last sign-in, render: relative }
         created_at: { label: Created }
+      row_actions:
+        - label: Set password
+          icon: Lock
+          action: |
+            let f = actions.password_form(row);
+            actions.set_password(#{ user: row.id, password: f.password });
+            toast("Password set; their sessions ended");
