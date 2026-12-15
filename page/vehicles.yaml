@@ -1,0 +1,46 @@
+# yaml-language-server: $schema=./page-schema-1.json
+title: Vehicle List
+body:
+  - kind: binder
+    name: vehicles
+    observe: vehicle
+    params:
+      default_sort: { column: name, direction: asc }
+      filter: [status, vehicle_type, group, ownership, fuel_type, "~make", "~model", ">=year"]
+      columns:
+        name: { label: Vehicle, pin: true, width: 140 }
+        year: { label: Year, width: 60 }
+        make: { label: Make }
+        model: { label: Model }
+        vin: { label: VIN, width: 170 }
+        license_plate: { label: Plate }
+        status.name:
+          label: Status
+          color:
+            success: [Active]
+            warning: [In Shop]
+            danger: [Out of Service]
+            blue: [Inactive]
+            muted: [Sold]
+        vehicle_type.name: { label: Type }
+        group.path: { label: Group }
+        current_meter: { label: Meter }
+        meter_unit: { label: Unit, width: 50 }
+        current_meter_date: { label: Meter date }
+        archived_at: { label: Archived }
+      toolbar:
+        - import_vehicles
+      row_actions:
+        - pull_vehicle
+        - label: Archive
+          icon: Archive
+          when: 'row.archived_at == ()'
+          action: |
+            row.archived_at = now();
+            row.flash();
+        - label: Restore
+          icon: RotateCcw
+          when: 'row.archived_at != ()'
+          action: |
+            row.archived_at = ();
+            row.flash();

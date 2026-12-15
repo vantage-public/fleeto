@@ -10,3 +10,12 @@ the two secrets from `.env`, follows Fleetio's `next_cursor` paging (also not su
 api-client) and waits out HTTP 429. Costs: a wrapper to maintain; no paged loading, so every
 read fetches the whole list. Asked for: `headers:` on api-client datasources with `${secret.*}`
 values, and cursor paging (`pagination: { cursor_param, next_key }`).
+
+## SurrealDB roll-up over a column named `value` doesn't parse (2026-12-15)
+
+A `rollup:` on `vehicle` taking the latest `meter_entry.value` rendered
+`SELECT value AS v, date AS o0 FROM meter_entry WHERE vehicle = $parent.id ...`, which SurrealDB
+reads as `SELECT VALUE ...` and refuses (`Parse error: Unexpected token an identifier, expected
+FROM`). Every read of `vehicle` failed. Workaround: an `expr:` column with the field written as
+`⟨value⟩`. Asked for: the SurrealDB query builder escapes field names that are keywords
+(`value`, `group`, ...) everywhere it renders them.

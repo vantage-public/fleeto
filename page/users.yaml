@@ -1,0 +1,13 @@
+# yaml-language-server: $schema=./page-schema-1.json
+title: Users
+body:
+  - kind: binder
+    name: users
+    observe: app_user
+    params:
+      default_sort: { column: email, direction: asc }
+      columns:
+        email: { label: Email, pin: true, width: 220 }
+        name: { label: Name }
+        role: { label: Role, labels: { admin: Admin } }
+        created_at: { label: Created }

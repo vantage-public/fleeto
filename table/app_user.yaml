@@ -1,0 +1,19 @@
+# yaml-language-server: $schema=./table-schema-1.json
+# People who sign in. The role is one of Vantage's native session roles (copied into the
+# session at sign-in); what each role may do is declared in the app (rules come in chunk 02).
+datasource: fleeto
+title: User
+columns:
+  id: { type: string, flags: [id] }
+  email: { type: string, flags: [mandatory, title, searchable] }
+  name: { type: string, flags: [searchable] }
+  password_hash: { type: string, flags: [hidden] }
+  role: { type: string, flags: [mandatory], enum: [admin, manager, technician, driver], default: driver }
+  created_at: { type: timestamp, label: Created, time_precision: minutes }
+  updated_at: { type: timestamp, label: Updated, time_precision: minutes }
+hook:
+  normalise: |
+    if record.email != () { record.email.trim(); record.email.make_lower(); }
+    if op == "insert" && record.created_at == () { record.created_at = now(); }
+    record.updated_at = now();
+    record

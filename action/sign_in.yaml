@@ -1,0 +1,20 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# Password sign-in for web and API clients; returns the session token. Sessions last 12 hours.
+kind: script
+label: Sign in
+params:
+  email: { type: string, label: Email }
+  password: { type: string, label: Password }
+body: |
+  let email = args.email;
+  email.trim();
+  email.make_lower();
+  let id = session.check_password(#{ email: email }, args.password, "password_hash");
+  if id == () { fail("Wrong email or password"); }
+  let person = session.identity(id);
+  let token = session.create(id, #{
+    user_name: if person.name == () { person.email } else { person.name },
+    role: person.role,
+    expires_at: now().add_hours(12),
+  });
+  #{ token: token }

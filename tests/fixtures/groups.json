@@ -1,0 +1,6 @@
+{
+  "vehicle_group": [
+    { "id": "vehicle_group:fl", "name": "Florida", "path": "Florida", "source": "fleeto" },
+    { "id": "vehicle_group:tpa", "name": "Tampa", "parent": "vehicle_group:fl", "path": "Florida / Tampa", "source": "fleeto" }
+  ]
+}

@@ -1,0 +1,20 @@
+# yaml-language-server: $schema=./page-schema-1.json
+title: Meter History
+body:
+  - kind: binder
+    name: meter_entries
+    observe: meter_entry
+    params:
+      default_sort: { column: date, direction: desc }
+      filter: [vehicle, is_secondary, void, source, ">=date", "<=date"]
+      columns:
+        date: { label: Date, pin: true }
+        vehicle.name: { label: Vehicle }
+        value: { label: Reading }
+        is_secondary: { label: Secondary }
+        void: { label: Void }
+        source:
+          label: Source
+          labels: { fleeto: Fleeto, fleetio: Fleetio }
+          color: { muted: [fleetio] }
+        note: { label: Note }

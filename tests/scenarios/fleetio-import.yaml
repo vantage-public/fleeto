@@ -1,0 +1,43 @@
+# Import from Fleetio (action/import_*.yaml, lib/fleetio_import.rhai) on fixture rows standing in
+# for the fleetio_* tables: keys f<fleetio id>, unit conversion, parents first, per-record
+# failures in import_error, and a second run updating instead of duplicating.
+fixtures: fleetio-sample
+vars:
+  runs: { vista: import_run, where: { scope: all } }
+  errors: { vista: import_error, where: { area: meter_entries } }
+
+scenarios:
+  import-all:
+    clock: 2026-12-15T13:00:00Z
+    steps:
+      - step: The admin imports everything from Fleetio
+        do: { action: import_all, args: { full: true } }
+        assert:
+          - result.failed == 1
+          - table("vehicle_group").count() == 2
+          - table("vehicle_group").get("f12").path == "Florida / Tampa"
+          - table("vehicle_group").get("f12").source == "fleetio"
+          - table("vehicle_status").get("f21").is_default == true
+          - table("vehicle").count() == 1
+          - table("vehicle").get("f51").in_service_meter == 160.9
+          - table("vehicle").get("f51").estimated_replacement_meter == 804672.0
+          - table("vehicle").get("f51").estimated_resale_price == 12500.0
+          - table("vehicle").get("f51").meter_unit == "km"
+          - table("vehicle").get("f51").fleetio_id == 51
+          - table("meter_entry").count() == 2
+          - table("meter_entry").get("f62").value == 257.5
+          - errors.count() == 1
+          - errors.first().fleetio_id == 63
+          - runs.where("area", "meter_entries").first().status == "partial"
+          - runs.where("area", "vehicles").first().status == "ok"
+      - step: An hour later the admin runs a full re-import; nothing is duplicated
+        clock: +1h
+        do: { action: import_all, args: { full: true } }
+        assert:
+          - table("vehicle_group").count() == 2
+          - table("vehicle").count() == 1
+          - table("meter_entry").count() == 2
+          - runs.where("area", "vehicles").sort("started_at", "desc").first().updated == 1
+          - runs.where("area", "vehicles").sort("started_at", "desc").first().created == 0
+# Fleetio unreachable (a cmd failure) can't be staged on memory tables; checked live: the run
+# is closed `failed` with Fleetio's message (agents/chunks/01-vehicles/notes/prototype.md).

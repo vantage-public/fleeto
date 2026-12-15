@@ -1,0 +1,18 @@
+# yaml-language-server: $schema=./table-schema-1.json
+# One run of a Fleetio import (lib/fleetio_import.rhai). Written by the import actions only.
+datasource: fleeto
+title: Import run
+columns:
+  id: { type: string, flags: [id] }
+  area: { type: string, flags: [mandatory, title, searchable] }
+  scope: { type: string, label: Scope }
+  started_at: { type: timestamp, label: Started, time_precision: seconds }
+  finished_at: { type: timestamp, label: Finished, time_precision: seconds }
+  status: { type: string, enum: [running, ok, partial, failed], default: running }
+  fetched: { type: int }
+  created: { type: int }
+  updated: { type: int }
+  failed: { type: int }
+  message: { type: string }
+references:
+  errors: { table: import_error, kind: has_many, foreign_key: run }

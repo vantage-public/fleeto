@@ -1,0 +1,15 @@
+# yaml-language-server: $schema=./page-schema-1.json
+title: Fuel Types
+body:
+  - kind: binder
+    name: fuel_types
+    observe: fuel_type
+    params:
+      default_sort: { column: name, direction: asc }
+      columns:
+        name: { label: Fuel type, pin: true }
+        vehicle_count: { label: Vehicles }
+        source:
+          label: Source
+          labels: { fleeto: Fleeto, fleetio: Fleetio }
+          color: { muted: [fleetio] }

@@ -1,0 +1,35 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# Counts each area's records in Fleetio (one API request per area) and keeps the answer as an
+# import_run with scope `count`, which the Migration page shows next to the rows in Fleeto.
+# Run on demand only: Fleetio allows 50 requests a minute.
+kind: script
+label: Check Fleetio
+icon: Search
+state:
+  total: { type: int }
+  progress: { type: int }
+  status: { type: string }
+body: |
+  import "fleetio_import" as fi;
+  let areas = fi::areas();
+  state.total = areas.len();
+  let out = #{};
+  for a in areas {
+    state.status = `Counting ${fi::area_label(a)} in Fleetio`;
+    let started = now();
+    let n = ();
+    let msg = "";
+    try {
+      let r = table("fleetio_count").where("path", fi::fleetio_path(a)).first();
+      n = r.count;
+    } catch (e) { msg = e.to_string(); }
+    let run = #{ area: a, scope: "count", started_at: started, finished_at: now(),
+                 status: if msg == "" { "ok" } else { "failed" } };
+    if n != () { run.fetched = n; }
+    if msg != "" { run.message = msg; }
+    table("import_run").insert(run);
+    out[a] = n;
+    state.progress = state.progress + 1;
+  }
+  state.status = "Done";
+  out
