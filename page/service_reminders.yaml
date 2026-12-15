@@ -20,8 +20,8 @@ body:
         next_due_meter: { label: Next due meter }
         vehicle_meter: { label: Vehicle meter }
         open_work_order_number: { label: Open work order }
-        last_service_entry.completed_at: { label: Last completed }
-        compliance: { label: Compliance % }
+        last_service_entry.completed_at: { label: Last completed, date_precision: day }
+        compliance: { label: Compliance %, render: progress, color: { danger: ["0..50"], warning: ["50..80"], success: [">=80"] } }
         program.name: { label: Program }
         snooze_until: { label: Snoozed until }
       toolbar:

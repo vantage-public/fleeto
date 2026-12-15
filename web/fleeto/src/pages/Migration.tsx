@@ -10,7 +10,11 @@ import { Button } from "@/components/ui/button";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 
-const Failures = observer(() => {
+// A refusal's message ends with the server's code, "(hook_refused: work_order, hook: validate)":
+// the admin reads the sentence, the code stays in the tooltip.
+const plainMessage = (m: string | null | undefined) => (m ?? "").replace(/\s*\([a-z_]+:[^)]*\)\s*$/, "");
+
+const Failures = observer(({ labels }: { labels: Record<string, string> }) => {
   const db = useDb();
   const { items, error } = useCollection(db.import_errors.sort("created_at", "desc").limit(50));
   if (error) return <ErrorNote message={error} />;
@@ -29,9 +33,9 @@ const Failures = observer(() => {
         {items.map((e) => (
           <TR key={e.id}>
             <TD className="whitespace-nowrap">{dateTime(e.created_at)}</TD>
-            <TD>{e.area}</TD>
+            <TD>{(e.area && labels[e.area]) ?? e.area}</TD>
             <TD className="tabular-nums">{e.fleetio_id}</TD>
-            <TD className="text-red-800">{e.message}</TD>
+            <TD className="text-red-800" title={e.message ?? undefined}>{plainMessage(e.message)}</TD>
           </TR>
         ))}
       </TBody>
@@ -93,7 +97,7 @@ export const Migration = observer(() => {
         <CardHeader>
           <CardTitle>Records that failed to import</CardTitle>
         </CardHeader>
-        <Failures />
+        <Failures labels={Object.fromEntries(areas.items.map(areaRow).map((a) => [a.area, a.label]))} />
       </Card>
     </div>
   );

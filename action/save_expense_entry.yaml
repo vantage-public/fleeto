@@ -21,10 +21,13 @@ body: |
     fail("Only an admin or a fleet manager can add expenses");
   }
   if i::blank(args.vehicle) { fail("Pick a vehicle"); }
+  // through the role rule: a group-limited manager gets () for another group's vehicle
+  let v = table("vehicle").get(args.vehicle);
+  if v == () { fail("That vehicle doesn't exist"); }
   if i::blank(args.expense_type) { fail("Pick an expense type"); }
   if args.amount == () || args.amount.to_float() == 0.0 { fail("Enter an amount"); }
   if i::blank(args.date) { fail("Enter the date"); }
-  let e = #{ vehicle: args.vehicle, expense_type: args.expense_type, amount: args.amount.to_float(),
+  let e = #{ vehicle: v.id, expense_type: args.expense_type, amount: args.amount.to_float(),
              date: f::day(args.date), vendor: if i::blank(args.vendor) { () } else { args.vendor },
              notes: if i::blank(args.notes) { () } else { args.notes } };
   let rows = table("expense_entry");

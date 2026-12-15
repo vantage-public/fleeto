@@ -43,6 +43,13 @@ body: |
     }
     if todo.len() == 0 { fail(`Nothing is left to receive on ${label}`); }
   } else {
+    // each part once: two entries for one part would each pass the open-quantity check
+    let seen = #{};
+    for x in args.lines {
+      let k = pt::bare(x.part);
+      if seen.contains(k) { fail("Each part once per receipt"); }
+      seen[k] = true;
+    }
     for x in args.lines {
       let q = pt::num(x.quantity);
       if q == () || q == 0.0 { continue; }

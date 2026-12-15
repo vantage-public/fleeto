@@ -49,3 +49,48 @@ cases:
     record: { fleetio_id: 67252212 }
     patch: { author: "contact:demo_driver" }
     expect: { refused: "author and kind can't change" }
+
+  # Security review: a group-limited manager sees a comment only when every record it hangs on is
+  # on a vehicle in their groups (datasource/fleeto.yaml comment_parents). The test charging
+  # entry FLEETO-SEC-1 is on BSA102TRNS, outside the Tennessee manager's groups.
+  - name: the Tennessee manager doesn't see a comment on another region's charging entry
+    as: office.manager
+    record: { body: "Fleeto test: charger was slow" }
+    read: { visible: false }
+
+  - name: the admin sees the comment on that charging entry
+    as: office.admin
+    record: { body: "Fleeto test: charger was slow" }
+    read: { visible: true }
+
+  - name: the Tennessee manager sees a comment on a Tennessee expense
+    as: office.manager
+    record: { body: "Fleeto test: receipt is in the glovebox" }
+    read: { visible: true }
+
+  - name: a limited manager without resolvable groups sees no vehicle comments
+    as: limits.broken_manager
+    record: { body: "Fleeto test: receipt is in the glovebox" }
+    read: { visible: false }
+
+  # Security review: technicians and drivers don't read expenses, so not their comments either;
+  # drivers neither read nor comment on work orders.
+  - name: technicians and drivers don't see comments on an expense
+    as: field.*
+    record: { body: "Fleeto test: receipt is in the glovebox" }
+    read: { visible: false }
+
+  - name: technicians and drivers can't comment on an expense
+    as: field.*
+    insert: { expense_entry: "expense_entry:f24802032", body: "Paid twice?" }
+    expect: { refused: "can't see that record" }
+
+  - name: drivers can't comment on a work order
+    as: field.driver
+    insert: { work_order: "work_order:f22927571", body: "Is it done?" }
+    expect: { refused: "can't see that record" }
+
+  - name: technicians comment on a work order
+    as: field.technician
+    insert: { work_order: "work_order:f22927571", body: "Parts are in" }
+    expect: allowed

@@ -19,7 +19,7 @@ body:
         kind:
           label: Kind
           labels: { initial: Opening stock, count: Stock count, adjustment: Adjustment, transfer: Transfer, work_order: Work order, purchase_order: Purchase order }
-          color: { grey: [initial], blue: [count, transfer], warning: [adjustment], teal: [work_order], success: [purchase_order] }
+          color: { muted: [initial], blue: [count, transfer], warning: [adjustment], cyan: [work_order], success: [purchase_order] }
         reason.name: { label: Reason }
         quantity: { label: Quantity, color: { success: [">0"], danger: ["<0"] } }
         balance_after: { label: Balance }

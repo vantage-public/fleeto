@@ -2,7 +2,7 @@
 # Files (admin): every photo and document on every record. Written only through the attachment
 # actions; "Open" signs a download link for the desktop's browser (needs the file route key).
 # agents/chunks/11-documents/notes/attachments.md
-title: Files
+title: Documents and Photos
 body:
   - kind: binder
     name: attachments
@@ -18,7 +18,7 @@ body:
         kind:
           label: Kind
           labels: { photo: Photo, document: Document }
-          color: { blue: [photo], grey: [document] }
+          color: { blue: [photo], muted: [document] }
         state:
           label: State
           labels: { pending: Uploading, ready: Ready, failed: Failed, download: Waiting for Fleetio }
@@ -53,7 +53,7 @@ body:
         - label: Delete
           icon: Trash2
           action: |
-            if actions.confirm_delete(row) {
+            if actions.confirm_delete(#{ what: `"${row.name}"` }) {
               actions.delete_attachment(#{ id: row.id });
               toast("File deleted");
             }

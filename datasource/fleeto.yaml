@@ -49,8 +49,32 @@ invariants:
       // ... through their work order's or service entry's vehicle (chunk 06)
       let wo_scoped = ["work_order_line", "work_order_item", "work_order_issue"];
       let entry_scoped = ["service_entry_line", "service_entry_issue"];
-      // ... and through their issue's vehicle (comments also through a vehicle they belong to).
+      // ... and through their issue's vehicle.
       let issue_scoped = ["issue_assignee", "issue_label", "comment"] + wo_scoped + entry_scoped;
+      // Every link a comment can have to its record (table/comment.yaml, lib/comment.rhai
+      // parents()): the paths to the vehicle groups a limited manager must hold (none: the record
+      // isn't group-limited), and the field roles that read the record, and so its comments.
+      // Fails closed: a comment on a link missing here is hidden from limited managers, and no
+      // web role can write one. A new commentable table adds its line here.
+      let comment_parents = #{
+        issue: #{ groups: ["issue.vehicle.group"], field: ["technician", "driver"] },
+        vehicle: #{ groups: ["vehicle.group"], field: ["technician", "driver"] },
+        fuel_entry: #{ groups: ["fuel_entry.vehicle.group"], field: ["technician", "driver"] },
+        charging_entry: #{ groups: ["charging_entry.vehicle.group"], field: ["technician", "driver"] },
+        expense_entry: #{ groups: ["expense_entry.vehicle.group"], field: [] },
+        contact: #{ groups: [], field: ["technician", "driver"] },
+        vendor: #{ groups: [], field: ["technician", "driver"] },
+        work_order: #{ groups: ["work_order.vehicle.group"], field: ["technician"] },
+        service_entry: #{ groups: ["service_entry.vehicle.group"], field: ["technician"] },
+        service_reminder: #{ groups: ["service_reminder.vehicle.group"], field: ["technician"] },
+        renewal: #{ groups: ["renewal.vehicle.group", "renewal.contact.group"], field: ["technician"] },
+        inspection: #{ groups: ["inspection.vehicle.group"], field: ["technician"] },
+        part: #{ groups: [], field: ["technician"] },
+        purchase_order: #{ groups: [], field: ["technician"] },
+      };
+      // A comment's own columns, which aren't links to its record.
+      let comment_own = ["id", "body", "title", "kind", "author", "author_name", "edited_at", "source",
+                         "fleetio_id", "fleetio_synced_at", "created_at", "updated_at"];
       // A record id without its table prefix, for comparing ids written either way.
       let bare = |x| { if x == () { return ""; } let s = x.to_string(); let i = s.index_of(":"); if i < 0 { s } else { s.sub_string(i + 1) } };
       let me = if session.contact_id == () { "" } else { bare.call(session.contact_id) };
@@ -78,6 +102,28 @@ invariants:
                       "license_class", "license_region", "hourly_labor_rate", "fleetio_user_type", "photo"];
       // chunk 11: the import's scratch file (download_attachment): admins only
       if t == "file_scratch" && role != "admin" { nothing.call(); no_writes.call("Only the import uses this table"); }
+      if t == "comment" {
+        // Every web role: a comment links only to records listed in comment_parents.
+        // (Closures capture plain arrays, not the map: a captured map read in a closure races.)
+        let known_columns = comment_own + comment_parents.keys();
+        table.before_save(|record, stored| {
+          for k in record.keys() {
+            if known_columns.contains(k) { continue; }
+            if bare.call(record[k]) != "" { throw `Comments on ${k} aren't in the role rules yet; add it to datasource/fleeto.yaml`; }
+          }
+        });
+        // Technicians and drivers: no comments on records their role can't read, read or written.
+        if role == "technician" || role == "driver" {
+          let hidden = [];
+          for p in comment_parents.keys() { if !comment_parents[p].field.contains(role) { hidden.push(p); } }
+          for p in hidden { table.where(p, "is", null()); }
+          table.before_save(|record, stored| {
+            for p in hidden {
+              if bare.call(record[p]) != "" { throw `Your role (${role}) can't see that record, so it can't comment on it`; }
+            }
+          });
+        }
+      }
 
       if role == "admin" {
         // every row, every write
@@ -102,7 +148,10 @@ invariants:
         let has_ids = session.group_ids != () && session.group_ids != "";
         let limited = session.limited == "yes" || has_ids;
         if limited && !has_ids {
-          if vehicle_scoped.contains(t) || issue_scoped.contains(t) || group_reports.contains(t) || t == "renewal" || t == "inspection_answer" { nothing.call(); }
+          if vehicle_scoped.contains(t) || issue_scoped.contains(t) || group_reports.contains(t) || t == "renewal" || t == "inspection_answer" {
+            nothing.call();
+            no_writes.call("Your sign-in's vehicle groups are missing; ask an admin");
+          }
           // chunk 11: files on a vehicle's records need the groups too; files on contacts,
           // vendors, parts and purchase orders (no vehicle) stay
           if t == "attachment" { table.where("scope_vehicle", "is", null()); }
@@ -114,6 +163,15 @@ invariants:
           let ids = session.group_ids.split(",");
           let holes = ids.map(|x| "{}").reduce(|acc, h| if acc == () { h } else { acc + ", " + h });
           if t == "vehicle" || group_reports.contains(t) { table.with_condition(surreal::expr(`<string> group INSIDE [${holes}]`, ids)); }
+          // Writes stay in the groups too: the conditions confine every write, and a vehicle's own
+          // group is checked here. A row's vehicle can't be read from a rule, so the vehicle-scoped
+          // tables' hooks refuse a vehicle outside the groups with a clear message (lib/scope.rhai).
+          if t == "vehicle" {
+            let mine = ids.map(|x| bare.call(x));
+            table.before_save(|record, stored| {
+              if !mine.contains(bare.call(record.group)) { throw "That vehicle group isn't one of yours"; }
+            });
+          }
           if t != "vehicle" && vehicle_scoped.contains(t) {
             table.with_condition(surreal::expr(`<string> vehicle.group INSIDE [${holes}]`, ids));
           }
@@ -140,9 +198,23 @@ invariants:
             table.with_condition(surreal::expr(`scope_vehicle = NONE OR scope_vehicle = NULL OR <string> scope_vehicle.group INSIDE [${holes}]`, ids));
           }
           if t == "comment" {
-            // comments on an issue or a vehicle outside the groups are hidden; others (on a
-            // contact or a vendor, which aren't group-limited) stay
-            table.with_condition(surreal::expr(`(issue = NONE OR issue = NULL OR <string> issue.vehicle.group INSIDE [${holes}]) AND (vehicle = NONE OR vehicle = NULL OR <string> vehicle.group INSIDE [${holes}]) AND (fuel_entry = NONE OR fuel_entry = NULL OR <string> fuel_entry.vehicle.group INSIDE [${holes}]) AND (expense_entry = NONE OR expense_entry = NULL OR <string> expense_entry.vehicle.group INSIDE [${holes}]) AND (work_order = NONE OR work_order = NULL OR <string> work_order.vehicle.group INSIDE [${holes}]) AND (service_entry = NONE OR service_entry = NULL OR <string> service_entry.vehicle.group INSIDE [${holes}]) AND (service_reminder = NONE OR service_reminder = NULL OR <string> service_reminder.vehicle.group INSIDE [${holes}]) AND (renewal = NONE OR renewal = NULL OR <string> renewal.vehicle.group INSIDE [${holes}] OR <string> renewal.contact.group INSIDE [${holes}]) AND (inspection = NONE OR inspection = NULL OR <string> inspection.vehicle.group INSIDE [${holes}])`, ids + ids + ids + ids + ids + ids + ids + ids + ids + ids));
+            // Built from comment_parents: every link the comment has resolves into the groups
+            // (links with no vehicle, such as a contact or a vendor, aren't group-limited), and
+            // the comment has at least one listed link, so a link missing from the list hides it.
+            let every = [];
+            let some = [];
+            let args = [];
+            for p in comment_parents.keys() {
+              let set = `(${p} != NONE AND ${p} != NULL)`;
+              some.push(set);
+              let paths = comment_parents[p].groups;
+              if paths.len() == 0 { continue; }
+              let inside = [];
+              for g in paths { inside.push(`<string> ${g} INSIDE [${holes}]`); args += ids; }
+              every.push(`(NOT ${set} OR ${inside.reduce(|a, b| if a == () { b } else { a + " OR " + b })})`);
+            }
+            every.push(`(${some.reduce(|a, b| if a == () { b } else { a + " OR " + b })})`);
+            table.with_condition(surreal::expr(every.reduce(|a, b| if a == () { b } else { a + " AND " + b }), args));
           }
         }
       } else if role == "technician" || role == "driver" {
@@ -196,7 +268,15 @@ invariants:
         // chunk 05. Issues: both report; technicians edit, resolve, close and reopen; drivers edit
         // only issues they reported while open. Delete: admin.
         if t == "issue" {
+          // Who reported an issue is set by the office; a field role reports as themselves.
+          table.before_update(|record, stored| {
+            if bare.call(record.reported_by) != bare.call(stored.reported_by) { throw `Your role (${role}) can't change who reported an issue`; }
+          });
           if role == "driver" {
+            table.before_insert(|record| {
+              let by = bare.call(record.reported_by);
+              if by != "" && by != me { throw "You can only report issues as yourself"; }
+            });
             table.before_update(|record, stored| {
               if bare.call(stored.reported_by) != me || me == "" { throw "You can only change issues you reported"; }
               if stored.status != "open" { throw "Your role (driver) can't resolve, close or reopen issues"; }
@@ -264,10 +344,6 @@ invariants:
             });
           }
         }
-        // Comments on work orders, service entries and reminders are hidden from drivers.
-        if t == "comment" && role == "driver" {
-          table.where("work_order", "is", null()).where("service_entry", "is", null()).where("service_reminder", "is", null());
-        }
         // chunk 08. Renewals are kept by the office: technicians read them all; drivers read vehicle
         // renewals and their own contact renewals (and those renewals' timelines).
         if t == "renewal_type" { no_writes.call(`Your role (${role}) can't change renewal types`); }
@@ -275,8 +351,8 @@ invariants:
           if role == "driver" { table.where("contact_key", "in", ["", if me == "" { "-" } else { me }]); }
           no_writes.call(`Your role (${role}) can't change renewals`);
         }
-        // A driver doesn't read the timelines of renewals and inspections (the office's notes).
-        if t == "comment" && role == "driver" { table.where("renewal", "is", null()).where("inspection", "is", null()); }
+        // A driver doesn't read the timelines of renewals and inspections (the office's notes):
+        // comment_parents above.
         // chunk 09. Everyone inspects; drivers see only their own inspections. Forms and schedules
         // are set by the office; a submission moves its schedule (only those columns). Answers are
         // written through the inspection actions, which check whose draft it is.
@@ -321,8 +397,6 @@ invariants:
             no_writes.call(`Your role (technician) can't change ${if t == "part_location" { "part locations" } else { "parts settings" }}`);
           }
         }
-        // Comments on parts and purchase orders are hidden from drivers.
-        if t == "comment" && role == "driver" { table.where("part", "is", null()).where("purchase_order", "is", null()); }
         // chunk 11. Files follow their record: technicians read every file but a contact's
         // (licence scans, personal papers); drivers only files on vehicles, issues, fuel and
         // charging entries and their own inspections. Writes go through the attachment actions

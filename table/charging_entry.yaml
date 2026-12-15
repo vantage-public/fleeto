@@ -53,6 +53,9 @@ hook:
     record.total = f::round_to((r.total ?? 0.0) + (f::num(record.fees) ?? 0.0), 2);
     s::stamp(record, op, now())
   validate: |
+    import "scope" as sc;
+    let sp = sc::vehicle_problem(table("vehicle"), record, session);
+    if sp != "" { throw sp; }
     if record.energy_kwh == () || record.energy_kwh.to_float() <= 0.0 { throw "Enter the energy in kWh"; }
     if record.ended_at != () && record.ended_at.to_string() < record.started_at.to_string() {
       throw "The charge can't end before it starts";

@@ -27,6 +27,9 @@ body: |
     fail("Only an admin or a fleet manager can add expenses");
   }
   if i::blank(args.vehicle) { fail("Pick a vehicle"); }
+  // through the role rule: a group-limited manager gets () for another group's vehicle
+  let v = table("vehicle").get(args.vehicle);
+  if v == () { fail("That vehicle doesn't exist"); }
   if i::blank(args.expense_type) { fail("Pick an expense type"); }
   if args.amount == () || args.amount.to_float() == 0.0 { fail("Enter an amount"); }
   if i::blank(args.start_date) || i::blank(args.end_date) { fail("Enter the start and end dates"); }
@@ -35,7 +38,7 @@ body: |
   let series = `${args.frequency} from ${f::day(args.start_date)} (${now().to_string()})`;
   let rows = table("expense_entry");
   for d in s.dates {
-    let e = #{ vehicle: args.vehicle, expense_type: args.expense_type, amount: args.amount.to_float(),
+    let e = #{ vehicle: v.id, expense_type: args.expense_type, amount: args.amount.to_float(),
                date: d, series: series, frequency: args.frequency };
     if !i::blank(args.vendor) { e.vendor = args.vendor; }
     if !i::blank(args.notes) { e.notes = args.notes; }

@@ -16,7 +16,7 @@ body:
         completed_at: { label: Completed, pin: true }
         vehicle.name: { label: Vehicle }
         task_names: { label: Service tasks, width: 260 }
-        meter: { label: Odometer }
+        meter: { label: Odometer (km) }
         work_order.number: { label: Work order }
         vendor.name: { label: Vendor }
         repair_priority:
@@ -42,7 +42,8 @@ body:
         - label: Delete
           icon: Trash2
           action: |
-            if actions.confirm_delete(row) {
+            let d = `${row.completed_at}`;
+            if actions.confirm_delete(#{ what: `the service entry of ${row["vehicle.name"]} on ${d.sub_string(0, 10)}` }) {
               actions.delete_service_entry(#{ id: row.id });
               toast("Service entry deleted");
             }

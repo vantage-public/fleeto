@@ -54,21 +54,24 @@ columns:
   discount_value: { type: float, label: Discount, default: 0 }
   tax_type: { type: string, label: Tax as, enum: [percent, fixed], default: percent }
   tax_value: { type: float, label: Tax, default: 0 }
-  labor_subtotal: { type: float, label: Labour, unit: { currency: "€" }, rollup: { relation: items, op: sum, column: amount, where: { kind: labor } } }
-  parts_subtotal: { type: float, label: Parts, unit: { currency: "€" }, rollup: { relation: items, op: sum, column: amount, where: { kind: part } } }
+  # sums of the items, as roll-ups would give, through LET (roll-ups use `$parent`, which skips
+  # the index: 159 ms → a few ms per 100 work orders, NOTES.md)
+  labor_subtotal: { type: float, label: Labour, unit: { currency: "€" }, expr: 'surreal::expr("{ LET $p_id = $this.id; math::sum((SELECT VALUE amount FROM work_order_item WHERE work_order = $p_id AND kind = ''labor'')) }")' }
+  parts_subtotal: { type: float, label: Parts, unit: { currency: "€" }, expr: 'surreal::expr("{ LET $p_id = $this.id; math::sum((SELECT VALUE amount FROM work_order_item WHERE work_order = $p_id AND kind = ''part'')) }")' }
   subtotal:
     type: float
     label: Subtotal
     unit: { currency: "€" }
-    expr: 'surreal::expr("math::sum((SELECT VALUE amount FROM work_order_item WHERE work_order = $parent.id))")'
+    expr: 'surreal::expr("{ LET $p_id = $this.id; math::sum((SELECT VALUE amount FROM work_order_item WHERE work_order = $p_id)) }")'
   discount_amount:
     type: float
     label: Discount amount
     unit: { currency: "€" }
     expr: |
       {
-        let s = "math::sum((SELECT VALUE amount FROM work_order_item WHERE work_order = $parent.id))";
-        surreal::expr(`IF discount_type = 'fixed' THEN discount_value ?? 0 ELSE math::round(${s} * (discount_value ?? 0)) / 100 END`)
+        let pre = "LET $p_id = $this.id; LET $s = math::sum((SELECT VALUE amount FROM work_order_item WHERE work_order = $p_id));";
+        let s = "$s";
+        surreal::expr(`{ ${pre} IF discount_type = 'fixed' THEN discount_value ?? 0 ELSE math::round(${s} * (discount_value ?? 0)) / 100 END }`)
       }
   tax_amount:
     type: float
@@ -76,9 +79,10 @@ columns:
     unit: { currency: "€" }
     expr: |
       {
-        let s = "math::sum((SELECT VALUE amount FROM work_order_item WHERE work_order = $parent.id))";
+        let pre = "LET $p_id = $this.id; LET $s = math::sum((SELECT VALUE amount FROM work_order_item WHERE work_order = $p_id));";
+        let s = "$s";
         let d = `(IF discount_type = 'fixed' THEN discount_value ?? 0 ELSE math::round(${s} * (discount_value ?? 0)) / 100 END)`;
-        surreal::expr(`IF tax_type = 'fixed' THEN tax_value ?? 0 ELSE math::round((${s} - ${d}) * (tax_value ?? 0)) / 100 END`)
+        surreal::expr(`{ ${pre} IF tax_type = 'fixed' THEN tax_value ?? 0 ELSE math::round((${s} - ${d}) * (tax_value ?? 0)) / 100 END }`)
       }
   total:
     type: float
@@ -86,16 +90,17 @@ columns:
     unit: { currency: "€" }
     expr: |
       {
-        let s = "math::sum((SELECT VALUE amount FROM work_order_item WHERE work_order = $parent.id))";
+        let pre = "LET $p_id = $this.id; LET $s = math::sum((SELECT VALUE amount FROM work_order_item WHERE work_order = $p_id));";
+        let s = "$s";
         let d = `(IF discount_type = 'fixed' THEN discount_value ?? 0 ELSE math::round(${s} * (discount_value ?? 0)) / 100 END)`;
         let x = `(IF tax_type = 'fixed' THEN tax_value ?? 0 ELSE math::round((${s} - ${d}) * (tax_value ?? 0)) / 100 END)`;
-        surreal::expr(`${s} - ${d} + ${x}`)
+        surreal::expr(`{ ${pre} ${s} - ${d} + ${x} }`)
       }
   service_entry: { type: string, label: Service entry, references: { table: service_entry, kind: has_one, name: service_entry } }
   task_names:
     type: string
     label: Service tasks
-    expr: 'surreal::expr("array::join((SELECT VALUE service_task.name FROM work_order_line WHERE work_order = $parent.id), '', '')")'
+    expr: 'surreal::expr("{ LET $p_id = $this.id; array::join((SELECT VALUE service_task.name FROM work_order_line WHERE work_order = $p_id), '', '') }")'
   search_text:
     type: string
     label: Number, vehicle or invoice
@@ -119,6 +124,9 @@ hook:
     if record.tax_type == () { record.tax_type = "percent"; }
     s::stamp(record, op, now())
   validate: |
+    import "scope" as sc;
+    let sp = sc::vehicle_problem(table("vehicle"), record, session);
+    if sp != "" { throw sp; }
     import "service" as sv;
     let p = sv::money_problem(record);
     if p != "" { throw p; }

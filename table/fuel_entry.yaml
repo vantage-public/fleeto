@@ -52,6 +52,9 @@ hook:
     record.total = r.total;
     s::stamp(record, op, now())
   validate: |
+    import "scope" as sc;
+    let sp = sc::vehicle_problem(table("vehicle"), record, session);
+    if sp != "" { throw sp; }
     if record.volume == () || record.volume.to_float() <= 0.0 { throw "Enter the litres"; }
     if record.total != () && record.total.to_float() < 0.0 { throw "The total can't be negative"; }
     if record.meter != () && record.meter.to_float() < 0.0 { throw "A meter reading can't be negative"; }

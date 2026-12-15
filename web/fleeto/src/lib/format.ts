@@ -1,7 +1,7 @@
 // Display helpers. Units are fixed metric and money is EUR (agents/README.md).
 
 const num = new Intl.NumberFormat("en-GB", { maximumFractionDigits: 1 });
-const eur = new Intl.NumberFormat("en-GB", { style: "currency", currency: "EUR", maximumFractionDigits: 0 });
+const eur = new Intl.NumberFormat("en-GB", { style: "currency", currency: "EUR", minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const day = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" });
 const dayTime = new Intl.DateTimeFormat("en-GB", {
   day: "numeric",
@@ -30,9 +30,19 @@ export function date(value: unknown): string {
   return d ? day.format(d) : "—";
 }
 
-export function dateTime(value: unknown): string {
+// "15 Dec, 12:46" this year; "3 Mar 2025, 09:10" for an older (or future-year) time.
+const dayTimeYear = new Intl.DateTimeFormat("en-GB", {
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+});
+
+export function dateTime(value: unknown, now: Date = new Date()): string {
   const d = toDate(value);
-  return d ? dayTime.format(d) : "—";
+  if (!d) return "—";
+  return (d.getFullYear() === now.getFullYear() ? dayTime : dayTimeYear).format(d);
 }
 
 export function ago(value: unknown, now: Date = new Date()): string {

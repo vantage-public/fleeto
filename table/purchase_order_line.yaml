@@ -18,7 +18,7 @@ columns:
   open_quantity:
     type: float
     label: Still to receive
-    expr: 'surreal::expr("quantity - math::sum((SELECT VALUE quantity FROM inventory_entry WHERE purchase_order_line = $parent.id))")'
+    expr: 'surreal::expr("{ LET $p_id = $this.id; quantity - math::sum((SELECT VALUE quantity FROM inventory_entry WHERE purchase_order_line = $p_id)) }")'
   position: { type: int, label: "#" }
   source: { type: string, enum: [fleeto, fleetio], default: fleeto }
   fleetio_id: { type: int, label: Fleetio ID }

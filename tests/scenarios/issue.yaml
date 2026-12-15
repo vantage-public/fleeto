@@ -35,7 +35,17 @@ scenarios:
           - table("issue_assignee").where("issue", result.issue).first().contact == alice.id
           - van_readings.where("value", 20100.0).first().issue == result.issue
           - table("comment").where("issue", result.issue).where("kind", "event").count() == 2
-        what_if: [blank-summary, lower-meter-on-issue]
+        what_if: [blank-summary, lower-meter-on-issue, report-as-someone-else]
+
+  # Security review: only the office names who reported an issue.
+  report-as-someone-else:
+    steps:
+      - step: The driver names the technician as the reporter; the issue is still his
+        do:
+          action: save_issue
+          args: { vehicle: "vehicle:van", summary: "Horn quiet", reported_by: "contact:alice" }
+        assert:
+          - table("issue").get(result.issue).reported_by == jacob.id
 
   blank-summary:
     steps:

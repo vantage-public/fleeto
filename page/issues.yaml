@@ -73,7 +73,7 @@ body:
         - label: Delete
           icon: Trash2
           action: |
-            if actions.confirm_delete(row) {
+            if actions.confirm_delete(#{ what: `issue #${row.number}` }) {
               actions.delete_issue(row);
               toast("Issue deleted");
             }

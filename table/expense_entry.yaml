@@ -34,4 +34,7 @@ hook:
     import "stamp" as s;
     s::stamp(record, op, now())
   validate: |
+    import "scope" as sc;
+    let sp = sc::vehicle_problem(table("vehicle"), record, session);
+    if sp != "" { throw sp; }
     if record.amount == () || record.amount.to_float() == 0.0 { throw "Enter an amount"; }

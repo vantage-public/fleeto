@@ -26,6 +26,30 @@ cases:
     insert: { vehicle: "vehicle:f6031747", expense_type: "expense_type:f2592615", amount: 10.0, date: "2026-12-01" }
     expect: allowed
 
+  # Security review: a group-limited manager writes only for vehicles in their groups, by any path.
+  - name: the Tennessee manager can't add an expense for a Georgia vehicle
+    as: office.manager
+    insert: { vehicle: "vehicle:f6031751", expense_type: "expense_type:f2592615", amount: 10.0, date: "2026-12-01" }
+    expect: { refused: "isn't in your groups" }
+
+  - name: the Tennessee manager can't move an expense to a Georgia vehicle
+    as: office.manager
+    record: { fleetio_id: 24802032 }
+    patch: { vehicle: "vehicle:f6031751" }
+    expect: { refused: "isn't in your groups" }
+
+  - name: the Tennessee manager can't move a vehicle into another region's group
+    as: office.manager
+    table: vehicle
+    record: { name: BSA100TRNS }
+    patch: { group: "vehicle_group:f3547714" }
+    expect: { refused: "isn't one of yours" }
+
+  - name: a limited manager without resolvable groups adds no expenses
+    as: limits.broken_manager
+    insert: { vehicle: "vehicle:f6031747", expense_type: "expense_type:f2592615", amount: 10.0, date: "2026-12-01" }
+    expect: refused
+
   - name: managers can't delete expense types
     as: office.manager
     table: expense_type

@@ -18,7 +18,7 @@ body:
         status:
           label: Status
           labels: { draft: Draft, ordered: Ordered, partial: Partly received, received: Received, closed: Closed, cancelled: Cancelled }
-          color: { grey: [draft, closed], blue: [ordered], warning: [partial], success: [received], danger: [cancelled] }
+          color: { muted: [draft, closed], blue: [ordered], warning: [partial], success: [received], danger: [cancelled] }
         vendor.name: { label: Vendor }
         location.name: { label: Ship to }
         part_names: { label: Parts, width: 200 }
@@ -58,5 +58,19 @@ body:
             let r = actions.receive_purchase_order(#{ id: row.id });
             toast(`PO-${row.number}: ${r.status}`);
         - close_purchase_order
-        - cancel_purchase_order
-        - delete_purchase_order
+        - label: Cancel order
+          icon: Ban
+          when: 'row.status == "draft" || row.status == "ordered"'
+          action: |
+            if actions.confirm_cancel_purchase_order(row) {
+              actions.cancel_purchase_order(#{ id: row.id });
+              toast(`PO-${row.number} cancelled`);
+            }
+        - label: Delete
+          icon: Trash2
+          when: 'row.status == "draft"'
+          action: |
+            if actions.confirm_delete(#{ what: `draft PO-${row.number}` }) {
+              actions.delete_purchase_order(#{ id: row.id });
+              toast(`PO-${row.number} deleted`);
+            }

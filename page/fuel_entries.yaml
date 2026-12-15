@@ -16,8 +16,8 @@ body:
         date: { label: Date, pin: true }
         vehicle.name: { label: Vehicle }
         vendor.name: { label: Vendor }
-        meter: { label: Meter }
-        usage: { label: Usage }
+        meter: { label: Meter (km) }
+        usage: { label: Usage (km) }
         volume: { label: Litres }
         total: { label: Total }
         price_per_litre: { label: € / L }
@@ -51,7 +51,8 @@ body:
         - label: Delete
           icon: Trash2
           action: |
-            if actions.confirm_delete(row) {
+            let d = `${row.date}`;
+            if actions.confirm_delete(#{ what: `the fuel entry of ${row["vehicle.name"]} on ${d.sub_string(0, 10)}` }) {
               actions.delete_fuel_entry(#{ id: row.id });
               toast("Fuel entry deleted");
             }

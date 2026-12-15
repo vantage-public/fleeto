@@ -541,12 +541,43 @@ fn compact(m) {
     out
 }
 
+// True when the stored row already holds every value of the mapped row (the sync stamp aside).
+// A re-pull then skips the write: each write wakes every open list of the table, and a re-pull
+// that rewrote 100 unchanged meter readings re-listed them 118 times a minute (NOTES.md).
+fn unchanged(old, row) {
+    if old == () { return false; }
+    for k in row.keys() {
+        // stamps: the sync time, and created/updated, which the tables' hooks may set themselves
+        if k == "fleetio_synced_at" || k == "updated_at" || k == "created_at" { continue; }
+        let a = old[k];
+        let b = row[k];
+        if a == b { continue; }
+        // record links read back as "table:key" text; instants as text ending in Z, not +00:00
+        if a != () && b != () && utc_text(a) == utc_text(b) { continue; }
+        return false;
+    }
+    true
+}
+
+// Writes a mapped row only when it differs from the stored one (see `unchanged`).
+fn upsert_if_changed(dst, k, m) {
+    if !unchanged(dst.get(k), m) { dst.upsert(k, m); }
+}
+
+fn utc_text(v) {
+    let s = v.to_string();
+    if s.ends_with("+00:00") { s = s.sub_string(0, s.len() - 6) + "Z"; }
+    s
+}
+
 // Upserts one mapped row by its `f<id>` key; counts it, or writes an import_error.
 fn put(dst, errors, run_id, area, fid, row, c) {
     try {
         let k = key(fid);
-        let existed = dst.get(k) != ();
-        dst.upsert(k, compact(row));
+        let old = dst.get(k);
+        let existed = old != ();
+        let m = compact(row);
+        if !unchanged(old, m) { dst.upsert(k, m); }
         if existed { c.updated += 1; } else { c.created += 1; }
     } catch (e) {
         c.failed += 1;
@@ -558,8 +589,10 @@ fn put(dst, errors, run_id, area, fid, row, c) {
 // Upserts one row under a key of its own (vmrs codes "fr<id>", fill-in items "fl<id>").
 fn put_keyed(dst, errors, run_id, area, fid, k, row, c) {
     try {
-        let existed = dst.get(k) != ();
-        dst.upsert(k, compact(row));
+        let old = dst.get(k);
+        let existed = old != ();
+        let m = compact(row);
+        if !unchanged(old, m) { dst.upsert(k, m); }
         if existed { c.updated += 1; } else { c.created += 1; }
     } catch (e) {
         c.failed += 1;
@@ -696,7 +729,7 @@ fn run_area(t, area, full) {
                     let row = #{ fleetio_id: f.id, fleetio_synced_at: at, name: f.name, description: f.description,
                                  position: f.position, is_default: f["default"] == true };
                     try {
-                        if mine == () { t.issue_priority.upsert(k, compact(row)); c.created += 1; }
+                        if mine == () { upsert_if_changed(t.issue_priority, k, compact(row)); c.created += 1; }
                         else { t.issue_priority.patch(mine.id, compact(row)); c.updated += 1; }
                     } catch (e) {
                         c.failed += 1;
@@ -749,7 +782,7 @@ fn run_area(t, area, full) {
                     if f.merged_service_task_id != () { merged += 1; continue; }
                     if f.category_id != () {
                         try {
-                            t.service_task_category.upsert(key(f.category_id), compact(#{ name: f.category_name,
+                            upsert_if_changed(t.service_task_category, key(f.category_id), compact(#{ name: f.category_name,
                                 parent: if f.category_parent_id == () || t.service_task_category.get(key(f.category_parent_id)) == () { () } else { link("service_task_category", f.category_parent_id) },
                                 fleetio_id: f.category_id, fleetio_synced_at: at, source: "fleetio" }));
                         } catch (e) { }
@@ -777,7 +810,7 @@ fn run_area(t, area, full) {
                                  color: if colours.contains(f.color) { f.color } else { "grey" }, position: f.position,
                                  is_default: f["default"] == true, is_completed: f.completed == true };
                     try {
-                        if mine == () { t.work_order_status.upsert(key(f.id), compact(row)); c.created += 1; }
+                        if mine == () { upsert_if_changed(t.work_order_status, key(f.id), compact(row)); c.created += 1; }
                         else { t.work_order_status.patch(mine.id, compact(row)); c.updated += 1; }
                     } catch (e) {
                         c.failed += 1;
@@ -909,7 +942,7 @@ fn import_fuel(t, run_id, area, src, units, at, c) {
         let before = c.failed;
         c = put(t.fuel_entry, t.errors, run_id, area, f.id, map_fuel_entry(f, units, at), c);
         if c.failed == before && f.meter_entry_id != () {
-            try { t.meter_entry.upsert(key(f.meter_entry_id), compact(map_owned_reading(f, units, at, "fuel_entry", link("fuel_entry", f.id)))); }
+            try { upsert_if_changed(t.meter_entry, key(f.meter_entry_id), compact(map_owned_reading(f, units, at, "fuel_entry", link("fuel_entry", f.id)))); }
             catch (e) { t.errors.insert(#{ run: run_id, area: area, fleetio_id: f.id, created_at: now(), message: `Meter reading: ${e}` }); }
         }
         touched[f.vehicle_id.to_string()] = true;
@@ -939,7 +972,7 @@ fn import_issues(t, run_id, area, src, units, at, c) {
         if c.failed > before { continue; }
         let issue_id = link("issue", f.id);
         if f.meter_entry_id != () && num(f.meter_value) != () {
-            try { t.meter_entry.upsert(key(f.meter_entry_id), compact(map_owned_reading(f, units, at, "issue", issue_id))); }
+            try { upsert_if_changed(t.meter_entry, key(f.meter_entry_id), compact(map_owned_reading(f, units, at, "issue", issue_id))); }
             catch (e) { t.errors.insert(#{ run: run_id, area: area, fleetio_id: f.id, created_at: now(), message: `Meter reading: ${e}` }); }
         }
         c = link_issue(t, run_id, f, issue_id, c);
@@ -995,7 +1028,7 @@ fn vmrs_links(t, l, at) {
         let k = `fs${deepest.id}`;
         try {
             if t.vmrs_code.get(k) == () {
-                t.vmrs_code.upsert(k, #{ kind: "system", code: codes.reduce(|a, x| if a == () { x } else { a + "-" + x }),
+                upsert_if_changed(t.vmrs_code, k, #{ kind: "system", code: codes.reduce(|a, x| if a == () { x } else { a + "-" + x }),
                     name: names.reduce(|a, x| if a == () { x } else { a + " › " + x }) ?? "VMRS",
                     fleetio_id: deepest.id, fleetio_synced_at: at, source: "fleetio" });
             }
@@ -1007,7 +1040,7 @@ fn vmrs_links(t, l, at) {
         let k = `fr${r.id}`;
         try {
             if t.vmrs_code.get(k) == () {
-                t.vmrs_code.upsert(k, compact(#{ kind: "reason", code: r.code, name: r.name, repair_type: r.repair_type,
+                upsert_if_changed(t.vmrs_code, k, compact(#{ kind: "reason", code: r.code, name: r.name, repair_type: r.repair_type,
                     fleetio_id: r.id, fleetio_synced_at: at, source: "fleetio" }));
             }
             out.reason = `vmrs_code:${k}`;
@@ -1117,7 +1150,7 @@ fn import_work_orders(t, run_id, area, src, units, at, c) {
         let wid = link("work_order", f.id);
         if f.start_meter_id != () && m.start_meter != () {
             try {
-                t.meter_entry.upsert(key(f.start_meter_id), compact(#{ vehicle: m.vehicle, date: date_only(f.start_meter_date ?? f.started_at ?? f.issued_at),
+                upsert_if_changed(t.meter_entry, key(f.start_meter_id), compact(#{ vehicle: m.vehicle, date: date_only(f.start_meter_date ?? f.started_at ?? f.issued_at),
                     value: m.start_meter, is_secondary: false, "void": f.start_meter_void == true, work_order: wid,
                     note: `Work order #${m.number}`, fleetio_id: f.start_meter_id, fleetio_synced_at: at, source: "fleetio" }));
             } catch (e) { err_row(t, run_id, area, f.id, `Meter reading: ${e}`); }
@@ -1133,7 +1166,7 @@ fn import_work_orders(t, run_id, area, src, units, at, c) {
             let v = vmrs_links(t, l, at);
             let lid = link("work_order_line", l.id);
             try {
-                t.work_order_line.upsert(key(l.id), compact(#{ work_order: wid, service_task: link("service_task", l.item_id),
+                upsert_if_changed(t.work_order_line, key(l.id), compact(#{ work_order: wid, service_task: link("service_task", l.item_id),
                     description: if l.description == "" { () } else { l.description }, position: l.position ?? pos,
                     vmrs_system: v.system, vmrs_reason: v.reason, fleetio_id: l.id, fleetio_synced_at: at, source: "fleetio" }));
             } catch (e) { c.failed += 1; err_row(t, run_id, area, f.id, `Line ${l.id}: ${e}`); continue; }
@@ -1168,7 +1201,7 @@ fn import_work_orders(t, run_id, area, src, units, at, c) {
                     }
                 }
                 if q <= 0.0 { err_row(t, run_id, area, f.id, `Sub-line ${s.id} has no quantity; skipped`); continue; }
-                try { t.work_order_item.upsert(key(s.id), compact(row)); }
+                try { upsert_if_changed(t.work_order_item, key(s.id), compact(row)); }
                 catch (e) { err_row(t, run_id, area, f.id, `Item ${s.id}: ${e}`); }
             }
             for x in [["labor", "fl", num(l.labor_cost) ?? 0.0, lab, "Labour"], ["part", "fp", num(l.parts_cost) ?? 0.0, par, "Parts"]] {
@@ -1176,7 +1209,7 @@ fn import_work_orders(t, run_id, area, src, units, at, c) {
                 let k = `${x[1]}${l.id}`;
                 if diff > 0.0 {
                     try {
-                        t.work_order_item.upsert(k, #{ work_order: wid, line: lid, kind: x[0], description: x[4], quantity: 1.0,
+                        upsert_if_changed(t.work_order_item, k, #{ work_order: wid, line: lid, kind: x[0], description: x[4], quantity: 1.0,
                             unit_cost: diff, amount: diff, fleetio_synced_at: at, source: "fleetio" });
                     } catch (e) { err_row(t, run_id, area, f.id, `Line ${l.id} amount: ${e}`); }
                     if x[0] == "labor" { lab += diff; } else { par += diff; }
@@ -1220,12 +1253,12 @@ fn import_service_entries(t, run_id, area, src, units, at, c) {
         if c.failed > before { continue; }
         let eid = link("service_entry", f.id);
         if has_wo {
-            try { t.work_order.patch(m.work_order, #{ service_entry: eid, fleetio_synced_at: at }); }
+            try { let w = t.work_order.get(m.work_order); if w == () || utc_text(w.service_entry ?? "") != utc_text(eid) { t.work_order.patch(m.work_order, #{ service_entry: eid, fleetio_synced_at: at }); } }
             catch (e) { err_row(t, run_id, area, f.id, `Work order link: ${e}`); }
         }
         if f.meter_id != () && m.meter != () {
             try {
-                t.meter_entry.upsert(key(f.meter_id), compact(#{ vehicle: m.vehicle, date: date_only(f.meter_date ?? m.completed_at),
+                upsert_if_changed(t.meter_entry, key(f.meter_id), compact(#{ vehicle: m.vehicle, date: date_only(f.meter_date ?? m.completed_at),
                     value: m.meter, is_secondary: false, "void": f.meter_void == true, service_entry: eid, note: "Service entry",
                     fleetio_id: f.meter_id, fleetio_synced_at: at, source: "fleetio" }));
             } catch (e) { err_row(t, run_id, area, f.id, `Meter reading: ${e}`); }
@@ -1243,7 +1276,7 @@ fn import_service_entries(t, run_id, area, src, units, at, c) {
                 labor_cost: num(l.labor_cost) ?? 0.0, parts_cost: num(l.parts_cost) ?? 0.0,
                 vmrs_system: v.system, vmrs_reason: v.reason, fleetio_id: l.id, fleetio_synced_at: at, source: "fleetio" };
             if l.service_reminder_id != () && t.service_reminder.get(key(l.service_reminder_id)) != () { row.service_reminder = link("service_reminder", l.service_reminder_id); }
-            try { t.service_entry_line.upsert(key(l.id), compact(row)); }
+            try { upsert_if_changed(t.service_entry_line, key(l.id), compact(row)); }
             catch (e) { err_row(t, run_id, area, f.id, `Line ${l.id}: ${e}`); }
             labor += row.labor_cost;
             parts += row.parts_cost;
@@ -1254,7 +1287,7 @@ fn import_service_entries(t, run_id, area, src, units, at, c) {
             if t.service_entry_issue.where("service_entry", eid).where("issue", isl).count() == 0 {
                 try { t.service_entry_issue.insert(#{ service_entry: eid, issue: isl, created_at: now() }); } catch (e) { }
             }
-            try { t.issue.patch(isl, #{ resolved_by_service_entry: eid, fleetio_synced_at: at }); } catch (e) { }
+            try { let i = t.issue.get(isl); if i == () || utc_text(i.resolved_by_service_entry ?? "") != utc_text(eid) { t.issue.patch(isl, #{ resolved_by_service_entry: eid, fleetio_synced_at: at }); } } catch (e) { }
         }
         check_total(t, run_id, area, f.id, labor, parts, money, f.total_amount);
     }
@@ -1281,7 +1314,7 @@ fn import_renewal_types(t, run_id, area, at, c) {
                     row.source = "fleetio";
                     let k = `${p[1]}${f.id}`;
                     let existed = t.renewal_type.get(k) != ();
-                    t.renewal_type.upsert(k, row);
+                    upsert_if_changed(t.renewal_type, k, row);
                     if existed { c.updated += 1; } else { c.created += 1; }
                 } else {
                     t.renewal_type.patch(mine.id, row);
@@ -1418,7 +1451,7 @@ fn import_inspections(t, run_id, area, src, units, at, c) {
             let had = t.inspection_form.get(key(f.form_id));
             let row = #{ title: f.form_title, description: f.form_description, fleetio_id: f.form_id, fleetio_synced_at: at, source: "fleetio" };
             if had == () { row.creates_issues = true; }
-            t.inspection_form.upsert(key(f.form_id), compact(row));
+            upsert_if_changed(t.inspection_form, key(f.form_id), compact(row));
         } catch (e) { c.failed += 1; err_row(t, run_id, area, f.id, `Form ${f.form_id}: ${e}`); continue; }
         let items = parse_json(f.items_json ?? "{\"items\":[]}").items;
         let insp_id = link("inspection", f.id);
@@ -1451,9 +1484,9 @@ fn import_inspections(t, run_id, area, src, units, at, c) {
             let a = r.a;
             a.inspector_key = if insp.inspector == () { "desktop" } else { bare(insp.inspector) };
             let it = #{ id: r.fid };
-            try { t.inspection_item.upsert(r.ik, compact(item)); }
+            try { upsert_if_changed(t.inspection_item, r.ik, compact(item)); }
             catch (e) { err_row(t, run_id, area, f.id, `Item ${item.label}: ${e}`); }
-            try { t.inspection_answer.upsert(key(it.id), compact(a)); }
+            try { upsert_if_changed(t.inspection_answer, key(it.id), compact(a)); }
             catch (e) { err_row(t, run_id, area, f.id, `Answer ${item.label}: ${e}`); continue; }
             // the issue Fleetio opened for this failure: "[Inspection Item] <label> [Answer] …"
             if a.result == "fail" {
@@ -1534,7 +1567,7 @@ fn put_named(dst, errors, run_id, area, f, extra, at, c) {
         } else {
             row.source = "fleetio";
             let existed = dst.get(key(f.id)) != ();
-            dst.upsert(key(f.id), compact(row));
+            upsert_if_changed(dst, key(f.id), compact(row));
             if existed { c.updated += 1; } else { c.created += 1; }
         }
     } catch (e) {
@@ -1614,7 +1647,7 @@ fn import_parts(t, run_id, area, src, at, c) {
                        reorder_point: if d.reorder_point_enabled == true { n.call(d.reorder_point) } else { () },
                        max_quantity: n.call(d.max_quantity), fleetio_available: n.call(d.available_quantity),
                        fleetio_id: d.id, fleetio_synced_at: at, source: "fleetio" };
-            try { t.part_stock.upsert(k, compact(s)); }
+            try { upsert_if_changed(t.part_stock, k, compact(s)); }
             catch (e) { err_row(t, run_id, area, f.id, `Stock at ${d.part_location_name}: ${e}`); }
         }
     }
@@ -1646,7 +1679,7 @@ fn opening_balances(t, at) {
         if diff == 0.0 {
             if t.inventory_entry.get(k) != () { t.inventory_entry.delete(k); }
         } else {
-            t.inventory_entry.upsert(k, #{ stock: s.id, part: s.part, location: s.location, occurred_at: s.created_at ?? at,
+            upsert_if_changed(t.inventory_entry, k, #{ stock: s.id, part: s.part, location: s.location, occurred_at: s.created_at ?? at,
                 kind: "initial", quantity: diff, balance_after: s.fleetio_available, reason: "inventory_reason:checked",
                 note: "Opening stock from Fleetio", fleetio_synced_at: at, source: "fleetio" });
         }
@@ -1744,7 +1777,7 @@ fn import_purchase_orders(t, run_id, area, src, at, c) {
             let factor = p.fleetio_unit_factor ?? 1.0;
             let uc = num(l.unit_cost);
             try {
-                t.purchase_order_line.upsert(key(l.id), compact(#{ purchase_order: link("purchase_order", f.id), part: p.id,
+                upsert_if_changed(t.purchase_order_line, key(l.id), compact(#{ purchase_order: link("purchase_order", f.id), part: p.id,
                     quantity: ((num(l.quantity) ?? 0.0) * factor * 1000.0).round() / 1000.0,
                     unit_cost: if uc == () { () } else { cents(uc / factor) }, position: pos,
                     fleetio_id: l.id, fleetio_synced_at: at, source: "fleetio" }));
@@ -1806,7 +1839,7 @@ fn import_attachments(t, run_id, area, src, at, c) {
                 if had != () { row.created_at = had.created_at; row.is_main = had.is_main; }
                 let p = at2::prepare(t[col], row);
                 if p.error != "" { throw p.error; }
-                t.attachment.upsert(k, compact(p.row));
+                upsert_if_changed(t.attachment, k, compact(p.row));
                 if had == () { c.created += 1; } else { c.updated += 1; }
             }
         } catch (e) {
@@ -1847,6 +1880,8 @@ fn pull_vehicle(t, vehicle_id, fid) {
         } else {
             c.fetched += 1;
             c = put(t.vehicle, t.errors, run_id, "vehicles", f.id, map_vehicle(f, at), c);
+            // the vehicle shows when it was last synced, even when nothing in it changed
+            try { t.vehicle.patch(key(f.id), #{ fleetio_synced_at: at }); } catch (e) { }
             let units = units_of([f]);
             let src = t.f_meter_entry.where("vehicle_id", fid).list();
             c.fetched += src.len();

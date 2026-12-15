@@ -61,7 +61,7 @@ columns:
   is_overdue:
     type: bool
     label: Overdue
-    expr: 'surreal::expr("status = ''open'' AND ((due_date != NONE AND due_date != NULL AND due_date < time::now()) OR (due_meter != NONE AND due_meter != NULL AND (SELECT VALUE ⟨value⟩ FROM meter_entry WHERE vehicle = $parent.vehicle AND void = false AND is_secondary = false ORDER BY date DESC, ⟨value⟩ DESC LIMIT 1)[0] > due_meter))")'
+    expr: 'surreal::expr("{ LET $p_vehicle = $this.vehicle; status = ''open'' AND ((due_date != NONE AND due_date != NULL AND due_date < time::now()) OR (due_meter != NONE AND due_meter != NULL AND (SELECT VALUE ⟨value⟩ FROM meter_entry WHERE vehicle = $p_vehicle AND void = false AND is_secondary = false ORDER BY date DESC, ⟨value⟩ DESC LIMIT 1)[0] > due_meter)) }")'
   time_to_resolve_h:
     type: int
     label: Hours to resolve
@@ -73,19 +73,19 @@ columns:
   assignee_names:
     type: string
     label: Assigned
-    expr: 'surreal::expr("array::join((SELECT VALUE array::join(array::filter([contact.first_name, contact.last_name], |$v| $v != NONE AND $v != NULL), '' '') FROM issue_assignee WHERE issue = $parent.id), '', '')")'
+    expr: 'surreal::expr("{ LET $p_id = $this.id; array::join((SELECT VALUE array::join(array::filter([contact.first_name, contact.last_name], |$v| $v != NONE AND $v != NULL), '' '') FROM issue_assignee WHERE issue = $p_id), '', '') }")'
   assignee_ids:
     type: string
     label: Assigned ids
-    expr: 'surreal::expr("array::join((SELECT VALUE <string> contact FROM issue_assignee WHERE issue = $parent.id), '','')")'
+    expr: 'surreal::expr("{ LET $p_id = $this.id; array::join((SELECT VALUE <string> contact FROM issue_assignee WHERE issue = $p_id), '','') }")'
   label_names:
     type: string
     label: Labels
-    expr: 'surreal::expr("array::join((SELECT VALUE label.name FROM issue_label WHERE issue = $parent.id), '', '')")'
+    expr: 'surreal::expr("{ LET $p_id = $this.id; array::join((SELECT VALUE label.name FROM issue_label WHERE issue = $p_id), '', '') }")'
   label_ids:
     type: string
     label: Label ids
-    expr: 'surreal::expr("array::join((SELECT VALUE <string> label FROM issue_label WHERE issue = $parent.id), '','')")'
+    expr: 'surreal::expr("{ LET $p_id = $this.id; array::join((SELECT VALUE <string> label FROM issue_label WHERE issue = $p_id), '','') }")'
   search_text:
     type: string
     label: Number or summary
@@ -110,6 +110,9 @@ hook:
     if record.origin == () || record.origin == "" { record.origin = "manual"; }
     s::stamp(record, op, now())
   validate: |
+    import "scope" as sc;
+    let sp = sc::vehicle_problem(table("vehicle"), record, session);
+    if sp != "" { throw sp; }
     import "issue" as i;
     let problem = i::save_problem(record, if op == "insert" { () } else { stored });
     if problem != "" { throw problem; }

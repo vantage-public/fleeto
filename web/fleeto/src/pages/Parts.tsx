@@ -483,9 +483,9 @@ export const PartPage = observer(() => {
         <div className="min-w-0">
       <Tabs defaultValue="history">
         <TabsList>
-          <TabsTrigger value="history">Inventory history</TabsTrigger>
-          <TabsTrigger value="work_orders">Work orders</TabsTrigger>
-          <TabsTrigger value="purchase_orders">Purchase orders</TabsTrigger>
+          <TabsTrigger value="history">Inventory History</TabsTrigger>
+          <TabsTrigger value="work_orders">Work Orders</TabsTrigger>
+          <TabsTrigger value="purchase_orders">Purchase Orders</TabsTrigger>
           <TabsTrigger value="files">Photos & documents</TabsTrigger>
         </TabsList>
         <TabsContent value="history" className="pt-4">

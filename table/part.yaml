@@ -22,19 +22,19 @@ columns:
     type: float
     label: Value
     unit: { currency: "€" }
-    expr: 'surreal::expr("math::round(math::sum((SELECT VALUE quantity FROM inventory_entry WHERE part = $parent.id)) * (unit_cost ?? 0) * 100) / 100")'
+    expr: 'surreal::expr("{ LET $p_id = $this.id; math::round(math::sum((SELECT VALUE quantity FROM inventory_entry WHERE part = $p_id)) * (unit_cost ?? 0) * 100) / 100 }")'
   location_names:
     type: string
     label: Locations
-    expr: 'surreal::expr("array::join((SELECT VALUE location.name FROM part_stock WHERE part = $parent.id AND active = true), '', '')")'
+    expr: 'surreal::expr("{ LET $p_id = $this.id; array::join((SELECT VALUE location.name FROM part_stock WHERE part = $p_id AND active = true), '', '') }")'
   low_count:
     type: int
     label: Low at
-    expr: 'surreal::expr("count((SELECT VALUE id FROM part_stock WHERE part = $parent.id AND active = true AND reorder_point != NONE AND reorder_point != NULL AND math::sum((SELECT VALUE quantity FROM inventory_entry WHERE stock = $parent.id)) <= reorder_point))")'
+    expr: 'surreal::expr("{ LET $p_id = $this.id; count((SELECT VALUE id FROM part_stock WHERE part = $p_id AND active = true AND reorder_point != NONE AND reorder_point != NULL AND math::sum((SELECT VALUE quantity FROM inventory_entry WHERE stock = $parent.id)) <= reorder_point)) }")'
   photo:
     type: string
     label: Photo
-    expr: 'surreal::expr("(SELECT VALUE <string> id FROM attachment WHERE part = $parent.id AND is_main = true AND state = ''ready'' LIMIT 1)[0]")'
+    expr: 'surreal::expr("{ LET $p_id = $this.id; (SELECT VALUE <string> id FROM attachment WITH INDEX attachment_part WHERE part = $p_id AND is_main = true AND state = ''ready'' LIMIT 1)[0] }")'
   archived_at: { type: timestamp, label: Archived, time_precision: minutes }
   is_archived:
     type: bool

@@ -12,7 +12,7 @@ import { notificationRow, reminderRow, useDb } from "@/data";
 import { date, dateTime, fromLocalInput, meter } from "@/lib/format";
 import { fullId } from "@/lib/fuel";
 import { UNITS, intervalText, relDays } from "@/lib/service";
-import { Empty, ErrorNote, Loading, PageHeader, QuickFilter } from "@/components/fleet";
+import { ConfirmDialog, Empty, ErrorNote, Loading, PageHeader, QuickFilter } from "@/components/fleet";
 import {
   NotificationList,
   ReminderForm,
@@ -588,6 +588,7 @@ export const ProgramPage = observer(() => {
   const tasks = useCollection(db.service_program_tasks.where({ program: id })).items;
   const reminders = useCollection(db.service_reminders.where({ program: id, active: true })).items;
   const del = useAction(() => rec.value!.delete_service_program());
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const p = rec.value;
   if (rec.status === "error") return <ErrorNote message={rec.error ?? "This program can't be opened"} />;
   if (!p) return <Loading label="Loading program…" />;
@@ -604,12 +605,26 @@ export const ProgramPage = observer(() => {
             <Button size="sm" variant="outline" onClick={() => navigate(`/service-programs/${encodeURIComponent(id)}/edit`)}>
               <Pencil /> Edit
             </Button>
-            <Button size="sm" variant="ghost" disabled={del.pending} onClick={async () => (await del.run()).ok && navigate("/service-programs")}>
+            <Button size="sm" variant="ghost" disabled={del.pending} onClick={() => setConfirmDelete(true)}>
               <Trash2 /> Delete
             </Button>
           </div>
         )}
       </div>
+      <ConfirmDialog
+        open={confirmDelete}
+        title={`Delete service program ${p.name}?`}
+        confirmLabel="Delete program"
+        onClose={() => setConfirmDelete(false)}
+        onConfirm={async () => {
+          const out = await del.run();
+          if (!out.ok) return out.error?.message ?? "The program could not be deleted";
+          navigate("/service-programs");
+          return null;
+        }}
+      >
+        Its {reminders.length} active {reminders.length === 1 ? "reminder is" : "reminders are"} switched off and kept for their history. Its schedules and vehicle links go.
+      </ConfirmDialog>
       {applied && (
         <p role="status" className="mb-4 rounded-md bg-emerald-50 p-2 text-[13px] text-emerald-800">
           Applied: {applied[0]} reminders added, {applied[1]} changed, {applied[2]} switched off.

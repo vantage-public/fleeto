@@ -3,6 +3,8 @@ import { useState, type ReactNode } from "react";
 import { AlertTriangle, Inbox, Loader2, Truck } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { initials, statusColor } from "@/lib/format";
+import { Button } from "./ui/button";
+import { Dialog, DialogContent } from "./ui/dialog";
 
 export function StatusDot({ name, color }: { name: string | null | undefined; color: string | null | undefined }) {
   if (!name) return <span className="text-muted-foreground">—</span>;
@@ -129,6 +131,54 @@ export function QuickFilter({
         </option>
       ))}
     </select>
+  );
+}
+
+// A destructive step asks first: the title names the record, the confirm button is red and says
+// what it does. `onConfirm` returns an error message to show, or null when done.
+export function ConfirmDialog({
+  open,
+  title,
+  children,
+  confirmLabel,
+  keepLabel = "Cancel",
+  onConfirm,
+  onClose,
+}: {
+  open: boolean;
+  title: string;
+  children?: ReactNode;
+  confirmLabel: string;
+  keepLabel?: string;
+  onConfirm: () => Promise<string | null>;
+  onClose: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <Dialog open={open} onOpenChange={(o) => !o && (setError(null), onClose())}>
+      <DialogContent title={title}>
+        {children && <div className="text-[13px] text-muted-foreground">{children}</div>}
+        {error && <p className="mt-2 text-xs text-red-700">{error}</p>}
+        <div className="mt-4 flex justify-end gap-2">
+          <Button variant="ghost" onClick={() => (setError(null), onClose())}>
+            {keepLabel}
+          </Button>
+          <Button
+            variant="danger"
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true);
+              const problem = await onConfirm();
+              setBusy(false);
+              setError(problem);
+            }}
+          >
+            {confirmLabel}
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }
 

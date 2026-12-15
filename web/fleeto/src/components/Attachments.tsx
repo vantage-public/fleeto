@@ -181,15 +181,15 @@ export function FileMenu({
         </DialogContent>
       </Dialog>
       <Dialog open={dialog === "delete"} onOpenChange={(o) => !o && setDialog(null)}>
-        <DialogContent title="Delete file">
-          <p className="text-[13px]">Delete {row.name ?? "this file"}? This can't be undone.</p>
+        <DialogContent title={`Delete ${row.name ?? "this file"}?`}>
+          <p className="text-[13px]">The file goes from this record and from Documents. This can't be undone.</p>
           {error && <p role="alert" className="mt-2 text-xs text-red-700">{error}</p>}
           <div className="mt-4 flex justify-end gap-2">
             <Button variant="ghost" onClick={() => setDialog(null)}>
               Cancel
             </Button>
             <Button variant="danger" disabled={busy} onClick={() => void run(() => onDelete!(row))}>
-              Delete
+              Delete file
             </Button>
           </div>
         </DialogContent>

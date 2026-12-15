@@ -158,9 +158,9 @@ const DeleteFuel = observer(({ f, onDone }: { f: FuelEntries; onDone: () => void
   if (!f.$actions.includes("delete_fuel_entry")) return null;
   return confirm ? (
     <span className="inline-flex flex-wrap items-center gap-2">
-      <span className="text-xs text-muted-foreground">Delete this fuel entry? Its meter reading goes too.</span>
+      <span className="text-xs text-muted-foreground">Delete the fuel entry of {dateTime(f.date)} on {f["vehicle.name"] ?? "this vehicle"}? Its meter reading goes too.</span>
       <Button size="sm" variant="danger" disabled={del.pending} onClick={() => void del.run().then((r) => r.ok && onDone())}>
-        Delete
+        Delete entry
       </Button>
       <Button size="sm" variant="ghost" onClick={() => setConfirm(false)}>
         Cancel

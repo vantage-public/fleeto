@@ -10,7 +10,7 @@ columns:
   part_count:
     type: int
     label: Parts
-    expr: 'surreal::expr("count((SELECT VALUE id FROM part WHERE category = $parent.id))")'
+    expr: 'surreal::expr("{ LET $p_id = $this.id; count((SELECT VALUE id FROM part WHERE category = $p_id)) }")'
   source: { type: string, enum: [fleeto, fleetio], default: fleeto }
   fleetio_id: { type: int, label: Fleetio ID }
   fleetio_synced_at: { type: timestamp, label: Synced from Fleetio, time_precision: minutes }
