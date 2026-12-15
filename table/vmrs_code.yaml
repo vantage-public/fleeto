@@ -1,0 +1,36 @@
+# yaml-language-server: $schema=./table-schema-1.json
+# Settings > VMRS Codes: one flat list of reasons for repair and system / assembly / component
+# codes (Q-06-1), imported from Fleetio, editable by the admin. A line picks one of each.
+# agents/chunks/06-service/notes/service-tasks.md
+datasource: fleeto
+title: VMRS code
+columns:
+  id: { type: string, flags: [id] }
+  kind: { type: string, flags: [mandatory], enum: [reason, system], default: reason }
+  code: { type: string, flags: [mandatory, searchable] }
+  name: { type: string, flags: [mandatory, searchable] }
+  title:
+    type: string
+    label: VMRS code
+    flags: [title]
+    expr: 'surreal::expr("string::concat(code, '' '', name)")'
+  repair_type: { type: string, label: Repair type }
+  source: { type: string, enum: [fleeto, fleetio], default: fleeto }
+  fleetio_id: { type: int, label: Fleetio ID }
+  fleetio_synced_at: { type: timestamp, label: Synced from Fleetio, time_precision: minutes }
+  created_at: { type: timestamp, label: Created, time_precision: minutes }
+  updated_at: { type: timestamp, label: Updated, time_precision: minutes }
+hook:
+  normalise: |
+    import "stamp" as s;
+    if record.code != () { let c = record.code; c.trim(); record.code = c; }
+    s::stamp(record, op, now())
+  validate: |
+    import "stamp" as s;
+    let me = if op == "insert" { "" } else { s::bare(stored.id) };
+    for c in table("vmrs_code").where("kind", record.kind).where("code", record.code).list() {
+      if s::bare(c.id) != me { throw `VMRS code ${record.code} exists already`; }
+    }
+  before_delete: |
+    let n = table("service_task").where("vmrs_system", id).count() + table("service_task").where("vmrs_reason", id).count();
+    if n > 0 { throw `${row.code} is used by ${n} service tasks`; }

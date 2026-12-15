@@ -47,6 +47,9 @@ columns:
 references:
   fuel_entries: { table: fuel_entry, kind: has_many, foreign_key: vendor }
   expense_entries: { table: expense_entry, kind: has_many, foreign_key: vendor }
+  # chunk 06
+  work_orders: { table: work_order, kind: has_many, foreign_key: vendor }
+  service_entries: { table: service_entry, kind: has_many, foreign_key: vendor }
 hook:
   normalise: |
     import "stamp" as s;

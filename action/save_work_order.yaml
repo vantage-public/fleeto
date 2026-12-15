@@ -1,0 +1,54 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# Creates a work order, or edits an open one when `id` is given (web form, desktop form).
+# New work orders continue after the highest number and start in the default status. Lines,
+# their labour and part items, and the linked issues replace the lists given; the start
+# odometer is the work order's meter reading; a new assignee is notified (chunk 07).
+# Admin, manager and technician. agents/chunks/06-service/notes/work-orders.md
+kind: script
+label: Save work order
+icon: Wrench
+# atomic: the work order, its lines and items, its issue links, its meter reading, the timeline
+# and the notification land together; half of them would show wrong totals or a stray reading.
+atomic: true
+params:
+  id: { type: string, required: false }
+  vehicle: { type: string, required: false, label: Vehicle }
+  repair_priority: { type: string, required: false, label: Repair priority }
+  issued_at: { type: string, required: false, label: Issued }
+  issued_by: { type: string, required: false, label: Issued by }
+  assigned_to: { type: string, required: false, label: Assigned to }
+  vendor: { type: string, required: false, label: Vendor }
+  scheduled_start_at: { type: string, required: false, label: Scheduled start }
+  started_at: { type: string, required: false, label: Actual start }
+  expected_completion_at: { type: string, required: false, label: Expected completion }
+  start_meter: { type: float, required: false, label: Start odometer }
+  start_meter_void: { type: bool, required: false, label: Void }
+  invoice_number: { type: string, required: false, label: Invoice number }
+  po_number: { type: string, required: false, label: PO number }
+  description: { type: string, required: false, label: Description }
+  discount_type: { type: string, required: false, label: Discount as }
+  discount_value: { type: float, required: false, label: Discount }
+  tax_type: { type: string, required: false, label: Tax as }
+  tax_value: { type: float, required: false, label: Tax }
+  # issue ids (a list, or ids joined by commas)
+  issues: { type: array, required: false, label: Issues }
+  # [{ service_task, description, vmrs_system, vmrs_reason, service_reminder,
+  #    items: [{ kind: labor|part, contact, description, quantity, unit_cost }] }]
+  lines: { type: array, required: false, label: Line items }
+returns:
+  work_order: { type: string }
+  number: { type: int }
+body: |
+  import "service" as sv;
+  if !(session.is_desktop() || ["admin", "manager", "technician"].contains(session.role)) {
+    fail(`Your role (${session.role}) can't change work orders`);
+  }
+  let t = #{ work_orders: table("work_order"), statuses: table("work_order_status"), lines: table("work_order_line"),
+             items: table("work_order_item"), wo_issues: table("work_order_issue"), issues: table("issue"),
+             readings: table("meter_entry"), vehicles: table("vehicle"), contacts: table("contact"),
+             tasks: table("service_task"), comments: table("comment"), notifications: table("notification") };
+  let actor = if session.contact_id == () || session.contact_id == "" { () } else { session.contact_id };
+  let may_change = session.is_desktop() || session.role == "admin" || session.role == "manager";
+  let r = sv::save_work_order(t, args, actor, may_change);
+  if r.error != "" { fail(r.error); }
+  #{ work_order: r.work_order, number: r.number }

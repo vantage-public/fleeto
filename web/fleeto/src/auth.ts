@@ -90,3 +90,6 @@ export const canAddVendor = (u: User | null) => canManage(u) || u?.role === "tec
 export const canLogFuel = (u: User | null) => canManage(u) || u?.role === "driver";
 export const canSeeExpenses = canManage;
 export const canResolve = (u: User | null) => canManage(u) || u?.role === "technician";
+// chunks 06/07: technicians do the work (work orders, service entries, snoozing reminders);
+// drivers see none of it; the office manages reminders, programs and tasks.
+export const canService = canResolve;

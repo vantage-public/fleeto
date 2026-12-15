@@ -20,10 +20,12 @@ fn save_problem(record, stored) {
     ""
 }
 
-// The next issue number: one above the highest (imported numbers are kept).
+// The next issue number. Issues made in Fleeto count up from 10001 while imported ones keep
+// Fleetio's numbers, so both systems can open issues during a gradual migration without taking
+// the same number. (The same rule is in lib/service.rhai.)
 fn next_number(issues) {
-    let top = issues.sort("number", "desc").first();
-    if top == () || top.number == () { 1 } else { top.number.to_int() + 1 }
+    let top = issues.where("number", ">=", 10001).sort("number", "desc").first();
+    if top == () || top.number == () { 10001 } else { top.number.to_int() + 1 }
 }
 
 // The latest non-void primary reading of a vehicle, or ().
@@ -160,8 +162,12 @@ fn save(t, args, actor) {
             let c = people[k];
             t.assignees.insert(#{ issue: id, contact: c.id });
             t.comments.insert(event(id, `assigned ${person_name(c)}`, actor));
-            // CHUNK 07 CALL POINT: notify the assignee here (a `notification` row, kind
-            // `issue_assigned`, for contact c.id about issue `id`). Not built in chunk 05.
+            // chunk 07: tell the person (not when they assigned themselves)
+            if t.notifications != () {
+                notify_of(#{ notifications: t.notifications, contacts: t.contacts }, #{
+                    recipient: c.id, kind: "issue_assigned", title: `Issue #${number} assigned to you: ${summary}`,
+                    link: `/issues/issue:${bare(id)}`, vehicle: v.id, issue: id, actor: actor, scheduled: false });
+            }
         }
     }
     // label links: replace the set
@@ -176,6 +182,30 @@ fn save(t, args, actor) {
         for k in want.keys() { if !have.contains(k) { t.labels.insert(#{ issue: id, label: want[k] }); } }
     }
     #{ issue: id.to_string(), number: number, error: "" }
+}
+
+fn notify_of(t, n) {
+    import "notify" as nt;
+    nt::notify(t, n)
+}
+
+// Resolves an open issue (resolve_issue by hand; chunk 06's work order and service entry
+// completion). `t`: issues, comments, faults, recalls, readings, notifications, contacts,
+// assignees. `how`: #{ note, event, when, meter, who, service_entry }; `event` is the timeline
+// text. Its faults and recall become resolved; the reporter and assignees are told (07).
+fn resolve(t, issue, how) {
+    let when = how.when ?? now();
+    let meter = if how.meter != () { how.meter } else { current_meter(t.readings, issue.vehicle) };
+    let p = #{ status: "resolved", resolved_at: when, resolved_by: how.who, resolution_note: how.note, resolved_meter: meter };
+    if how.service_entry != () { p.resolved_by_service_entry = how.service_entry; }
+    t.issues.patch(issue.id, p);
+    t.comments.insert(event(issue.id, how.event, how.who));
+    move_linked(t.faults, t.recalls, issue.id, "resolve");
+    if t.notifications != () {
+        import "notify" as nt;
+        nt::issue_changed(#{ notifications: t.notifications, contacts: t.contacts, assignees: t.assignees },
+                          issue, "issue_resolved", how.note, how.who);
+    }
 }
 
 fn sync_reading_of(readings, stored, r, may_change) {

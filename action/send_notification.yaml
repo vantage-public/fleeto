@@ -1,0 +1,21 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# THE PLUG-IN POINT for notification delivery. Shipped: the "app" channel. The web app's bell
+# reads the notification table live, so delivering means nothing more than saying so.
+#
+# To send email or SMS instead, replace this one action (keep its name, params and returns):
+# read the notification and its recipient's email or mobile phone, call the provider (an
+# http_request action, or a script calling one) with an idempotency key / Message-ID made from
+# the notification id, and return the channel used. Throw on failure: the delivery workflow
+# counts the attempt and retries. When a channel leaves the app, set
+# workflow/deliver_notifications.yaml to `start: manual` and run it on the server.
+# agents/chunks/07-reminders/notes/notifications.md
+kind: script
+label: Send notification
+icon: Send
+params:
+  id: { type: string, label: Notification }
+returns:
+  channel: { type: string }
+body: |
+  if !(session.is_desktop() || session.role == "admin") { fail("Only the app delivers notifications"); }
+  #{ channel: "app" }

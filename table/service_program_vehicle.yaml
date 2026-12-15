@@ -1,0 +1,16 @@
+# yaml-language-server: $schema=./table-schema-1.json
+# Link: a vehicle on a service program. save_service_program replaces the set.
+datasource: fleeto
+title: Program vehicle
+columns:
+  id: { type: string, flags: [id] }
+  program: { type: string, flags: [mandatory], references: { table: service_program, kind: has_one, name: program } }
+  program.name: { type: string, label: Program }
+  vehicle: { type: string, flags: [mandatory], references: { table: vehicle, kind: has_one, name: vehicle } }
+  vehicle.name: { type: string, label: Vehicle, flags: [title] }
+  vehicle.group: { type: string, label: Group id }
+  created_at: { type: timestamp, label: Added, time_precision: minutes }
+hook:
+  normalise: |
+    if record.created_at == () { record.created_at = now(); }
+    record

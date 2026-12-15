@@ -1,0 +1,42 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# Completes an open work order: its service entry (amounts frozen, issue links copied), its meter
+# reading at the completion odometer (none when the start reading already says so), its open
+# issues resolved "Resolved by work order #N", its reminders reset. Admin, manager, technician.
+# agents/chunks/06-service/notes/work-order-completion.md
+kind: script
+table: work_order
+label: Complete
+icon: CircleCheck
+when: 'row.is_completed != true'
+# atomic: the work order, the service entry and its lines, the reading, the resolved issues and
+# the reset reminders must agree; a half-done completion would double-count or lose service.
+atomic: true
+params:
+  # the work order, when a desktop body passes it in args after its form
+  id: { type: string, required: false }
+  completed_at: { type: string, required: false, label: Completion date }
+  completion_meter: { type: float, required: false, label: Completion odometer }
+  meter_void: { type: bool, required: false, label: Void }
+  # a completed status other than the first (set_work_order_status passes it)
+  status: { type: string, required: false, label: Status }
+returns:
+  service_entry: { type: string }
+body: |
+  import "service" as sv;
+  if !(session.is_desktop() || ["admin", "manager", "technician"].contains(session.role)) {
+    fail(`Your role (${session.role}) can't complete work orders`);
+  }
+  let wo = if is_def_var("row") { row } else { sv::find(table("work_order"), args.id) };
+  if wo == () { fail("That work order doesn't exist"); }
+  let t = #{ work_orders: table("work_order"), statuses: table("work_order_status"), lines: table("work_order_line"),
+             items: table("work_order_item"), wo_issues: table("work_order_issue"), entries: table("service_entry"),
+             entry_lines: table("service_entry_line"), entry_issues: table("service_entry_issue"), issues: table("issue"),
+             readings: table("meter_entry"), vehicles: table("vehicle"), contacts: table("contact"),
+             reminders: table("service_reminder"), comments: table("comment"), notifications: table("notification"),
+             faults: table("fault"), recalls: table("recall"), assignees: table("issue_assignee") };
+  let actor = if session.contact_id == () || session.contact_id == "" { () } else { session.contact_id };
+  let may_change = session.is_desktop() || session.role == "admin" || session.role == "manager";
+  let r = sv::complete_work_order(t, wo, #{ completed_at: args.completed_at, completion_meter: args.completion_meter,
+                                          meter_void: args.meter_void, status: args.status }, actor, may_change);
+  if r.error != "" { fail(r.error); }
+  #{ service_entry: r.service_entry }

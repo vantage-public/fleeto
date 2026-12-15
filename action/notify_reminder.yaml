@@ -1,0 +1,53 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# The daily reminder scan's step for one reminder (workflow/notify_due_reminders.yaml): when it
+# is due soon or overdue and that wasn't announced in the last 7 days, one notification to each
+# admin and manager of its vehicle; then the reminder records what it announced, which takes it
+# out of the scan's set. A second run the same day writes nothing.
+# agents/chunks/07-reminders/notes/notifications.md
+kind: script
+table: service_reminder
+label: Send notifications
+icon: Bell
+returns:
+  sent: { type: int }
+  status: { type: string }
+body: |
+  import "reminder" as rm;
+  import "notify" as nt;
+  if !(session.is_desktop() || ["admin", "manager"].contains(session.role)) {
+    fail(`Your role (${session.role}) can't send reminder notices`);
+  }
+  let r = row;
+  let meter = rm::current_meter(table("meter_entry"), r.vehicle);
+  let status = rm::status(r, meter);
+  let due = status == "due_soon" || status == "overdue";
+  let announced = r.notified_status == status && r.notified_at != () && date(r.notified_at) > now().add_days(-7);
+  let sent = 0;
+  let people = if due && !announced { nt::recipients_for_vehicle(#{ users: table("app_user"), groups: table("vehicle_group"), vehicles: table("vehicle") }, r.vehicle) } else { [] };
+  // the notices, the reminder's record of them: together
+  atomic {
+    if due && !announced && r.notify != false {
+      let v = rm::find(table("vehicle"), r.vehicle);
+      let k = rm::find(table("service_task"), r.service_task);
+      let vn = if v == () { "a vehicle" } else { v.name };
+      let unit = if v == () || v.meter_unit == () { "km" } else { v.meter_unit };
+      let what = if status == "overdue" { "overdue" } else { "due soon" };
+      let parts = [];
+      if r.next_due_date != () { parts.push(`due ${date(r.next_due_date).format("%d %b %Y")}`); }
+      if r.next_due_meter != () { parts.push(`due at ${r.next_due_meter.to_int()} ${unit}`); }
+      if meter != () && r.next_due_meter != () { parts.push(`now at ${meter.to_int()} ${unit}`); }
+      let msg = parts.reduce(|acc, x| if acc == () { x } else { acc + "; " + x });
+      let t = #{ notifications: table("notification"), contacts: table("contact") };
+      for p in people {
+        let ok = nt::notify(t, #{ recipient: p, kind: if status == "overdue" { "reminder_overdue" } else { "reminder_due_soon" },
+          title: `${if k == () { "Service" } else { k.name }} ${what} on ${vn}`,
+          message: if msg == () { () } else { msg + "." },
+          link: nt::path("service-reminders", "service_reminder", r.id), vehicle: r.vehicle, service_reminder: r.id, scheduled: true });
+        if ok { sent += 1; }
+      }
+      table("service_reminder").patch(r.id, #{ notified_status: status, notified_at: now() });
+    } else if r.notified_status != status {
+      table("service_reminder").patch(r.id, #{ notified_status: status });
+    }
+  };
+  #{ sent: sent, status: status }

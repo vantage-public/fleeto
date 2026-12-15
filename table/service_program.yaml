@@ -1,0 +1,33 @@
+# yaml-language-server: $schema=./table-schema-1.json
+# A service program: one set of schedules (service_program_task) for many vehicles
+# (service_program_vehicle). Saving it through save_service_program applies it to the vehicles'
+# reminders in one visible step. agents/chunks/07-reminders/notes/service-programs.md
+datasource: fleeto
+title: Service program
+columns:
+  id: { type: string, flags: [id] }
+  name: { type: string, flags: [mandatory, title, searchable] }
+  description: { type: string }
+  meter_unit: { type: string, label: Meter, enum: [km, hr], default: km }
+  archived_at: { type: timestamp, label: Archived, time_precision: minutes }
+  vehicle_count: { type: int, label: Vehicles, rollup: { relation: vehicles, op: count } }
+  task_count: { type: int, label: Schedules, rollup: { relation: tasks, op: count } }
+  source: { type: string, enum: [fleeto, fleetio], default: fleeto }
+  created_at: { type: timestamp, label: Created, time_precision: minutes }
+  updated_at: { type: timestamp, label: Updated, time_precision: minutes }
+references:
+  tasks: { table: service_program_task, kind: has_many, foreign_key: program }
+  vehicles: { table: service_program_vehicle, kind: has_many, foreign_key: program }
+  reminders: { table: service_reminder, kind: has_many, foreign_key: program }
+hook:
+  normalise: |
+    import "stamp" as s;
+    if record.name != () { let n = record.name; n.trim(); record.name = n; }
+    s::stamp(record, op, now())
+  validate: |
+    import "stamp" as s;
+    if record.name == () || record.name == "" { throw "Enter a name for the program"; }
+    let me = if op == "insert" { "" } else { s::bare(stored.id) };
+    for p in table("service_program").where("name", record.name).list() {
+      if s::bare(p.id) != me { throw `A program named ${p.name} exists`; }
+    }

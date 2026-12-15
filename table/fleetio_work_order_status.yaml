@@ -1,0 +1,18 @@
+# yaml-language-server: $schema=./table-schema-1.json
+# Read-only, straight from the Fleetio API (import source only).
+datasource: fleetio
+title: Fleetio work order status
+columns:
+  id: { type: int, flags: [id] }
+  name: { type: string, flags: [title] }
+  description: { type: string }
+  color: { type: string }
+  default: { type: bool }
+  completed: { type: bool }
+  position: { type: int }
+  created_at: { type: string }
+cmd:
+  rhai: |
+    let out = run(["list", "work_order_statuses"]);
+    if out.exit_code != 0 { throw out.stderr; }
+    parse_json(out.stdout)

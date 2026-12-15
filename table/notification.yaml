@@ -1,0 +1,88 @@
+# yaml-language-server: $schema=./table-schema-1.json
+# One notification per recipient and fact, channel-neutral: what happened, for whom. Written
+# only through lib/notify.rhai by the actions listed below; delivered by the
+# deliver_notifications workflow through the replaceable send_notification action (the app's
+# bell now; email or SMS later). agents/chunks/07-reminders/notes/notifications.md
+datasource: fleeto
+title: Notification
+columns:
+  id: { type: string, flags: [id] }
+  recipient: { type: string, flags: [mandatory], references: { table: contact, kind: has_one, name: recipient } }
+  # the recipient's contact key as plain text ("demo_manager"), for the rule below and the bell
+  recipient_key: { type: string, label: Recipient key }
+  recipient_name:
+    type: string
+    label: Recipient
+    expr: 'surreal::expr("array::join(array::filter([recipient.first_name, recipient.last_name], |$v| $v != NONE AND $v != NULL), '' '')")'
+  kind:
+    type: string
+    flags: [mandatory]
+    enum: [reminder_due_soon, reminder_overdue, issue_assigned, issue_resolved, issue_closed, work_order_assigned]
+  title: { type: string, flags: [mandatory, title] }
+  message: { type: string }
+  link: { type: string }
+  vehicle: { type: string, references: { table: vehicle, kind: has_one, name: vehicle } }
+  vehicle.name: { type: string, label: Vehicle }
+  issue: { type: string, references: { table: issue, kind: has_one, name: issue } }
+  work_order: { type: string, label: Work order, references: { table: work_order, kind: has_one, name: work_order } }
+  service_reminder: { type: string, label: Service reminder, references: { table: service_reminder, kind: has_one, name: service_reminder } }
+  actor: { type: string, label: By, references: { table: contact, kind: has_one, name: actor } }
+  actor_name:
+    type: string
+    label: By
+    expr: 'surreal::expr("array::join(array::filter([actor.first_name, actor.last_name], |$v| $v != NONE AND $v != NULL), '' '')")'
+  dedup_key: { type: string, label: Key }
+  created_at: { type: timestamp, label: Created, time_precision: minutes }
+  read_at: { type: timestamp, label: Read, time_precision: minutes }
+  is_unread:
+    type: bool
+    label: Unread
+    expr: 'surreal::expr("(read_at = NONE OR read_at = NULL)")'
+  delivered_at: { type: timestamp, label: Delivered, time_precision: minutes }
+  channel: { type: string }
+  attempts: { type: int, default: 0 }
+  last_error: { type: string, label: Last error }
+# Who reads and writes notifications (web and API; the desktop is exempt): each person reads
+# their own; an admin reads all (the outbox). Nobody writes them but the actions listed below,
+# which build them through lib/notify.rhai; a person only marks their own as read.
+invariants:
+  recipient:
+    script: |
+      let role = session.role;
+      let bare = |x| { if x == () { return ""; } let s = x.to_string(); let i = s.index_of(":"); if i < 0 { s } else { s.sub_string(i + 1) } };
+      let me = if session.contact_id == () { "" } else { bare.call(session.contact_id) };
+      if role != "admin" {
+        if me == "" { table.where("id", "is", null()); } else { table.where("recipient_key", me); }
+      }
+      table.before_insert(|record| throw "Only the app writes notifications");
+      if role != "admin" {
+        table.before_update(|record, stored| {
+          if bare.call(stored.recipient) != me || me == "" { throw "You can only mark your own notifications"; }
+          for k in record.keys() {
+            if k == "read_at" { continue; }
+            if record[k] != stored[k] { throw "Only the read mark of a notification changes"; }
+          }
+        });
+        table.before_delete(|id| throw "Only an admin deletes notifications");
+      }
+    exceptions:
+      # these write notifications through lib/notify.rhai; each checks the role itself
+      - { type: action, name: save_issue }
+      - { type: action, name: resolve_issue }
+      - { type: action, name: close_issue }
+      - { type: action, name: create_issue_from_fault }
+      - { type: action, name: create_issue_from_recall }
+      - { type: action, name: save_work_order }
+      - { type: action, name: complete_work_order }
+      - { type: action, name: save_service_entry }
+      - { type: action, name: notify_reminder }
+hook:
+  normalise: |
+    if record.created_at == () { record.created_at = now(); }
+    if record.attempts == () { record.attempts = 0; }
+    if record.recipient != () {
+      let s = record.recipient.to_string();
+      let i = s.index_of(":");
+      record.recipient_key = if i < 0 { s } else { s.sub_string(i + 1) };
+    }
+    record

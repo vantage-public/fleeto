@@ -34,7 +34,7 @@ body: |
   }
   let t = #{ issues: table("issue"), readings: table("meter_entry"), assignees: table("issue_assignee"),
              labels: table("issue_label"), comments: table("comment"), contacts: table("contact"),
-             vehicles: table("vehicle"), priorities: table("issue_priority"),
+             vehicles: table("vehicle"), priorities: table("issue_priority"), notifications: table("notification"),
              may_change_readings: session.is_desktop() || session.role == "admin" || session.role == "manager" };
   let a = args;
   a.origin = "manual";

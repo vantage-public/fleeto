@@ -25,8 +25,9 @@ scenarios:
           action: save_issue
           args: { vehicle: "vehicle:van", summary: "Wipers smearing", description: "Leaves streaks in rain", priority: "issue_priority:high", meter: 20100.0, assignees: ["contact:alice"], due_date: "2026-12-10" }
         assert:
-          # imported issues keep Fleetio's numbers; new ones continue after the highest
-          - result.number == 30
+          # imported issues keep Fleetio's numbers; ones made in Fleeto count from 10001,
+          # so both systems can open issues during the migration
+          - result.number == 10001
           - table("issue").get(result.issue).status == "open"
           - table("issue").get(result.issue).reported_by == jacob.id
           - table("issue").get(result.issue).origin == "manual"
@@ -136,7 +137,7 @@ scenarios:
           - table("issue").get(nox.issue).summary == "[Fault] NOx Sensor Circuit Range/Performance"
           - table("issue").get(nox.issue).origin == "fault"
           - table("issue").get(nox.issue).priority == "issue_priority:high"
-          - table("issue").get(nox.issue).number == 30
+          - table("issue").get(nox.issue).number == 10001
         what_if: [fault-already-linked]
 
   fault-already-linked:

@@ -25,6 +25,9 @@ import { FuelEntryEdit, FuelEntryPage, FuelList } from "./pages/Fuel";
 import { ExpenseEdit, ExpenseList } from "./pages/Expenses";
 import { IssueEdit, IssueList, IssuePage } from "./pages/Issues";
 import { FaultList, RecallList } from "./pages/FaultsRecalls";
+import { WorkOrderEdit, WorkOrderList, WorkOrderPage } from "./pages/WorkOrders";
+import { ServiceEntryEdit, ServiceEntryList, ServiceEntryPage, ServiceTaskList } from "./pages/ServiceHistory";
+import { NotificationsPage, ProgramEdit, ProgramList, ProgramPage, ReminderEdit, ReminderList, ReminderPage } from "./pages/Reminders";
 import "./index.css";
 
 // No URL: the client connects to /v1/ws on the origin that served the page.
@@ -93,6 +96,26 @@ function App() {
           <Route path="/issues/:id" element={<IssuePage />} />
           <Route path="/issues/:id/edit" element={<IssueEdit />} />
           <Route path="/faults" element={<FaultList />} />
+          {/* chunks 06 / 07 */}
+          <Route path="/work-orders" element={<WorkOrderList />} />
+          <Route path="/my-work-orders" element={<WorkOrderList mine />} />
+          <Route path="/work-orders/new" element={<WorkOrderEdit />} />
+          <Route path="/work-orders/:id" element={<WorkOrderPage />} />
+          <Route path="/work-orders/:id/edit" element={<WorkOrderEdit />} />
+          <Route path="/service-history" element={<ServiceEntryList />} />
+          <Route path="/service-history/new" element={<ServiceEntryEdit />} />
+          <Route path="/service-history/:id" element={<ServiceEntryPage />} />
+          <Route path="/service-history/:id/edit" element={<ServiceEntryEdit />} />
+          <Route path="/service-tasks" element={<ServiceTaskList />} />
+          <Route path="/service-reminders" element={<ReminderList />} />
+          <Route path="/service-reminders/new" element={<ReminderEdit />} />
+          <Route path="/service-reminders/:id" element={<ReminderPage />} />
+          <Route path="/service-reminders/:id/edit" element={<ReminderEdit />} />
+          <Route path="/service-programs" element={<ProgramList />} />
+          <Route path="/service-programs/new" element={<ProgramEdit />} />
+          <Route path="/service-programs/:id" element={<ProgramPage />} />
+          <Route path="/service-programs/:id/edit" element={<ProgramEdit />} />
+          <Route path="/notifications" element={<NotificationsPage />} />
           <Route path="/recalls" element={<RecallList />} />
           <Route path="/settings/groups" element={<SettingsList kind="groups" />} />
           <Route path="/settings/statuses" element={<SettingsList kind="statuses" />} />

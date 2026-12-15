@@ -21,6 +21,10 @@ columns:
   expense_entry: { type: string, label: Expense entry, references: { table: expense_entry, kind: has_one, name: expense_entry } }
   contact: { type: string, references: { table: contact, kind: has_one, name: contact } }
   vendor: { type: string, references: { table: vendor, kind: has_one, name: vendor } }
+  # chunks 06/07
+  work_order: { type: string, label: Work order, references: { table: work_order, kind: has_one, name: work_order } }
+  service_entry: { type: string, label: Service entry, references: { table: service_entry, kind: has_one, name: service_entry } }
+  service_reminder: { type: string, label: Service reminder, references: { table: service_reminder, kind: has_one, name: service_reminder } }
   edited_at: { type: timestamp, label: Edited, time_precision: minutes }
   source: { type: string, enum: [fleeto, fleetio], default: fleeto }
   fleetio_id: { type: int, label: Fleetio ID }
@@ -60,6 +64,14 @@ invariants:
       - { type: action, name: delete_fuel_entry }
       - { type: action, name: delete_expense_entry }
       - { type: action, name: delete_expense_series }
+      # chunks 06/07
+      - { type: action, name: save_work_order }
+      - { type: action, name: set_work_order_status }
+      - { type: action, name: complete_work_order }
+      - { type: action, name: delete_work_order }
+      - { type: action, name: save_service_entry }
+      - { type: action, name: delete_service_entry }
+      - { type: action, name: snooze_reminder }
 hook:
   normalise: |
     import "stamp" as s;

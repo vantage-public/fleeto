@@ -19,13 +19,23 @@ invariants:
       // chunk 04: fuel, charging, expenses; chunk 05: issues, faults, recalls, comments, labels
       let fuel = ["fuel_entry", "charging_entry", "expense_entry", "expense_type", "vehicle_cost_month"];
       let issues = ["issue", "issue_priority", "issue_assignee", "issue_label", "label", "comment", "fault", "recall"];
+      // chunk 06: service tasks, VMRS codes, work orders, service history; chunk 07: reminders,
+      // programs, notifications (notification also has its own rule: table/notification.yaml)
+      let service_ref = ["service_task", "service_task_category", "vmrs_code", "work_order_status"];
+      let service = ["work_order", "work_order_line", "work_order_item", "work_order_issue",
+                     "service_entry", "service_entry_line", "service_entry_issue", "service_reminder"];
+      let programs = ["service_program", "service_program_task", "service_program_vehicle"];
       let imports = ["import_run", "import_error", "import_area_status"];
-      let known = fleet + fuel + issues + imports;
+      let known = fleet + fuel + issues + imports + service_ref + service + programs + ["notification"];
       // Tables a group-limited manager sees through their vehicle's group.
       let vehicle_scoped = ["vehicle", "meter_entry", "vehicle_assignment", "fuel_entry", "charging_entry",
-                            "expense_entry", "issue", "fault", "recall", "vehicle_cost_month"];
+                            "expense_entry", "issue", "fault", "recall", "vehicle_cost_month",
+                            "work_order", "service_entry", "service_reminder", "service_program_vehicle"];
+      // ... through their work order's or service entry's vehicle (chunk 06)
+      let wo_scoped = ["work_order_line", "work_order_item", "work_order_issue"];
+      let entry_scoped = ["service_entry_line", "service_entry_issue"];
       // ... and through their issue's vehicle (comments also through a vehicle they belong to).
-      let issue_scoped = ["issue_assignee", "issue_label", "comment"];
+      let issue_scoped = ["issue_assignee", "issue_label", "comment"] + wo_scoped + entry_scoped;
       // A record id without its table prefix, for comparing ids written either way.
       let bare = |x| { if x == () { return ""; } let s = x.to_string(); let i = s.index_of(":"); if i < 0 { s } else { s.sub_string(i + 1) } };
       let me = if session.contact_id == () { "" } else { bare.call(session.contact_id) };
@@ -50,10 +60,12 @@ invariants:
         // every row, every write
       } else if role == "manager" {
         if imports.contains(t) { nothing.call(); no_writes.call("Only an admin can import from Fleetio"); }
-        if ["vehicle_group", "vehicle_status", "vehicle_type", "fuel_type", "expense_type", "issue_priority"].contains(t) {
+        if ["vehicle_group", "vehicle_status", "vehicle_type", "fuel_type", "expense_type", "issue_priority",
+            "work_order_status", "vmrs_code", "service_task_category"].contains(t) {
           table.before_delete(|id| throw "Your role (manager) can't delete settings; ask an admin");
         }
         if t == "issue" { table.before_delete(|id| throw "Only an admin can delete issues"); }
+        if t == "service_task" { table.before_delete(|id| throw "Only an admin can delete service tasks; archive it instead"); }
         // A reading stays with its vehicle and the record that wrote it.
         if t == "meter_entry" {
           table.before_update(|record, stored| {
@@ -81,10 +93,16 @@ invariants:
           if t == "issue_assignee" || t == "issue_label" {
             table.with_condition(surreal::expr(`<string> issue.vehicle.group INSIDE [${holes}]`, ids));
           }
+          if wo_scoped.contains(t) {
+            table.with_condition(surreal::expr(`<string> work_order.vehicle.group INSIDE [${holes}]`, ids));
+          }
+          if entry_scoped.contains(t) {
+            table.with_condition(surreal::expr(`<string> service_entry.vehicle.group INSIDE [${holes}]`, ids));
+          }
           if t == "comment" {
             // comments on an issue or a vehicle outside the groups are hidden; others (on a
             // contact or a vendor, which aren't group-limited) stay
-            table.with_condition(surreal::expr(`(issue = NONE OR issue = NULL OR <string> issue.vehicle.group INSIDE [${holes}]) AND (vehicle = NONE OR vehicle = NULL OR <string> vehicle.group INSIDE [${holes}]) AND (fuel_entry = NONE OR fuel_entry = NULL OR <string> fuel_entry.vehicle.group INSIDE [${holes}]) AND (expense_entry = NONE OR expense_entry = NULL OR <string> expense_entry.vehicle.group INSIDE [${holes}])`, ids + ids + ids + ids));
+            table.with_condition(surreal::expr(`(issue = NONE OR issue = NULL OR <string> issue.vehicle.group INSIDE [${holes}]) AND (vehicle = NONE OR vehicle = NULL OR <string> vehicle.group INSIDE [${holes}]) AND (fuel_entry = NONE OR fuel_entry = NULL OR <string> fuel_entry.vehicle.group INSIDE [${holes}]) AND (expense_entry = NONE OR expense_entry = NULL OR <string> expense_entry.vehicle.group INSIDE [${holes}]) AND (work_order = NONE OR work_order = NULL OR <string> work_order.vehicle.group INSIDE [${holes}]) AND (service_entry = NONE OR service_entry = NULL OR <string> service_entry.vehicle.group INSIDE [${holes}]) AND (service_reminder = NONE OR service_reminder = NULL OR <string> service_reminder.vehicle.group INSIDE [${holes}])`, ids + ids + ids + ids + ids + ids + ids));
           }
         }
       } else if role == "technician" || role == "driver" {
@@ -168,6 +186,45 @@ invariants:
         if t == "contact" {
           for c in personal { table.remove_column(c); }
           no_writes.call(`Your role (${role}) can't change contacts`);
+        }
+        // chunks 06/07. Service reference data (tasks, VMRS codes, statuses, categories): everyone
+        // reads (pickers); technicians may add a service task.
+        if service_ref.contains(t) {
+          if t == "service_task" && role == "technician" {
+            table.before_update(|record| throw "Your role (technician) can't change service tasks");
+            table.before_delete(|id| throw "Your role (technician) can't delete service tasks");
+          } else {
+            no_writes.call(`Your role (${role}) can't change service settings`);
+          }
+        }
+        // Work orders, service history and reminders: drivers see none of it (they read the
+        // resolution note on their issue); technicians read, create, edit and complete, never
+        // delete a work order or service entry; programs are for the office.
+        if service.contains(t) || programs.contains(t) {
+          if role == "driver" || programs.contains(t) {
+            nothing.call();
+            no_writes.call(`Your role (${role}) can't see ${if programs.contains(t) { "service programs" } else { "work orders or service history" }}`);
+          } else if t == "work_order" || t == "service_entry" {
+            table.before_delete(|id| throw `Your role (technician) can't delete ${if t == "work_order" { "work orders" } else { "service entries" }}`);
+          } else if t == "service_reminder" {
+            // technicians snooze, and a completion resets the schedule; the settings stay
+            let settings = ["vehicle", "service_task", "active", "time_interval", "time_unit", "time_due_soon",
+                            "time_due_soon_unit", "meter_interval", "meter_due_soon", "notify", "program", "program_task"];
+            table.before_insert(|record| throw "Your role (technician) can't add service reminders");
+            table.before_delete(|id| throw "Your role (technician) can't delete service reminders");
+            table.before_update(|record, stored| {
+              for k in settings {
+                if bare.call(record[k]) != bare.call(stored[k]) { throw "Your role (technician) can't change a reminder's schedule"; }
+              }
+              for k in ["next_due_date_override", "next_due_meter_override"] {
+                if record[k] != () && record[k] != stored[k] { throw "Your role (technician) can't change a reminder's schedule"; }
+              }
+            });
+          }
+        }
+        // Comments on work orders, service entries and reminders are hidden from drivers.
+        if t == "comment" && role == "driver" {
+          table.where("work_order", "is", null()).where("service_entry", "is", null()).where("service_reminder", "is", null());
         }
         if t == "vendor" {
           if role == "driver" { table.before_insert(|record| throw "Your role (driver) can't add vendors"); }

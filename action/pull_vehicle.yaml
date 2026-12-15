@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=./action-schema-1.json
-# Refreshes one imported vehicle and its meter history, assignments, fuel entries, expenses and
-# issues from Fleetio. Not atomic: each record
+# Refreshes one imported vehicle and its meter history, assignments, fuel entries, expenses,
+# issues, service reminders, work orders and service entries from Fleetio. Not atomic: each record
 # lands on its own and failures go to import_error (see lib/fleetio_import.rhai).
 kind: script
 table: vehicle
@@ -24,6 +24,12 @@ body: |
     issue_priority: table("issue_priority"), issue: table("issue"), issue_assignee: table("issue_assignee"),
     issue_label: table("issue_label"), label: table("label"), fault: table("fault"),
     f_issue: table("fleetio_issue"),
+    service_task: table("service_task"), vmrs_code: table("vmrs_code"), vendor: table("vendor"),
+    work_order_status: table("work_order_status"), work_order: table("work_order"), work_order_line: table("work_order_line"),
+    work_order_item: table("work_order_item"), work_order_issue: table("work_order_issue"), service_entry: table("service_entry"),
+    service_entry_line: table("service_entry_line"), service_entry_issue: table("service_entry_issue"),
+    service_reminder: table("service_reminder"), f_work_order: table("fleetio_work_order"),
+    f_service_entry: table("fleetio_service_entry"), f_service_reminder: table("fleetio_service_reminder"),
   };
   let r = fi::pull_vehicle(t, row.id, row.fleetio_id);
   if r.status == "failed" { fail(`Pull from Fleetio failed: ${r.message}`); }

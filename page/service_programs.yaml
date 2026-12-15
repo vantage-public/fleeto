@@ -1,0 +1,31 @@
+# yaml-language-server: $schema=./page-schema-1.json
+# Service Programs (admin): edit a program's schedules and vehicles in its tabs, then "Apply to
+# vehicles" (save_service_program) adds, takes over or switches off the vehicles' reminders.
+title: Service Programs
+body:
+  - kind: binder
+    name: service_programs
+    observe: service_program
+    params:
+      default_sort: { column: name, direction: asc }
+      columns:
+        name: { label: Name, width: 220 }
+        meter_unit: { label: Meter, labels: { km: Kilometres, hr: Hours } }
+        vehicle_count: { label: Vehicles }
+        task_count: { label: Schedules }
+        description: { label: Description, width: 280 }
+      row_actions:
+        - label: Apply to vehicles
+          icon: ClipboardList
+          action: |
+            let tasks = [];
+            for x in row.ref("tasks").list() {
+              tasks.push(#{ service_task: x.service_task, time_interval: x.time_interval, time_unit: x.time_unit,
+                time_due_soon: x.time_due_soon, time_due_soon_unit: x.time_due_soon_unit,
+                meter_interval: x.meter_interval, meter_due_soon: x.meter_due_soon });
+            }
+            let vehicles = row.ref("vehicles").list().map(|x| x.vehicle);
+            let r = actions.save_service_program(#{ id: row.id, name: row.name, description: row.description,
+              meter_unit: row.meter_unit, tasks: tasks, vehicles: vehicles });
+            toast(`Applied: ${r.added} reminders added, ${r.changed} changed, ${r.switched_off} switched off`);
+        - delete_service_program

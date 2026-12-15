@@ -8,7 +8,9 @@
 # The desktop never signs in; it is the unlimited
 # support admin.
 profiles:
-  local: { env_file: .env }
+  # local: true starts the `start: auto` workflows (chunk 07's notifications) when the desktop
+  # opens the project on this machine
+  local: { env_file: .env, local: true }
 session:
   table: session
   identity: app_user

@@ -1,0 +1,40 @@
+# yaml-language-server: $schema=./table-schema-1.json
+# Read-only, straight from the Fleetio API (import source only): the task catalogue with its
+# embedded category flattened. Condition: updated_after.
+datasource: fleetio
+title: Fleetio service task
+columns:
+  id: { type: int, flags: [id] }
+  name: { type: string, flags: [title] }
+  description: { type: string }
+  standard: { type: bool }
+  is_group: { type: bool }
+  merged_service_task_id: { type: int }
+  archived_at: { type: string }
+  category_id: { type: int }
+  category_name: { type: string }
+  category_parent_id: { type: int }
+  vmrs_system_id: { type: int }
+  vmrs_reason_id: { type: int }
+  created_at: { type: string }
+  updated_at: { type: string }
+  updated_after: { type: string }
+cmd:
+  rhai: |
+    let params = [];
+    for c in conditions {
+      if c.field == "updated_after" && c.value != () { params += [`filter[updated_at][gt]=${c.value}`]; }
+    }
+    let out = run(["list", "service_tasks"] + params);
+    if out.exit_code != 0 { throw out.stderr; }
+    let rows = parse_json(out.stdout);
+    for i in 0..rows.len() {
+      let r = rows[i];
+      let c = r.service_task_category;
+      if type_of(c) == "map" {
+        rows[i].category_id = c.id; rows[i].category_name = c.name; rows[i].category_parent_id = c.parent_category_id;
+      }
+      rows[i].vmrs_system_id = r.default_vmrs_component_id ?? r.default_vmrs_assembly_id ?? r.default_vmrs_system_id ?? r.default_vmrs_system_group_id;
+      rows[i].vmrs_reason_id = r.default_vmrs_reason_for_repair_id;
+    }
+    rows

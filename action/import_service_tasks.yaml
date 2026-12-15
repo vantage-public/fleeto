@@ -1,0 +1,16 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# Imports Fleetio's VMRS reason codes and service tasks (with their categories), then the work
+# order statuses. See action/import_area.yaml.
+kind: script
+label: Import service tasks
+icon: Download
+params:
+  full: { type: bool, required: false, label: Full re-import }
+body: |
+  if !(session.is_desktop() || session.role == "admin") { fail("Only an admin can import from Fleetio"); }
+  let full = args.full == true;
+  let before = [actions.import_area(#{ area: "vmrs_codes" })];
+  let r = actions.import_area(#{ area: "service_tasks", full: full });
+  r.before = before;
+  r.after = [actions.import_area(#{ area: "work_order_statuses" })];
+  r

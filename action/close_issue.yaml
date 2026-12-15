@@ -25,4 +25,8 @@ body: |
   table("issue").patch(issue.id, #{ status: "closed", closed_at: now(), closed_by: who, close_note: note });
   table("comment").insert(i::event(issue.id, if note == () { "closed this issue" } else { `closed this issue: ${note}` }, who));
   i::move_linked(table("fault"), table("recall"), issue.id, "close");
+  // chunk 07: the reporter and assignees are told
+  import "notify" as nt;
+  nt::issue_changed(#{ notifications: table("notification"), contacts: table("contact"), assignees: table("issue_assignee") },
+                    issue, "issue_closed", note, who);
   #{ issue: issue.id.to_string() }

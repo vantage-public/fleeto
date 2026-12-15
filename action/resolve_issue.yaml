@@ -24,10 +24,10 @@ body: |
   if issue.status != "open" { fail(`Issue #${issue.number} is already ${issue.status}`); }
   if i::blank(args.note) { fail("Describe what was done to resolve the issue"); }
   let who = i::actor(session);
-  table("issue").patch(issue.id, #{
-    status: "resolved", resolved_at: now(), resolved_by: who, resolution_note: args.note,
-    resolved_meter: i::current_meter(table("meter_entry"), issue.vehicle),
-  });
-  table("comment").insert(i::event(issue.id, `resolved this issue: ${args.note}`, who));
-  i::move_linked(table("fault"), table("recall"), issue.id, "resolve");
+  // chunk 06: the same step a completed work order or service entry runs (lib/issue.rhai);
+  // chunk 07: it tells the reporter and assignees.
+  let t = #{ issues: table("issue"), comments: table("comment"), faults: table("fault"), recalls: table("recall"),
+             readings: table("meter_entry"), notifications: table("notification"), contacts: table("contact"),
+             assignees: table("issue_assignee") };
+  i::resolve(t, issue, #{ note: args.note, event: `resolved this issue: ${args.note}`, when: now(), meter: (), who: who });
   #{ issue: issue.id.to_string() }

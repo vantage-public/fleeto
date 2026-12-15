@@ -1,0 +1,12 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# The desktop "Complete work order" dialog (Q-06-7): the completion date and odometer, then
+# complete_work_order. Empty fields take now and the start odometer.
+kind: form
+dialog:
+  title: "Complete work order #${row.number}"
+  description: Completing writes the service entry, resolves the linked issues and resets the reminders of its tasks.
+  confirm_label: Complete
+form:
+  fields:
+    - { name: completed_at, type: string, label: "Completion date (YYYY-MM-DD HH:MM; empty: now)", required: false }
+    - { name: completion_meter, type: float, label: "Completion odometer (empty: the start odometer)", required: false }

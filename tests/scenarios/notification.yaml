@@ -1,0 +1,130 @@
+# Notifications (agents/chunks/07-reminders/notes/notifications.md): one row per recipient in
+# `notification`, written only through lib/notify.rhai; never to the person who caused it;
+# reminder notices from the daily scan (notify_reminder), repeated weekly; delivery by the
+# pluggable `send_notification` (the shipped "app" channel); the inbox's mark-read.
+# The work order assignee notice is asserted in work_order.yaml.
+fixtures: service
+vars:
+  truck: { record: vehicle, id: "vehicle:truck" }
+  brake: { record: issue, id: "issue:f21072181" }
+  def: { record: service_reminder, id: "service_reminder:def" }
+  tyres: { record: service_reminder, id: "service_reminder:tyres" }
+  vanoil: { record: service_reminder, id: "service_reminder:vanoil" }
+  admin: { record: contact, id: "contact:admin" }
+  mira: { record: contact, id: "contact:mira" }
+  alice: { record: contact, id: "contact:alice" }
+  jacob: { record: contact, id: "contact:jacob" }
+  tyre_notices: { vista: notification, where: { service_reminder: $tyres, kind: reminder_overdue } }
+  def_notices: { vista: notification, where: { service_reminder: $def, kind: reminder_due_soon } }
+  vanoil_notices: { vista: notification, where: { service_reminder: $vanoil } }
+
+scenarios:
+  issue-assigned:
+    session: { app: fleeto, role: driver, contact_id: $jacob, user_name: "Jacob Silva" }
+    clock: 2026-12-15T09:00:00Z
+    steps:
+      - step: Jacob reports a cracked mirror and assigns Alice
+        do:
+          action: save_issue
+          args: { vehicle: "vehicle:truck", summary: "Cracked mirror", meter: 50050.0, assignees: ["contact:alice"] }
+        assert:
+          - table("notification").where("recipient", alice.id).where("kind", "issue_assigned").count() == 1
+          - table("notification").where("recipient", alice.id).first().issue == result.issue
+          - table("notification").where("recipient", alice.id).first().actor == jacob.id
+          - table("notification").where("recipient", alice.id).first().vehicle == truck.id
+          - table("notification").where("recipient", alice.id).first().title.contains("#10001")
+          - table("notification").where("recipient", alice.id).first().delivered_at == ()
+          - table("notification").where("recipient", alice.id).first().read_at == ()
+        what_if: [assign-self]
+
+  assign-self:
+    steps:
+      - step: Jacob assigns the issue to himself
+        do:
+          action: save_issue
+          args: { vehicle: "vehicle:truck", summary: "Cracked mirror", meter: 50050.0, assignees: ["contact:jacob"] }
+        assert:
+          - table("notification").count() == 0
+
+  issue-resolved:
+    session: { app: fleeto, role: technician, contact_id: $alice, user_name: "Alice Rolfson" }
+    clock: 2026-12-15T09:00:00Z
+    steps:
+      - step: Alice resolves the brake light that Jacob reported and she was assigned
+        do: { record: $brake, action: resolve_issue, args: { note: "Replaced the bulb" } }
+        assert:
+          - table("notification").where("recipient", jacob.id).where("kind", "issue_resolved").count() == 1
+          - table("notification").where("recipient", jacob.id).first().issue == brake.id
+          # the one who resolved it is not told
+          - table("notification").where("recipient", alice.id).count() == 0
+
+  reminder-scan:
+    session: desktop
+    clock: 2026-12-15T07:00:00Z
+    steps:
+      - step: The morning scan reaches the overdue tyre reminder
+        do: { record: $tyres, action: notify_reminder }
+        assert:
+          # one row for each admin and manager; not the technician or the driver
+          - tyre_notices.count() == 2
+          - tyre_notices.where("recipient", admin.id).count() == 1
+          - tyre_notices.where("recipient", mira.id).count() == 1
+          - tyre_notices.first().title == "Tire Rotation overdue on TRUCK-01"
+          - tyre_notices.first().actor == ()
+          - tyres.notified_status == "overdue"
+          - tyres.notified_at != ()
+        what_if: [snoozed-reminder]
+      - step: The scan runs again an hour later
+        clock: +1h
+        do: { record: $tyres, action: notify_reminder }
+        assert:
+          - tyre_notices.count() == 2
+      - step: A week later the reminder is still overdue
+        clock: +7d
+        do: { record: $tyres, action: notify_reminder }
+        assert:
+          - tyre_notices.count() == 4
+      - step: The DEF reminder is due soon
+        do: { record: $def, action: notify_reminder }
+        assert:
+          - def_notices.count() == 2
+          - def_notices.first().title == "Diesel Emissions Fluid Fill due soon on TRUCK-01"
+          - def.notified_status == "due_soon"
+
+  snoozed-reminder:
+    steps:
+      - step: The scan meets the van's snoozed oil reminder
+        do: { record: $vanoil, action: notify_reminder }
+        assert:
+          - vanoil_notices.count() == 0
+          # it still leaves the workflow's set
+          - vanoil.notified_status == "snoozed"
+
+  delivery:
+    session: desktop
+    clock: 2026-12-15T07:00:00Z
+    steps:
+      - step: The scan writes the tyre notices
+        do: { record: $tyres, action: notify_reminder }
+        assert:
+          - tyre_notices.count() == 2
+      - step: The delivery workflow hands them to the app channel
+        do: { workflow: deliver_notifications }
+        assert:
+          - result.processed == 2
+          - table("notification").where("channel", "app").count() == 2
+          - tyre_notices.first().delivered_at != ()
+
+  inbox:
+    session: desktop
+    clock: 2026-12-15T07:00:00Z
+    steps:
+      - step: The scan writes the tyre notices
+        do: { record: $tyres, action: notify_reminder }
+      - step: Mira opens her bell and marks everything read
+        as: { app: fleeto, role: manager, contact_id: $mira, user_name: "Mira Berzina" }
+        do: { action: mark_notifications_read }
+        assert:
+          - tyre_notices.where("recipient", mira.id).first().read_at != ()
+          # the admin's copy is untouched
+          - tyre_notices.where("recipient", admin.id).first().read_at == ()

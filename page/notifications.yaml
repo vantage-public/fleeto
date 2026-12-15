@@ -1,0 +1,30 @@
+# yaml-language-server: $schema=./page-schema-1.json
+# Settings > Notifications (admin): the outbox of every person's notifications, with their
+# delivery (the deliver_notifications workflow; Services sheet > Workflows).
+title: Notifications
+body:
+  - kind: binder
+    name: notifications
+    observe: notification
+    params:
+      allow_add: false
+      allow_edit: false
+      default_sort: { column: created_at, direction: desc }
+      filter: [kind, recipient, channel, is_unread, ">=created_at"]
+      columns:
+        created_at: { label: Created, pin: true }
+        recipient_name: { label: Recipient }
+        kind:
+          label: Kind
+          labels: { reminder_due_soon: Reminder due soon, reminder_overdue: Reminder overdue, issue_assigned: Issue assigned,
+                    issue_resolved: Issue resolved, issue_closed: Issue closed, work_order_assigned: Work order assigned }
+          color: { warning: [reminder_due_soon], danger: [reminder_overdue], blue: [issue_assigned, work_order_assigned], success: [issue_resolved], muted: [issue_closed] }
+        title: { label: Title, width: 320 }
+        actor_name: { label: By }
+        read_at: { label: Read }
+        delivered_at: { label: Delivered }
+        channel: { label: Channel }
+        attempts: { label: Attempts }
+        last_error: { label: Last error }
+      row_actions:
+        - deliver_notification

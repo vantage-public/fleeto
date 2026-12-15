@@ -1,0 +1,51 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# Adds a service reminder, or changes one (web form). The reminder's hook computes the due
+# points and checks the intervals; a reminder of a program keeps the program's intervals.
+# Admin and manager. agents/chunks/07-reminders/notes/service-reminders.md
+kind: script
+label: Save service reminder
+icon: Calendar
+params:
+  id: { type: string, required: false }
+  vehicle: { type: string, required: false, label: Vehicle }
+  service_task: { type: string, required: false, label: Service task }
+  time_interval: { type: int, required: false, label: Every (time) }
+  time_unit: { type: string, required: false, label: Time unit }
+  time_due_soon: { type: int, required: false, label: Due soon (time) }
+  time_due_soon_unit: { type: string, required: false, label: Due soon unit }
+  meter_interval: { type: float, required: false, label: Every (meter) }
+  meter_due_soon: { type: float, required: false, label: Due soon (meter) }
+  next_due_date_override: { type: string, required: false, label: Next due date (manual) }
+  next_due_meter_override: { type: float, required: false, label: Next due meter (manual) }
+  notify: { type: bool, required: false, label: Notifications }
+  active: { type: bool, required: false, label: Active }
+returns:
+  reminder: { type: string }
+body: |
+  import "service" as sv;
+  if !(session.is_desktop() || ["admin", "manager"].contains(session.role)) {
+    fail(`Your role (${session.role}) can't change service reminders`);
+  }
+  let reminders = table("service_reminder");
+  let editing = !sv::blank(args.id);
+  let old = if editing { sv::find(reminders, args.id) } else { () };
+  if editing && old == () { fail("That reminder doesn't exist"); }
+  let row = #{};
+  let keys = ["vehicle", "service_task", "time_interval", "time_unit", "time_due_soon", "time_due_soon_unit",
+              "meter_interval", "meter_due_soon", "next_due_date_override", "next_due_meter_override", "notify", "active"];
+  // a program's reminder keeps the program's schedule
+  let from_program = editing && old.program_task != () && old.program_task != "";
+  for k in keys {
+    if !args.contains(k) { continue; }
+    if from_program && ["time_interval", "time_unit", "time_due_soon", "time_due_soon_unit", "meter_interval", "meter_due_soon"].contains(k) { continue; }
+    row[k] = if sv::blank(args[k]) { () } else { args[k] };
+  }
+  if !editing {
+    if sv::blank(row.vehicle) { fail("Pick a vehicle"); }
+    if sv::blank(row.service_task) { fail("Pick a service task"); }
+    let v = sv::find(table("vehicle"), row.vehicle);
+    if v == () { fail("That vehicle doesn't exist"); }
+    if v.archived_at != () { fail("This vehicle is archived"); }
+  }
+  let id = if editing { reminders.patch(old.id, row); old.id } else { reminders.insert(sv::compact(row)) };
+  #{ reminder: id.to_string() }

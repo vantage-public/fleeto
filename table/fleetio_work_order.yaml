@@ -1,0 +1,79 @@
+# yaml-language-server: $schema=./table-schema-1.json
+# Read-only, straight from the Fleetio API (import source only). Flattened: the status, the
+# priority class code, the starting and ending meter entries; the lines (with their sub-lines)
+# and the linked issue ids travel as JSON text (`lines_json`, `{"items": [...]}`) for
+# lib/fleetio_import.rhai. Conditions: vehicle_id (filtered here: Fleetio ignores the filter),
+# updated_after.
+datasource: fleetio
+title: Fleetio work order
+columns:
+  id: { type: int, flags: [id] }
+  number: { type: string, flags: [title] }
+  vehicle_id: { type: int }
+  work_order_status_id: { type: int }
+  state: { type: string }
+  issued_at: { type: string }
+  issued_by_id: { type: int }
+  contact_id: { type: int }
+  vendor_id: { type: int }
+  scheduled_at: { type: string }
+  started_at: { type: string }
+  expected_completed_at: { type: string }
+  completed_at: { type: string }
+  invoice_number: { type: string }
+  purchase_order_number: { type: string }
+  description: { type: string }
+  priority_code: { type: string }
+  discount_type: { type: string }
+  discount_percentage: { type: float }
+  discount: { type: float }
+  tax_1_type: { type: string }
+  tax_1_percentage: { type: float }
+  tax_1: { type: float }
+  tax_2: { type: float }
+  warranty_credits: { type: float }
+  total_amount: { type: float }
+  ending_meter_same_as_start: { type: bool }
+  start_meter_id: { type: int }
+  start_meter_value: { type: float }
+  start_meter_date: { type: string }
+  start_meter_void: { type: bool }
+  end_meter_id: { type: int }
+  end_meter_value: { type: float }
+  end_meter_date: { type: string }
+  issue_ids: { type: string }
+  lines_json: { type: string }
+  created_at: { type: string }
+  updated_at: { type: string }
+  updated_after: { type: string }
+cmd:
+  rhai: |
+    let params = [];
+    let only = ();
+    for c in conditions {
+      // This page-numbered endpoint filters with q[<field>_<predicate>]; filter[...] is ignored.
+      if c.field == "vehicle_id" { only = c.value.to_string(); params += [`q[vehicle_id_eq]=${parse_int(only)}`]; }
+      if c.field == "updated_after" && c.value != () { params += [`q[updated_at_gt]=${c.value}`]; }
+    }
+    let out = run(["list", "work_orders"] + params);
+    if out.exit_code != 0 { throw out.stderr; }
+    let num = |v| if v == () { () } else if type_of(v) == "string" { parse_float(v) } else { v.to_float() };
+    let rows = [];
+    for r in parse_json(out.stdout) {
+      if only != () && r.vehicle_id.to_string() != only { continue; }
+      let p = r.vmrs_repair_priority_class;
+      r.priority_code = if type_of(p) == "map" { p.code } else { () };
+      for k in ["discount_percentage", "discount", "tax_1_percentage", "tax_1", "tax_2", "warranty_credits", "total_amount"] { r[k] = num.call(r[k]); }
+      let m = r.starting_meter_entry ?? r.meter_entry;
+      if type_of(m) == "map" {
+        r.start_meter_id = m.id; r.start_meter_value = num.call(m.value); r.start_meter_date = m.date; r.start_meter_void = m["void"] == true;
+      }
+      let e = r.ending_meter_entry;
+      if type_of(e) == "map" { r.end_meter_id = e.id; r.end_meter_value = num.call(e.value); r.end_meter_date = e.date; }
+      let ids = [];
+      for i in r.issues ?? [] { ids += [i.id.to_string()]; }
+      r.issue_ids = ids.reduce(|acc, x| if acc == () { x } else { acc + "," + x }) ?? "";
+      r.lines_json = #{ items: r.work_order_line_items ?? [] }.to_json();
+      rows += [r];
+    }
+    rows

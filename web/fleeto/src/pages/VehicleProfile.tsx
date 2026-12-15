@@ -3,7 +3,10 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { observer, useAction, useRecord, useWindow } from "@vantage-ui/client/react";
 import { ArrowLeft, CircleAlert, Fuel, RefreshCw, UserMinus, UserPlus } from "lucide-react";
-import { canLogFuel, canManage, canPull, canSeeExpenses, useUser } from "@/auth";
+import { canLogFuel, canManage, canPull, canSeeExpenses, canService, useUser } from "@/auth";
+import { reminderRow, serviceEntryRow, workOrderRow } from "@/data";
+import { ServiceEntryTable, WorkOrderTable } from "@/components/Service";
+import { ReminderTable } from "@/components/Reminders";
 import { date, dateTime, meter, money, vehicleLine } from "@/lib/format";
 import { costPer, economy } from "@/lib/fuel";
 import { assignmentRow, expenseRow, fuelRow, issueRow, meterRow, useDb, vehicleRow } from "@/data";
@@ -100,6 +103,38 @@ const IssuesTab = observer(({ v }: { v: Vehicles }) => {
   const rows = page.items.flatMap((i) => (i ? [issueRow(i)] : []));
   rows.sort((a, b) => Number(b.status === "open") - Number(a.status === "open"));
   return <IssueTable rows={rows} loading={!page.settled} error={page.error} showVehicle={false} onOpen={(r) => navigate(`/issues/${encodeURIComponent(r.id)}`)} emptyText="No issues reported for this vehicle." />;
+});
+
+// chunks 06/07: the vehicle's reminders (overdue first), service history and work orders.
+const RemindersTab = observer(({ vehicle }: { vehicle: string }) => {
+  const db = useDb();
+  const navigate = useNavigate();
+  const page = useWindow(db.service_reminders.where({ vehicle, active: true }).sort("next_due_date", "asc"), 0, 200);
+  const order: Record<string, number> = { overdue: 0, due_soon: 1, ok: 2, snoozed: 3 };
+  const rows = page.items.flatMap((r) => (r ? [reminderRow(r)] : [])).sort((a, b) => (order[a.status ?? ""] ?? 9) - (order[b.status ?? ""] ?? 9));
+  return <ReminderTable rows={rows} loading={!page.settled} error={page.error} showVehicle={false} onOpen={(r) => navigate(`/service-reminders/${encodeURIComponent(r.id)}`)} emptyText="No service reminders for this vehicle." />;
+});
+
+const OverdueBadge = observer(({ vehicle }: { vehicle: string }) => {
+  const db = useDb();
+  const n = useWindow(db.service_reminders.where({ vehicle, status: "overdue", active: true }), 0, 50).items.length;
+  return n > 0 ? <Badge tone="danger" className="ml-1.5">{n}</Badge> : null;
+});
+
+const ServiceTab = observer(({ vehicle }: { vehicle: string }) => {
+  const db = useDb();
+  const navigate = useNavigate();
+  const page = useWindow(db.service_entries.where({ vehicle }).sort("completed_at", "desc"), 0, 200);
+  const rows = page.items.flatMap((e) => (e ? [serviceEntryRow(e)] : []));
+  return <ServiceEntryTable rows={rows} loading={!page.settled} error={page.error} showVehicle={false} onOpen={(r) => navigate(`/service-history/${encodeURIComponent(r.id)}`)} emptyText="No service recorded for this vehicle." />;
+});
+
+const WorkOrdersTab = observer(({ vehicle }: { vehicle: string }) => {
+  const db = useDb();
+  const navigate = useNavigate();
+  const page = useWindow(db.work_orders.where({ vehicle }).sort("number", "desc"), 0, 200);
+  const rows = page.items.flatMap((w) => (w ? [workOrderRow(w)] : []));
+  return <WorkOrderTable rows={rows} loading={!page.settled} error={page.error} showVehicle={false} onOpen={(r) => navigate(`/work-orders/${encodeURIComponent(r.id)}`)} emptyText="No work orders for this vehicle." />;
 });
 
 // chunk 02: the current assignment as a row, for "Unassign" in the header.
@@ -234,9 +269,38 @@ export const VehicleProfile = observer(() => {
             Issues
             {(v.open_issues ?? 0) > 0 && <Badge tone="warning" className="ml-1.5">{v.open_issues}</Badge>}
           </TabsTrigger>
+          {canService(user) && (
+            <>
+              <TabsTrigger value="reminders">
+                Service Reminders
+                <OverdueBadge vehicle={v.id} />
+              </TabsTrigger>
+              <TabsTrigger value="service">Service History</TabsTrigger>
+              <TabsTrigger value="work_orders">Work Orders</TabsTrigger>
+            </>
+          )}
           <TabsTrigger value="fuel">Fuel History</TabsTrigger>
           {canSeeExpenses(user) && <TabsTrigger value="expenses">Expenses</TabsTrigger>}
         </TabsList>
+        {canService(user) && (
+          <>
+            <TabsContent value="reminders" className="pt-4">
+              <Card>
+                <RemindersTab vehicle={v.id} />
+              </Card>
+            </TabsContent>
+            <TabsContent value="service" className="pt-4">
+              <Card>
+                <ServiceTab vehicle={v.id} />
+              </Card>
+            </TabsContent>
+            <TabsContent value="work_orders" className="pt-4">
+              <Card>
+                <WorkOrdersTab vehicle={v.id} />
+              </Card>
+            </TabsContent>
+          </>
+        )}
         <TabsContent value="overview" className="grid gap-4 pt-4 lg:grid-cols-2">
           <Card>
             <CardHeader>

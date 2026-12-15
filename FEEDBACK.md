@@ -108,3 +108,40 @@ loses live updates and typed rows. Asked for: entity `args` a client may set, wh
 "A driver may delete only their own fuel entry" and "only the author deletes a comment" can't be
 written in a rule script: `table.before_delete(|id| …)` gets no row and the script can't read
 tables. We refuse those deletes for the role instead. Asked for: `before_delete(|id, stored| …)`.
+
+## A rule's `where` on a reference column compares text, not records (2026-12-15, chunk 07)
+
+`table.where("recipient", session.contact_id)` in a rule script rendered `recipient =
+"contact:demo_manager"` (a string) and matched nothing, although the same `.where` in an action
+turns the text into a record. We store a plain-text copy (`notification.recipient_key`, filled by
+the hook) and narrow on that. Asked for: rule conditions on a `references:` column cast like
+query conditions do.
+
+## `normalise` can't read tables (2026-12-15, chunk 07)
+
+A reminder's base meter defaults to the vehicle's current reading, which needs a read; `normalise`
+has no `table()` ("Function not found: table"), and the error surfaced in a scenario only as
+`hook_failed: true` without the message (it was in the app log). We moved the read to
+`before_insert` and compute the schedule twice. Asked for: the hook's own error text in the
+scenario report, and read-only `table()` in `normalise` like the other hooks.
+
+## `until`, `void` are reserved in Rhai maps and property names (2026-12-15, chunk 07)
+
+`args.until` and `#{ void: … }` are syntax errors ("reserved keyword"); `args["until"]` and
+`#{ "void": … }` work. An action param named `until` is fine in YAML and in the web client but
+can't be read with dot syntax. Worth a load-time warning for params named after Rhai keywords.
+
+## Live updates of a dotted column after the parent changes (2026-12-15, chunk 06)
+
+A work order page lists its linked issues through `work_order_issue` with `issue.status`. When
+completion resolves the issue, the link row doesn't change, so the web list keeps showing "open"
+until a reload. Same for timeline rows written inside the completion's transaction, which
+arrived late. Asked for: a dotted column's parent change to refresh subscribed child rows.
+
+## Fleetio API: filters ignored and lists cut at 100 (2026-12-15, chunks 06/07; Fleetio, not Vantage)
+
+`filter[vehicle_id][eq]` and `filter[updated_at][gt]` are ignored by `work_orders`,
+`service_entries` and `service_reminders` (every record comes back), and `work_orders` returns 100
+records although the account has #103 and #104 (also not reachable by id). Our tables filter by
+vehicle locally, service entries use `vehicles/{id}/service_entries`; Fleetio's #103 and #104 are
+not imported. Incremental imports of these areas are full reads.

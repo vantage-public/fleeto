@@ -26,7 +26,7 @@ body: |
   let high = table("issue_priority").where("name", "High").first();
   let t = #{ issues: table("issue"), readings: table("meter_entry"), assignees: table("issue_assignee"),
              labels: table("issue_label"), comments: table("comment"), contacts: table("contact"),
-             vehicles: table("vehicle"), priorities: table("issue_priority") };
+             vehicles: table("vehicle"), priorities: table("issue_priority"), notifications: table("notification") };
   let r = i::save(t, #{
     vehicle: recall.vehicle.to_string(), origin: "recall",
     summary: `[Recall] ${recall.summary}`, description: recall.remedy,

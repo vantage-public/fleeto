@@ -3,7 +3,9 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, NavLink, useNavigate } from "react-router";
 import { observer, useCollection } from "@vantage-ui/client/react";
-import { ChevronDown, CircleAlert, Database, Fuel, Gauge, LogOut, MapPin, Menu, Search, Settings, Store, Truck, Users, X } from "lucide-react";
+import { Bell, ChevronDown, CircleAlert, Database, Fuel, Gauge, LogOut, MapPin, Menu, Search, Settings, Store, Truck, Users, Wrench, X } from "lucide-react";
+import { BellButton, NotificationList } from "./Reminders";
+import { useMyNotifications, useOpenNotification } from "@/pages/Reminders";
 import { cn } from "@/lib/utils";
 import { vehicleLine } from "@/lib/format";
 import { isAdmin, signOut, useUser } from "@/auth";
@@ -33,6 +35,8 @@ interface NavSection {
   adminOnly?: boolean;
 }
 
+const SERVICE_ROLES = ["admin", "manager", "technician"];
+
 export const NAV: NavSection[] = [
   {
     label: "Vehicles",
@@ -53,6 +57,23 @@ export const NAV: NavSection[] = [
       { to: "/issues", label: "Issues" },
       { to: "/faults", label: "Faults" },
       { to: "/recalls", label: "Recalls" },
+    ],
+  },
+  // chunks 06/07: drivers see none of these
+  {
+    label: "Reminders",
+    icon: Bell,
+    items: [{ to: "/service-reminders", label: "Service Reminders", roles: SERVICE_ROLES }],
+  },
+  {
+    label: "Service",
+    icon: Wrench,
+    items: [
+      { to: "/my-work-orders", label: "My Work Orders", role: "technician" },
+      { to: "/service-history", label: "Service History", roles: SERVICE_ROLES },
+      { to: "/work-orders", label: "Work Orders", roles: SERVICE_ROLES },
+      { to: "/service-tasks", label: "Service Tasks", roles: SERVICE_ROLES },
+      { to: "/service-programs", label: "Service Programs", roles: ["admin", "manager"] },
     ],
   },
   { label: "Vendors", icon: Store, items: [{ to: "/vendors", label: "Vendors" }] },
@@ -96,7 +117,7 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
       <Link to="/vehicles" className="px-2 text-white" onClick={onNavigate}>
         <FleetoMark />
       </Link>
-      {NAV.filter((s) => !s.adminOnly || isAdmin(user)).map((s) => (
+      {NAV.filter((s) => (!s.adminOnly || isAdmin(user)) && s.items.some((i) => (!i.role || i.role === user?.role) && (!i.roles || i.roles.includes(user?.role ?? "")))).map((s) => (
         <div key={s.label}>
           <div className="mb-1 flex items-center gap-2 px-2 text-[11px] font-semibold tracking-wide text-slate-400 uppercase">
             <s.icon className="size-3.5" /> {s.label}
@@ -129,6 +150,8 @@ const OtherResults = observer(({ q, onPick }: { q: string; onPick: (path: string
   const vendors = useCollection(db.vendors.where({ search_text: { like: q }, is_archived: false }).limit(5)).items;
   // chunk 05: issues by number or summary ("#12", "brake")
   const issues = useCollection(db.issues.where({ search_text: { like: q } }).sort("number", "desc").limit(5)).items;
+  // chunk 06: work orders by number, vehicle or invoice ("#103"); drivers read none
+  const workOrders = useCollection(db.work_orders.where({ search_text: { like: q } }).sort("number", "desc").limit(5)).items;
   const item = (key: string, path: string, title: string | null, sub: string | null, kind: string) => (
     <li key={key}>
       <button
@@ -145,9 +168,10 @@ const OtherResults = observer(({ q, onPick }: { q: string; onPick: (path: string
       </button>
     </li>
   );
-  if (contacts.length + vendors.length + issues.length === 0) return null;
+  if (contacts.length + vendors.length + issues.length + workOrders.length === 0) return null;
   return (
     <ul className="border-t border-border">
+      {workOrders.map((w) => item(w.id, `/work-orders/${encodeURIComponent(w.id)}`, `Work order #${w.number}`, `${w["vehicle.name"] ?? ""} · ${w["status.name"] ?? ""}`, "Work order"))}
       {issues.map((i) => item(i.id, `/issues/${encodeURIComponent(i.id)}`, `#${i.number} ${i.summary ?? ""}`, `${i["vehicle.name"] ?? ""} · ${i.status ?? ""}`, "Issue"))}
       {contacts.map((c) => item(c.id, `/contacts/${encodeURIComponent(c.id)}`, c.name, c.email, "Contact"))}
       {vendors.map((v) => item(v.id, `/vendors/${encodeURIComponent(v.id)}`, v.name, v.full_address, "Vendor"))}
@@ -201,8 +225,8 @@ function GlobalSearch() {
       <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
       <input
         type="search"
-        aria-label="Search vehicles, issues, contacts and vendors"
-        placeholder="Search vehicles, issues, contacts, vendors"
+        aria-label="Search vehicles, work orders, issues, contacts and vendors"
+        placeholder="Search vehicles, work orders, issues, contacts, vendors"
         value={q}
         onChange={(e) => {
           setQ(e.target.value);
@@ -228,6 +252,42 @@ function GlobalSearch() {
     </div>
   );
 }
+
+// chunk 07: the bell. The unread count and the latest 20, live; a click marks one read and opens
+// its record.
+const NotificationBell = observer(() => {
+  const db = useDb();
+  const navigate = useNavigate();
+  const [open, setOpen] = useState(false);
+  const latest = useMyNotifications(20);
+  const unread = useMyNotifications(100, true).rows.length;
+  const openOne = useOpenNotification();
+  return (
+    <div className="relative">
+      <BellButton unread={unread} onClick={() => setOpen(!open)} />
+      {open && (
+        <>
+          <div className="fixed inset-0 z-30" onClick={() => setOpen(false)} />
+          <div className="absolute top-9 right-0 z-40 w-80 overflow-hidden rounded-md border border-border bg-card shadow-lg">
+            <div className="max-h-96 overflow-y-auto">
+              <NotificationList
+                compact
+                rows={latest.rows}
+                loading={!latest.settled}
+                error={latest.error}
+                onOpen={(r) => (setOpen(false), openOne(r))}
+                onMarkAll={() => void db.run.mark_notifications_read.start({}).done}
+              />
+            </div>
+            <button type="button" className="block w-full border-t border-border py-2 text-center text-[13px] text-brand hover:bg-muted" onClick={() => (setOpen(false), navigate("/notifications"))}>
+              See all
+            </button>
+          </div>
+        </>
+      )}
+    </div>
+  );
+});
 
 function UserMenu() {
   const user = useUser();
@@ -287,7 +347,8 @@ export function AppShell({ children }: { children: ReactNode }) {
             {drawer ? <X className="size-4" /> : <Menu className="size-4" />}
           </button>
           <GlobalSearch />
-          <div className="ml-auto">
+          <div className="ml-auto flex items-center gap-1">
+            <NotificationBell />
             <UserMenu />
           </div>
         </header>

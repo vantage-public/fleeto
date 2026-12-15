@@ -17,6 +17,9 @@ columns:
   fuel_entry: { type: string, label: Fuel entry, references: { table: fuel_entry, kind: has_one, name: fuel_entry } }
   charging_entry: { type: string, label: Charging entry, references: { table: charging_entry, kind: has_one, name: charging_entry } }
   issue: { type: string, references: { table: issue, kind: has_one, name: issue } }
+  # chunk 06: a work order's start odometer, a service entry's odometer
+  work_order: { type: string, label: Work order, references: { table: work_order, kind: has_one, name: work_order } }
+  service_entry: { type: string, label: Service entry, references: { table: service_entry, kind: has_one, name: service_entry } }
   source: { type: string, enum: [fleeto, fleetio], default: fleeto }
   fleetio_id: { type: int, label: Fleetio ID }
   fleetio_synced_at: { type: timestamp, label: Synced from Fleetio, time_precision: minutes }

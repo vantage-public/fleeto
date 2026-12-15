@@ -1,0 +1,47 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# Records a service done without a work order (an outside shop), or edits a service entry. Lines
+# carry labour and parts amounts; then the shared completion step runs: the meter reading, the
+# linked open issues resolved, the reminders of its tasks reset (an older entry leaves them
+# alone). Admin, manager and technician. agents/chunks/06-service/notes/service-entries.md
+kind: script
+label: Save service entry
+icon: ClipboardCheck
+# atomic: the entry, its lines and links, its reading, resolved issues and reset reminders must
+# agree; half of them would leave a reminder counting from a service that isn't there.
+atomic: true
+params:
+  id: { type: string, required: false }
+  vehicle: { type: string, required: false, label: Vehicle }
+  completed_at: { type: string, required: false, label: Completion date }
+  started_at: { type: string, required: false, label: Start date }
+  meter: { type: float, required: false, label: Odometer }
+  meter_void: { type: bool, required: false, label: Void }
+  vendor: { type: string, required: false, label: Vendor }
+  reference: { type: string, required: false, label: Reference }
+  repair_priority: { type: string, required: false, label: Repair priority }
+  general_notes: { type: string, required: false, label: General notes }
+  discount_type: { type: string, required: false, label: Discount as }
+  discount_value: { type: float, required: false, label: Discount }
+  tax_type: { type: string, required: false, label: Tax as }
+  tax_value: { type: float, required: false, label: Tax }
+  issues: { type: array, required: false, label: Issues }
+  # [{ service_task, description, vmrs_system, vmrs_reason, service_reminder, labor_cost, parts_cost }]
+  lines: { type: array, required: false, label: Line items }
+returns:
+  service_entry: { type: string }
+body: |
+  import "service" as sv;
+  if !(session.is_desktop() || ["admin", "manager", "technician"].contains(session.role)) {
+    fail(`Your role (${session.role}) can't record service`);
+  }
+  let t = #{ work_orders: table("work_order"), statuses: table("work_order_status"), entries: table("service_entry"),
+             entry_lines: table("service_entry_line"), entry_issues: table("service_entry_issue"), issues: table("issue"),
+             readings: table("meter_entry"), vehicles: table("vehicle"), contacts: table("contact"),
+             tasks: table("service_task"), reminders: table("service_reminder"), comments: table("comment"),
+             notifications: table("notification"), faults: table("fault"), recalls: table("recall"),
+             assignees: table("issue_assignee") };
+  let actor = if session.contact_id == () || session.contact_id == "" { () } else { session.contact_id };
+  let may_change = session.is_desktop() || session.role == "admin" || session.role == "manager";
+  let r = sv::save_service_entry(t, args, actor, may_change);
+  if r.error != "" { fail(r.error); }
+  #{ service_entry: r.service_entry }

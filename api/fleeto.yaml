@@ -201,8 +201,9 @@ entities:
     read_only: true
     params:
       columns: [body, title, kind, author, author_name, issue, vehicle, fuel_entry, charging_entry,
-        expense_entry, contact, vendor, edited_at, source, created_at]
-      filter: [issue, vehicle, fuel_entry, charging_entry, expense_entry, contact, vendor, kind, author]
+        expense_entry, contact, vendor, work_order, service_entry, service_reminder, edited_at, source, created_at]
+      filter: [issue, vehicle, fuel_entry, charging_entry, expense_entry, contact, vendor, work_order,
+        service_entry, service_reminder, kind, author]
       default_sort: { column: created_at, direction: desc }
 
   - name: faults
@@ -225,6 +226,155 @@ entities:
       filter: [status, vehicle, issue, vehicle.group]
       default_sort: { column: issued_at, direction: desc }
       row_actions: [create_issue_from_recall, acknowledge_recall]
+
+  # ---------- chunk 06: work orders, service history, service tasks ----------
+  # Read-only; writes are save_work_order, set_work_order_status, complete_work_order,
+  # delete_work_order, save_service_entry, delete_service_entry and save_service_task, each
+  # checking the role. Drivers read none of it (the role rule).
+  - name: work_orders
+    observe: work_order
+    read_only: true
+    params:
+      columns: [number, title, vehicle, vehicle.name, vehicle.meter_unit, vehicle.group, status, status.name,
+        status.color, status.position, is_completed, repair_priority, issued_at, issued_by, issued_by_name,
+        assigned_to, assigned_to_name, vendor, vendor.name, scheduled_start_at, started_at,
+        expected_completion_at, completed_at, start_meter, completion_meter, invoice_number, po_number,
+        description, discount_type, discount_value, tax_type, tax_value, labor_subtotal, parts_subtotal,
+        subtotal, discount_amount, tax_amount, total, service_entry, task_names, search_text, source,
+        fleetio_id, created_at, updated_at]
+      filter: [status, vehicle, vehicle.group, assigned_to, vendor, repair_priority, is_completed, search_text,
+        number, issued_at, service_entry]
+      default_sort: { column: number, direction: desc }
+      row_actions: [set_work_order_status, complete_work_order, delete_work_order]
+
+  - name: work_order_lines
+    observe: work_order_line
+    read_only: true
+    params:
+      columns: [work_order, service_task, service_task.name, description, position, vmrs_system,
+        vmrs_system.name, vmrs_reason, vmrs_reason.name, service_reminder, labor_cost, parts_cost, subtotal]
+      filter: [work_order, service_task, service_reminder]
+      default_sort: position
+
+  - name: work_order_items
+    observe: work_order_item
+    read_only: true
+    params:
+      columns: [work_order, line, kind, contact, contact_name, description, quantity, unit_cost, amount]
+      filter: [work_order, line, kind]
+      default_sort: created_at
+
+  - name: work_order_issues
+    observe: work_order_issue
+    read_only: true
+    params:
+      columns: [work_order, work_order.number, issue, issue.number, issue.summary, issue.status]
+      filter: [work_order, issue]
+
+  - name: work_order_statuses
+    observe: work_order_status
+    read_only: true
+    params:
+      columns: [name, description, color, position, is_default, is_completed]
+      default_sort: position
+    api: { load: instant }
+
+  - name: service_entries
+    observe: service_entry
+    read_only: true
+    params:
+      columns: [vehicle, vehicle.name, vehicle.meter_unit, vehicle.group, work_order, work_order.number,
+        completed_at, started_at, meter, vendor, vendor.name, reference, repair_priority, general_notes,
+        discount_type, discount_value, tax_type, tax_value, labor_subtotal, parts_subtotal, subtotal,
+        discount_amount, tax_amount, total, task_names, task_ids, issue_count, source, fleetio_id, created_at]
+      filter: [vehicle, vehicle.group, vendor, repair_priority, completed_at, work_order, task_ids]
+      default_sort: { column: completed_at, direction: desc }
+      row_actions: [delete_service_entry]
+
+  - name: service_entry_lines
+    observe: service_entry_line
+    read_only: true
+    params:
+      columns: [service_entry, service_entry.completed_at, service_entry.meter, service_task, service_task.name,
+        description, vmrs_system, vmrs_reason, labor_cost, parts_cost, subtotal, service_reminder,
+        reminder_due_date, reminder_due_meter, on_time]
+      filter: [service_entry, service_reminder, service_task]
+      default_sort: created_at
+
+  - name: service_entry_issues
+    observe: service_entry_issue
+    read_only: true
+    params:
+      columns: [service_entry, issue, issue.number, issue.summary, issue.status]
+      filter: [service_entry, issue]
+
+  - name: service_tasks
+    observe: service_task
+    read_only: true
+    params:
+      columns: [name, description, category, category.name, vmrs_system, vmrs_system.name, vmrs_reason,
+        vmrs_reason.name, is_standard, archived_at, is_archived, search_text, source]
+      filter: [search_text, category, is_standard, is_archived]
+      default_sort: name
+
+  - name: vmrs_codes
+    observe: vmrs_code
+    read_only: true
+    params:
+      columns: [kind, code, name, title, repair_type]
+      filter: [kind]
+      default_sort: code
+
+  # ---------- chunk 07: service reminders, programs, notifications ----------
+  # Writes: save_reminder, snooze_reminder / unsnooze_reminder, save_service_program,
+  # delete_service_program, mark_notifications_read. Each person reads only their own
+  # notifications (table/notification.yaml); the bell filters by recipient_key too.
+  - name: service_reminders
+    observe: service_reminder
+    read_only: true
+    params:
+      columns: [vehicle, vehicle.name, vehicle.meter_unit, vehicle.group, service_task, service_task.name, active,
+        time_interval, time_unit, time_due_soon, time_due_soon_unit, meter_interval, meter_due_soon,
+        base_date, base_meter, last_service_entry, last_service_entry.completed_at, last_service_entry.meter,
+        next_due_date_override, next_due_meter_override, next_due_date, due_soon_date, next_due_meter,
+        due_soon_meter, snooze_until, notify, program, program.name, program_task, vehicle_meter, status,
+        open_work_order, open_work_order_number, occurrences, on_time_count, late_count, compliance, source,
+        fleetio_id, created_at]
+      filter: [status, vehicle, vehicle.group, service_task, program, active]
+      default_sort: { column: next_due_date, direction: asc }
+      row_actions: [snooze_reminder, unsnooze_reminder]
+
+  - name: service_programs
+    observe: service_program
+    read_only: true
+    params:
+      columns: [name, description, meter_unit, archived_at, vehicle_count, task_count, created_at]
+      default_sort: name
+      row_actions: [delete_service_program]
+
+  - name: service_program_tasks
+    observe: service_program_task
+    read_only: true
+    params:
+      columns: [program, service_task, service_task.name, time_interval, time_unit, time_due_soon,
+        time_due_soon_unit, meter_interval, meter_due_soon]
+      filter: [program]
+
+  - name: service_program_vehicles
+    observe: service_program_vehicle
+    read_only: true
+    params:
+      columns: [program, vehicle, vehicle.name, vehicle.group]
+      filter: [program, vehicle]
+
+  - name: notifications
+    observe: notification
+    read_only: true
+    params:
+      columns: [recipient, recipient_key, kind, title, message, link, vehicle, vehicle.name, issue, work_order,
+        service_reminder, actor, actor_name, created_at, read_at, is_unread, delivered_at, channel]
+      filter: [recipient_key, kind, is_unread]
+      default_sort: { column: created_at, direction: desc }
 
   - name: import_runs
     observe: import_run
@@ -262,7 +412,9 @@ entities:
 # for admin and manager).
 actions: [sign_in, sign_out, import_all, import_area, check_fleetio, assign_vehicle, save_contact,
   save_vendor, save_place, save_fuel_entry, save_charging_entry, save_expense_entry,
-  add_recurring_expense, save_issue, add_comment, vehicle_cost_summary]
+  add_recurring_expense, save_issue, add_comment, vehicle_cost_summary,
+  save_work_order, save_service_entry, save_service_task, save_reminder, save_service_program,
+  mark_notifications_read]
 
 auth:
   local:

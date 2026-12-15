@@ -1,0 +1,32 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# The bell's "mark as read": the given notifications, or all of mine when none are given. Only
+# the signed-in person's own unread rows change (the notification rule narrows to them, and
+# the query says so again).
+kind: script
+label: Mark as read
+icon: CheckCheck
+params:
+  ids: { type: array, required: false, label: Notifications }
+returns:
+  marked: { type: int }
+body: |
+  let me = session.contact_id;
+  if me == () || me == "" { return #{ marked: 0 }; }
+  let ci = me.index_of(":");
+  let mine = if ci < 0 { me } else { me.sub_string(ci + 1) };
+  let want = #{};
+  let some = args.ids != () && args.ids.len() > 0;
+  if some { for x in args.ids { let s = x.to_string(); let i = s.index_of(":"); want[if i < 0 { s } else { s.sub_string(i + 1) }] = true; } }
+  let n = 0;
+  // every mark of this click, or none
+  atomic {
+    for x in table("notification").where("recipient_key", mine).where("read_at", "is", null()).list() {
+      let s = x.id.to_string();
+      let i = s.index_of(":");
+      let k = if i < 0 { s } else { s.sub_string(i + 1) };
+      if some && !want.contains(k) { continue; }
+      table("notification").patch(x.id, #{ read_at: now() });
+      n += 1;
+    }
+  };
+  #{ marked: n }

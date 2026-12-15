@@ -1,0 +1,14 @@
+# yaml-language-server: $schema=./workflow-schema-1.json
+# The outbox: every notification not yet delivered goes through deliver_notification, which calls
+# the replaceable send_notification (the app's bell now). Failures are counted and retried.
+# While the channel is `app` this starts with the project; once a channel sends outside the app
+# (email, SMS), set `start: manual` and run it on the server.
+# agents/chunks/07-reminders/notes/notifications.md
+source: notification
+where: 'table.where("delivered_at", "is", null())'
+action: deliver_notification
+run_as: { login: worker@fleeto.local }
+order_by: created_at
+columns: { attempts: attempts, last_error: last_error }
+max_attempts: 5
+start: auto
