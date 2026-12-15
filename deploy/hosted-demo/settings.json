@@ -1,0 +1,6 @@
+{ "demo": [
+  { "role": "Admin", "email": "admin@fleeto.local", "password": "fleeto-demo-2026" },
+  { "role": "Manager", "email": "manager@fleeto.local", "password": "fleeto-demo-2026" },
+  { "role": "Technician", "email": "technician@fleeto.local", "password": "fleeto-demo-2026" },
+  { "role": "Driver", "email": "driver@fleeto.local", "password": "fleeto-demo-2026" }
+] }
