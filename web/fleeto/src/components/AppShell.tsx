@@ -1,0 +1,243 @@
+// The shell: left sidebar with Fleetio's sections in Fleetio's order (only the built ones),
+// a top bar with global search over vehicles and the user menu.
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Link, NavLink, useNavigate } from "react-router";
+import { observer, useCollection } from "@vantage-ui/client/react";
+import { ChevronDown, Database, Gauge, LogOut, Menu, Search, Settings, Truck, X } from "lucide-react";
+import { cn } from "@/lib/utils";
+import { vehicleLine } from "@/lib/format";
+import { isAdmin, signOut, useUser } from "@/auth";
+import { useDb, vehicleRow } from "@/data";
+import { StatusDot } from "./fleet";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "./ui/dialog";
+
+interface NavItem {
+  to: string;
+  label: string;
+}
+interface NavSection {
+  label: string;
+  icon: typeof Truck;
+  items: NavItem[];
+  adminOnly?: boolean;
+}
+
+export const NAV: NavSection[] = [
+  {
+    label: "Vehicles",
+    icon: Truck,
+    items: [
+      { to: "/vehicles", label: "Vehicle List" },
+      { to: "/meter-history", label: "Meter History" },
+    ],
+  },
+  {
+    label: "Settings",
+    icon: Settings,
+    items: [
+      { to: "/settings/groups", label: "Groups" },
+      { to: "/settings/statuses", label: "Vehicle Statuses" },
+      { to: "/settings/types", label: "Vehicle Types" },
+      { to: "/settings/fuel-types", label: "Fuel Types" },
+    ],
+  },
+  {
+    label: "Migration",
+    icon: Database,
+    adminOnly: true,
+    items: [{ to: "/migration", label: "Import from Fleetio" }],
+  },
+];
+
+export function FleetoMark({ className }: { className?: string }) {
+  return (
+    <span className={cn("inline-flex items-center gap-2 font-semibold tracking-tight", className)}>
+      <svg viewBox="0 0 32 32" className="size-6" aria-hidden>
+        <rect width="32" height="32" rx="7" fill="#0f766e" />
+        <path d="M9 23V9h13v3.5h-8.5v2.5h7v3.5h-7V23z" fill="white" />
+      </svg>
+      Fleeto
+    </span>
+  );
+}
+
+function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
+  const user = useUser();
+  return (
+    <nav className="flex h-full flex-col gap-4 overflow-y-auto bg-sidebar px-3 py-4 text-sidebar-foreground">
+      <Link to="/vehicles" className="px-2 text-white" onClick={onNavigate}>
+        <FleetoMark />
+      </Link>
+      {NAV.filter((s) => !s.adminOnly || isAdmin(user)).map((s) => (
+        <div key={s.label}>
+          <div className="mb-1 flex items-center gap-2 px-2 text-[11px] font-semibold tracking-wide text-slate-400 uppercase">
+            <s.icon className="size-3.5" /> {s.label}
+          </div>
+          {s.items.map((i) => (
+            <NavLink
+              key={i.to}
+              to={i.to}
+              onClick={onNavigate}
+              className={({ isActive }) =>
+                cn(
+                  "block rounded-md px-2 py-1.5 pl-7 text-[13px] hover:bg-white/5 hover:text-white",
+                  isActive && "bg-white/10 font-medium text-white",
+                )
+              }
+            >
+              {i.label}
+            </NavLink>
+          ))}
+        </div>
+      ))}
+    </nav>
+  );
+}
+
+const SearchResults = observer(({ q, onPick }: { q: string; onPick: (id: string) => void }) => {
+  const db = useDb();
+  const { items, loadState, error } = useCollection(db.vehicles.where({ search_text: { like: q.toLowerCase() } }).limit(8));
+  if (error) return <p className="p-3 text-xs text-red-700">{error}</p>;
+  if (loadState === "loading" && items.length === 0) return <p className="p-3 text-xs text-muted-foreground">Searching…</p>;
+  if (items.length === 0) return <p className="p-3 text-xs text-muted-foreground">No vehicle matches “{q}”.</p>;
+  return (
+    <ul>
+      {items.map((v) => {
+        const r = vehicleRow(v);
+        return (
+          <li key={v.id}>
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => onPick(v.id)}
+              className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left hover:bg-muted"
+            >
+              <span className="min-w-0">
+                <span className="block truncate font-medium">{r.name}</span>
+                <span className="block truncate text-xs text-muted-foreground">
+                  {vehicleLine(r)} · {r.vin ?? "no VIN"} {r.license_plate ? `· ${r.license_plate}` : ""}
+                </span>
+              </span>
+              <StatusDot name={r.statusName} color={r.statusColor} />
+            </button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+});
+
+function GlobalSearch() {
+  const [q, setQ] = useState("");
+  const [open, setOpen] = useState(false);
+  const navigate = useNavigate();
+  const term = q.trim();
+  return (
+    <div className="relative w-full max-w-md">
+      <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+      <input
+        type="search"
+        aria-label="Search vehicles by name, VIN or plate"
+        placeholder="Search vehicles by name, VIN or plate"
+        value={q}
+        onChange={(e) => {
+          setQ(e.target.value);
+          setOpen(true);
+        }}
+        onFocus={() => setOpen(true)}
+        onBlur={() => setOpen(false)}
+        onKeyDown={(e) => e.key === "Escape" && (e.currentTarget.blur(), setQ(""))}
+        className="h-8 w-full rounded-md border border-border bg-muted/50 pr-2 pl-8 text-[13px] focus:bg-card"
+      />
+      {open && term.length >= 2 && (
+        <div className="absolute top-9 right-0 left-0 z-30 max-h-96 overflow-y-auto rounded-md border border-border bg-card shadow-lg">
+          <SearchResults
+            q={term}
+            onPick={(id) => {
+              setOpen(false);
+              setQ("");
+              navigate(`/vehicles/${encodeURIComponent(id)}`);
+            }}
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+
+function UserMenu() {
+  const user = useUser();
+  const db = useDb();
+  const navigate = useNavigate();
+  if (!user) return null;
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger className="flex items-center gap-2 rounded-md px-2 py-1 hover:bg-muted">
+        <span className="flex size-7 items-center justify-center rounded-full bg-brand text-xs font-semibold text-white">
+          {user.name.slice(0, 1).toUpperCase()}
+        </span>
+        <span className="hidden text-[13px] sm:inline">{user.name}</span>
+        <ChevronDown className="size-3.5 text-muted-foreground" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent>
+        <DropdownMenuLabel>
+          {user.email}
+          <br />
+          <span className="capitalize">{user.role}</span>
+        </DropdownMenuLabel>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onSelect={() => navigate("/meter-history")}>
+          <Gauge /> Meter History
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => void signOut(db).then(() => navigate("/"))}>
+          <LogOut /> Sign out
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+export function AppShell({ children }: { children: ReactNode }) {
+  const [drawer, setDrawer] = useState(false);
+  const main = useRef<HTMLElement>(null);
+  // Braces: newer browsers return a promise from scrollTo, and an effect must return nothing.
+  useEffect(() => {
+    main.current?.scrollTo(0, 0);
+  }, [children]);
+  return (
+    <div className="flex h-full">
+      <aside className="hidden w-56 shrink-0 md:block">
+        <Sidebar />
+      </aside>
+      {drawer && (
+        <div className="fixed inset-0 z-40 md:hidden">
+          <div className="absolute inset-0 bg-black/40" onClick={() => setDrawer(false)} />
+          <aside className="absolute inset-y-0 left-0 w-64">
+            <Sidebar onNavigate={() => setDrawer(false)} />
+          </aside>
+        </div>
+      )}
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="flex h-12 shrink-0 items-center gap-2 border-b border-border bg-card px-3 md:px-4">
+          <button className="rounded p-1.5 hover:bg-muted md:hidden" aria-label="Menu" onClick={() => setDrawer(!drawer)}>
+            {drawer ? <X className="size-4" /> : <Menu className="size-4" />}
+          </button>
+          <GlobalSearch />
+          <div className="ml-auto">
+            <UserMenu />
+          </div>
+        </header>
+        <main ref={main} className="min-h-0 flex-1 overflow-y-auto">
+          {children}
+        </main>
+      </div>
+    </div>
+  );
+}

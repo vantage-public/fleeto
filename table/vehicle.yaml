@@ -47,6 +47,14 @@ columns:
   estimated_resale_price: { type: float, label: Est. resale price, unit: { currency: "€" } }
   image_url: { type: string, label: Photo }
   archived_at: { type: timestamp, label: Archived, time_precision: minutes }
+  search_text:
+    type: string
+    label: Name, VIN or plate
+    expr: 'surreal::expr("string::lowercase(string::concat(name ?? '''', '' '', vin ?? '''', '' '', license_plate ?? ''''))")'
+  is_archived:
+    type: bool
+    label: Archived
+    expr: 'surreal::expr("(archived_at != NONE AND archived_at != NULL)")'
   source: { type: string, enum: [fleeto, fleetio], default: fleeto }
   fleetio_id: { type: int, label: Fleetio ID }
   fleetio_synced_at: { type: timestamp, label: Synced from Fleetio, time_precision: minutes }

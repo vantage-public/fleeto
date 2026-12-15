@@ -1,0 +1,102 @@
+// Small shared pieces: status dot, vehicle mark, list states, quick-filter select.
+import type { ReactNode } from "react";
+import { AlertTriangle, Inbox, Loader2, Truck } from "lucide-react";
+import { cn } from "@/lib/utils";
+import { initials, statusColor } from "@/lib/format";
+
+export function StatusDot({ name, color }: { name: string | null | undefined; color: string | null | undefined }) {
+  if (!name) return <span className="text-muted-foreground">—</span>;
+  return (
+    <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+      <span className="size-2 shrink-0 rounded-full" style={{ background: statusColor(color) }} aria-hidden />
+      {name}
+    </span>
+  );
+}
+
+// Fleeto keeps no copy of Fleetio's photos yet (documents and photos come in chunk 11), and the
+// copy never loads anything from Fleetio at run time: a vehicle shows its initials instead.
+export function VehicleMark({ name, size = "sm" }: { name: string | null | undefined; size?: "sm" | "lg" }) {
+  return (
+    <span
+      className={cn(
+        "inline-flex shrink-0 items-center justify-center rounded-md bg-brand/10 font-semibold text-brand",
+        size === "sm" ? "size-8 text-[11px]" : "size-16 text-lg",
+      )}
+      aria-hidden
+    >
+      {name ? initials(name) : <Truck className="size-4" />}
+    </span>
+  );
+}
+
+export function Loading({ label = "Loading…" }: { label?: string }) {
+  return (
+    <div className="flex items-center gap-2 p-6 text-muted-foreground" role="status">
+      <Loader2 className="size-4 animate-spin" /> {label}
+    </div>
+  );
+}
+
+export function Empty({ children }: { children: ReactNode }) {
+  return (
+    <div className="flex flex-col items-center gap-2 p-10 text-center text-muted-foreground">
+      <Inbox className="size-6" />
+      {children}
+    </div>
+  );
+}
+
+export function ErrorNote({ message }: { message: string }) {
+  return (
+    <div role="alert" className="m-3 flex items-start gap-2 rounded-md border border-red-200 bg-red-50 p-3 text-red-800">
+      <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+      <span className="break-words">{message}</span>
+    </div>
+  );
+}
+
+export interface Option {
+  value: string;
+  label: string;
+}
+
+export function QuickFilter({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  options: Option[];
+  onChange: (v: string) => void;
+}) {
+  return (
+    <select
+      aria-label={label}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      className={cn(
+        "h-8 max-w-44 rounded-md border border-border bg-card px-2 text-[13px]",
+        value ? "border-brand text-brand" : "text-muted-foreground",
+      )}
+    >
+      <option value="">{label}: all</option>
+      {options.map((o) => (
+        <option key={o.value} value={o.value}>
+          {o.label}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+export function PageHeader({ title, children }: { title: string; children?: ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 px-4 pt-4 pb-3 md:px-6">
+      <h1 className="text-lg font-semibold">{title}</h1>
+      <div className="flex flex-wrap items-center gap-2">{children}</div>
+    </div>
+  );
+}

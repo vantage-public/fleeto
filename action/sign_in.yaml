@@ -2,6 +2,7 @@
 # Password sign-in for web and API clients; returns the session token. Sessions last 12 hours.
 kind: script
 label: Sign in
+rate_limit: { per_second: 2, burst: 10 }
 params:
   email: { type: string, label: Email }
   password: { type: string, label: Password }
@@ -12,9 +13,11 @@ body: |
   let id = session.check_password(#{ email: email }, args.password, "password_hash");
   if id == () { fail("Wrong email or password"); }
   let person = session.identity(id);
+  let name = if person.name == () { person.email } else { person.name };
   let token = session.create(id, #{
-    user_name: if person.name == () { person.email } else { person.name },
+    user_name: name,
     role: person.role,
     expires_at: now().add_hours(12),
   });
-  #{ token: token }
+  // The caller's own name, email and role, for the web app's user menu.
+  #{ token: token, name: name, email: person.email, role: person.role }

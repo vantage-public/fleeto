@@ -6,4 +6,5 @@ icon: Download
 params:
   full: { type: bool, required: false, label: Full re-import }
 body: |
+  if !(session.is_desktop() || session.role == "admin") { fail("Only an admin can import from Fleetio"); }
   actions.import_area(#{ area: "vehicle_types", full: args.full == true })

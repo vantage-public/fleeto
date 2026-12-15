@@ -1,0 +1,12 @@
+.env
+.env.*
+!.env.example
+.git
+data/
+refs/
+.snapshots/
+.agents/
+.claude/
+.playwright-mcp/
+node_modules/
+web/fleeto/public/config/

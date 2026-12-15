@@ -1,0 +1,6 @@
+dist
+node_modules
+schema.json
+.schema.json.*.tmp
+# Local per-environment settings (demo accounts); production mounts its own /config/settings.json.
+public/config/

@@ -1,0 +1,80 @@
+// Sign-in state: the session token the sign_in action returns, and who it belongs to.
+// Kept in localStorage so a reload stays signed in (sessions last 12 hours on the server).
+import { useSyncExternalStore } from "react";
+import type { createVantage } from "@vantage-ui/client";
+import type { Schema } from "./vantage.gen";
+
+export type Role = "admin" | "manager" | "technician" | "driver";
+export interface User {
+  name: string;
+  email: string;
+  role: Role;
+}
+
+const TOKEN = "fleeto.token";
+const USER = "fleeto.user";
+const listeners = new Set<() => void>();
+let cachedRaw: string | null = null;
+let cachedUser: User | null = null;
+
+export const readToken = (): string | undefined => localStorage.getItem(TOKEN) ?? undefined;
+
+function readUser(): User | null {
+  const raw = localStorage.getItem(USER);
+  if (raw !== cachedRaw) {
+    cachedRaw = raw;
+    try {
+      cachedUser = raw ? (JSON.parse(raw) as User) : null;
+    } catch {
+      cachedUser = null;
+    }
+  }
+  return cachedUser;
+}
+
+function emit() {
+  listeners.forEach((l) => l());
+}
+
+export function useUser(): User | null {
+  return useSyncExternalStore(
+    (l) => {
+      listeners.add(l);
+      return () => listeners.delete(l);
+    },
+    readUser,
+  );
+}
+
+export function clearSession() {
+  localStorage.removeItem(TOKEN);
+  localStorage.removeItem(USER);
+  emit();
+}
+
+type Db = ReturnType<typeof createVantage<Schema>>;
+
+export async function signIn(db: Db, email: string, password: string): Promise<string | null> {
+  const run = db.run.sign_in.start({ email, password });
+  const outcome = await run.done;
+  if (!outcome.ok) return outcome.error?.message ?? "Sign-in failed";
+  const r = outcome.value as { token?: string; name?: string; email?: string; role?: Role } | null;
+  if (!r?.token) return "Sign-in failed";
+  localStorage.setItem(TOKEN, r.token);
+  localStorage.setItem(USER, JSON.stringify({ name: r.name ?? email, email: r.email ?? email, role: r.role ?? "driver" }));
+  const conn = await db.reconnect();
+  emit();
+  return conn.halted ? (conn.error ?? "Sign-in refused") : null;
+}
+
+export async function signOut(db: Db) {
+  try {
+    await db.run.sign_out.start({}).done;
+  } finally {
+    clearSession();
+    await db.reconnect();
+  }
+}
+
+export const isAdmin = (u: User | null) => u?.role === "admin";
+export const canPull = (u: User | null) => u?.role === "admin" || u?.role === "manager";
