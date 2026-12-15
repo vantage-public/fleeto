@@ -33,8 +33,11 @@ demo accounts. The web app reads `/config/settings.json` at start (no file: no b
   ] }
   ```
 
+- The hosted demo (fleeto.apps.vantage-ui.com) has the buttons: the `Dockerfile` copies
+  `deploy/hosted-demo/settings.json` to `/app/web/config/settings.json`.
 - Production mounts its own `settings.json` at `/app/web/config/` (vantage-deploy, "Settings
-  that differ per environment") with no `demo` key, so the buttons are off.
+  that differ per environment") with no `demo` key, so the buttons are off. Its image is built
+  without the hosted demo's line in the `Dockerfile`.
 
 ## Reload the accounts (re-runnable, dev only)
 

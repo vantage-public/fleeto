@@ -27,5 +27,8 @@ COPY workflow /app/project/workflow
 # have, so on the hosted app they fail when called; the import runs from the desktop.
 COPY scripts/fleetio scripts/thumbnail /app/project/scripts/
 COPY --from=web /app/out /app/web
+# This image is the hosted demo, so its sign-in page shows one button per demo account
+# (docs/demo-accounts.md). An installation of your own leaves this line out.
+COPY deploy/hosted-demo/settings.json /app/web/config/settings.json
 ENV VANTAGE_API=${API} API_PUBLIC_URL=${API_PUBLIC_URL}
 CMD ["--static", "/app/web"]
