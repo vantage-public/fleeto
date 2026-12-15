@@ -1,0 +1,9 @@
+# yaml-language-server: $schema=./table-schema-1.json
+# One row (file_scratch:blank, one byte): its save_to_file copy is a writable path in the run's
+# temp dir, which download_attachment overwrites with a file from Fleetio before put_file. Never
+# in the API; only the admin and the import's worker read it (datasource rule).
+datasource: fleeto
+title: File scratch
+columns:
+  id: { type: string, flags: [id] }
+  file: { type: binary }

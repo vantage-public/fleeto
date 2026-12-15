@@ -1,0 +1,21 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# Restores an archived part. Admin, manager, technician.
+# agents/chunks/10-parts/notes/parts-and-locations.md
+kind: script
+table: part
+label: Restore
+icon: RotateCcw
+when: 'row.archived_at != ()'
+params:
+  id: { type: string, required: false }
+returns:
+  id: { type: string }
+body: |
+  import "parts" as pt;
+  if !(session.is_desktop() || ["admin", "manager", "technician"].contains(session.role)) {
+    fail(`Your role (${session.role}) can't change parts`);
+  }
+  let p = if is_def_var("row") { row } else { pt::find(table("part"), args.id) };
+  if p == () { fail("That part doesn't exist"); }
+  table("part").patch(p.id, #{ archived_at: () });
+  #{ id: p.id.to_string() }

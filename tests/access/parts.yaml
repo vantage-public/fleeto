@@ -1,0 +1,68 @@
+# Parts and inventory (chunk 10): drivers see nothing of it; technicians read everything, add and
+# edit parts, never delete one; stock and purchase orders change only through their actions
+# (the journal's and purchase orders' own rules). Parts aren't group-limited.
+app: fleeto
+table: part
+cases:
+  - name: a driver reads no parts
+    as: field.driver
+    list: { count: 0 }
+
+  - name: a driver reads no stock
+    as: field.driver
+    table: part_stock
+    list: { count: 0 }
+
+  - name: a driver can't add a part
+    as: field.driver
+    insert: { number: "DRV-1", unit: each }
+    expect: { refused: "can't see parts" }
+
+  - name: technicians read parts
+    as: field.technician
+    list: { count: { min: 1 } }
+
+  - name: the Tennessee manager reads every part (parts aren't group-limited)
+    as: office.manager
+    list: { count: { min: 1 } }
+
+  - name: a technician adds a part
+    as: field.technician
+    insert: { number: "TECH-TEST-1", unit: each, unit_cost: 1.0 }
+    expect: allowed
+
+  - name: a technician can't delete a part
+    as: field.technician
+    record: { number: FLT-OIL-5W30 }
+    delete: true
+    expect: { refused: "can't delete parts" }
+
+  - name: a technician can't change part locations
+    as: field.technician
+    table: part_location
+    record: { name: Fleeto Main Shop }
+    patch: { description: "changed" }
+    expect: { refused: "can't change part locations" }
+
+  - name: nobody writes the journal directly
+    as: field.technician
+    table: inventory_entry
+    insert: { stock: "part_stock:f9679469_f291914", part: "part:f9679469", location: "part_location:f291914", kind: count, quantity: 5.0, occurred_at: "2026-12-15T10:00:00Z" }
+    expect: { refused: "recorded through the stock actions" }
+
+  - name: not even an admin writes the journal directly
+    as: office.admin
+    table: inventory_entry
+    insert: { stock: "part_stock:f9679469_f291914", part: "part:f9679469", location: "part_location:f291914", kind: count, quantity: 5.0, occurred_at: "2026-12-15T10:00:00Z" }
+    expect: { refused: "recorded through the stock actions" }
+
+  - name: purchase orders are written through their actions
+    as: office.manager
+    table: purchase_order
+    insert: { number: 99999, vendor: "vendor:f15248078", location: "part_location:f291914", status: received }
+    expect: { refused: "written through the purchase order actions" }
+
+  - name: a driver reads no purchase orders
+    as: field.driver
+    table: purchase_order
+    list: { count: 0 }

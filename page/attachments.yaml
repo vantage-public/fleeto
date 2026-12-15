@@ -1,0 +1,59 @@
+# yaml-language-server: $schema=./page-schema-1.json
+# Files (admin): every photo and document on every record. Written only through the attachment
+# actions; "Open" signs a download link for the desktop's browser (needs the file route key).
+# agents/chunks/11-documents/notes/attachments.md
+title: Files
+body:
+  - kind: binder
+    name: attachments
+    observe: attachment
+    params:
+      allow_add: false
+      allow_edit: false
+      allow_delete: false
+      default_sort: { column: uploaded_at, direction: desc }
+      filter: [kind, state, subject_type, is_main, source]
+      columns:
+        name: { label: Name, pin: true, width: 220 }
+        kind:
+          label: Kind
+          labels: { photo: Photo, document: Document }
+          color: { blue: [photo], grey: [document] }
+        state:
+          label: State
+          labels: { pending: Uploading, ready: Ready, failed: Failed, download: Waiting for Fleetio }
+          color: { warning: [pending, download], success: [ready], danger: [failed] }
+        content_type: { label: File type }
+        size: { label: Size (bytes) }
+        subject_type:
+          label: Attached to
+          labels: { vehicle: Vehicle, contact: Contact, vendor: Vendor, issue: Issue, work_order: Work order, service_entry: Service entry, fuel_entry: Fuel entry, charging_entry: Charging entry, inspection: Inspection, part: Part, purchase_order: Purchase order }
+        subject_label: { label: Record, width: 220 }
+        is_main: { label: Main photo }
+        uploaded_by_name: { label: Uploaded by }
+        uploaded_at: { label: Uploaded }
+        error: { label: Error, width: 220 }
+      toolbar:
+        - upload_attachment
+        - clear_stale_uploads
+      row_actions:
+        - label: Open
+          icon: ExternalLink
+          when: 'row.state == "ready"'
+          action: |
+            open_url(table("attachment").action("get_url", #{ id: row.id, column: "file" }));
+        - label: Rename
+          icon: Pencil
+          action: |
+            let f = actions.rename_form(row);
+            actions.rename_attachment(#{ id: row.id, name: f.name, description: f.description });
+            toast("Renamed");
+        - set_default_photo
+        - download_attachment
+        - label: Delete
+          icon: Trash2
+          action: |
+            if actions.confirm_delete(row) {
+              actions.delete_attachment(#{ id: row.id });
+              toast("File deleted");
+            }

@@ -1,0 +1,23 @@
+# yaml-language-server: $schema=./table-schema-1.json
+# Why stock changed (Used, Transferred, Received, Checked Inventory, ...). Seeded with Fleetio's
+# eleven under fixed keys the actions name; edited by the admin on the desktop.
+# agents/chunks/10-parts/notes/inventory.md
+datasource: fleeto
+title: Inventory reason
+columns:
+  id: { type: string, flags: [id] }
+  name: { type: string, flags: [mandatory, title, searchable] }
+  description: { type: string }
+  source: { type: string, enum: [fleeto, fleetio], default: fleeto }
+  fleetio_id: { type: int, label: Fleetio ID }
+  fleetio_synced_at: { type: timestamp, label: Synced from Fleetio, time_precision: minutes }
+  created_at: { type: timestamp, label: Created, time_precision: minutes }
+  updated_at: { type: timestamp, label: Updated, time_precision: minutes }
+hook:
+  normalise: |
+    import "stamp" as s;
+    s::stamp(record, op, now())
+  validate: |
+    if record.name == () || record.name == "" { throw "Enter a name"; }
+  before_delete: |
+    if table("inventory_entry").where("reason", row.id).count() > 0 { throw "Stock history uses this reason"; }

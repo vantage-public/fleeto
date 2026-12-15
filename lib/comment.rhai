@@ -2,7 +2,7 @@
 // chunks add their column here and in table/comment.yaml, nothing else.
 // agents/chunks/05-issues/notes/comments-and-labels.md
 
-fn parents() { ["issue", "vehicle", "fuel_entry", "charging_entry", "expense_entry", "contact", "vendor", "work_order", "service_entry", "service_reminder", "renewal", "inspection"] }
+fn parents() { ["issue", "vehicle", "fuel_entry", "charging_entry", "expense_entry", "contact", "vendor", "work_order", "service_entry", "service_reminder", "renewal", "inspection", "part", "purchase_order"] }
 
 // Why a comment can't be saved, or "".
 fn problem(record, stored) {

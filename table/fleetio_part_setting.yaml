@@ -1,0 +1,31 @@
+# yaml-language-server: $schema=./table-schema-1.json
+# Read-only, straight from the Fleetio API (import source only): Fleetio's small parts settings
+# lists, one at a time: where("list", "part_categories" | "part_manufacturers" | "part_locations"
+# | "measurement_units" | "inventory_adjustment_reasons"). Rows keep Fleetio's fields; `extra`
+# carries the symbol of a measurement unit.
+datasource: fleetio
+title: Fleetio part setting
+columns:
+  id: { type: int, flags: [id] }
+  list: { type: string }
+  name: { type: string, flags: [title] }
+  description: { type: string }
+  symbol: { type: string }
+  archived_at: { type: string }
+  created_at: { type: string }
+  updated_at: { type: string }
+cmd:
+  rhai: |
+    let list = ();
+    for c in conditions { if c.field == "list" { list = c.value; } }
+    let known = ["part_categories", "part_manufacturers", "part_locations", "measurement_units", "inventory_adjustment_reasons"];
+    if list == () || !known.contains(list.to_string()) { return []; }
+    list = list.to_string();
+    let out = run(["list", list]);
+    if out.exit_code != 0 { throw out.stderr; }
+    let rows = [];
+    for r in parse_json(out.stdout) {
+      rows += [#{ id: r.id, list: list, name: r.name, description: r.description, symbol: r.symbol,
+                  archived_at: r.archived_at, created_at: r.created_at, updated_at: r.updated_at }];
+    }
+    rows

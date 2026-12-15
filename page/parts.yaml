@@ -1,0 +1,41 @@
+# yaml-language-server: $schema=./page-schema-1.json
+# Parts (admin). The catalogue is edited here directly; stock changes only through the stock
+# actions on the Stock tab (adjust, transfer), so the journal stays the one truth. Relation tabs:
+# stock per location, inventory history, work order items, purchase order lines, files, comments.
+# agents/chunks/10-parts/notes/parts-and-locations.md
+title: Parts
+body:
+  - kind: binder
+    name: parts
+    observe: part
+    params:
+      default_sort: { column: number, direction: asc }
+      filter: [category, manufacturer, unit, is_archived, source]
+      columns:
+        number: { label: Part, pin: true, width: 140 }
+        description: { label: Description, width: 220 }
+        category.name: { label: Category }
+        manufacturer.name: { label: Manufacturer }
+        manufacturer_part_number: { label: "Mfr. part #" }
+        unit:
+          label: Unit
+          labels: { each: Each, set: Set, pair: Pair, litre: Litre (L), metre: Metre (m), kg: Kilogram (kg), tube: Tube, box: Box }
+        unit_cost: { label: Unit cost }
+        on_hand: { label: On hand }
+        inventory_value: { label: Value }
+        location_names: { label: Locations, width: 200 }
+        low_count: { label: Low at, color: { danger: [">0"] } }
+        is_archived: { label: Archived }
+      row_actions:
+        - label: Archive
+          icon: Archive
+          when: 'row.archived_at == ()'
+          action: |
+            table("part").patch(row.id, #{ archived_at: now() });
+            toast(`${row.number} archived; it stays on old work orders`);
+        - label: Restore
+          icon: RotateCcw
+          when: 'row.archived_at != ()'
+          action: |
+            table("part").patch(row.id, #{ archived_at: () });
+            toast(`${row.number} restored`);

@@ -1,0 +1,29 @@
+# yaml-language-server: $schema=./page-schema-1.json
+# Part locations (warehouses, shops, vans). Archive instead of delete once a location has stock
+# history. agents/chunks/10-parts/notes/parts-and-locations.md
+title: Part Locations
+body:
+  - kind: binder
+    name: part_locations
+    observe: part_location
+    params:
+      default_sort: { column: name, direction: asc }
+      filter: [is_archived]
+      columns:
+        name: { label: Name, pin: true, width: 200 }
+        description: { label: Description, width: 260 }
+        part_count: { label: Parts }
+        is_archived: { label: Archived }
+      row_actions:
+        - label: Archive
+          icon: Archive
+          when: 'row.archived_at == ()'
+          action: |
+            table("part_location").patch(row.id, #{ archived_at: now() });
+            toast(`${row.name} archived`);
+        - label: Restore
+          icon: RotateCcw
+          when: 'row.archived_at != ()'
+          action: |
+            table("part_location").patch(row.id, #{ archived_at: () });
+            toast(`${row.name} restored`);

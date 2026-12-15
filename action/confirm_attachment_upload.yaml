@@ -1,0 +1,25 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# The last of three calls for a browser upload: checks that the bytes arrived (and their size),
+# marks the file ready, makes its thumbnail (photos; skipped when ImageMagick isn't there) and
+# makes the first photo of a vehicle, contact or part its main photo. Only the uploader's own
+# pending file. agents/chunks/11-documents/notes/attachments.md
+kind: script
+label: Confirm upload
+icon: Check
+params:
+  id: { type: string }
+returns:
+  state: { type: string }
+body: |
+  import "attachment" as at;
+  let files = table("attachment");
+  let a = files.where("id", args.id).first();
+  let me = if session.is_desktop() || session.contact_id == () { "" } else { at::bare(session.contact_id) };
+  if a == () || (!session.is_desktop() && (me == "" || at::bare(a.uploaded_by) != me)) { fail("No such upload"); }
+  if a.state != "pending" { fail(`This upload is already ${a.state}`); }
+  let r = at::finish(files, a.id);
+  if r.error != "" { fail(r.error); }
+  if r.needs_thumb {
+    try { actions.render_thumbnail(#{ id: a.id.to_string() }); } catch (e) { }
+  }
+  #{ state: r.state }

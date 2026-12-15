@@ -1,0 +1,43 @@
+# yaml-language-server: $schema=./page-schema-1.json
+# Stock per part and location (admin): shelves, reorder points, on hand, allocated to open work
+# orders, available, low. Counts, changes and transfers through the stock actions.
+# agents/chunks/10-parts/notes/inventory.md
+title: Stock
+body:
+  - kind: binder
+    name: stock
+    observe: part_stock
+    params:
+      allow_delete: false
+      default_sort: { column: part.number, direction: asc }
+      filter: [location, part, needs_reorder, active]
+      columns:
+        part.number: { label: Part, pin: true, width: 140 }
+        part.description: { label: Description, width: 200 }
+        location.name: { label: Location }
+        place_label: { label: Aisle / row / bin }
+        on_hand: { label: On hand }
+        allocated: { label: Allocated }
+        available: { label: Available, color: { danger: ["<0"] } }
+        part.unit:
+          label: Unit
+          labels: { each: Each, set: Set, pair: Pair, litre: L, metre: m, kg: kg, tube: Tube, box: Box }
+        reorder_point: { label: Reorder point }
+        max_quantity: { label: Max }
+        needs_reorder: { label: Low, color: { danger: [true] } }
+        suggested_order: { label: Suggested order }
+        active: { label: Active }
+      row_actions:
+        - label: Adjust stock
+          icon: SlidersHorizontal
+          primary: true
+          action: |
+            let f = actions.stock_form(row);
+            let r = actions.adjust_stock(#{ id: row.id, mode: f.mode, counted: f.counted, quantity: f.quantity, reason: f.reason, note: f.note });
+            toast(`On hand now ${r.on_hand}`);
+        - label: Transfer
+          icon: RefreshCw
+          action: |
+            let f = actions.transfer_form(row);
+            actions.transfer_stock(#{ id: row.id, to_location: f.to_location, quantity: f.quantity, note: f.note });
+            toast("Transferred");

@@ -1,0 +1,75 @@
+# yaml-language-server: $schema=./table-schema-1.json
+# R1 Operating costs (chunk 13, notes/costs.md): per vehicle with any cost in the period, fuel
+# and energy (fuel + charging), service (completed service entries), other (expenses), total,
+# distance (notes/common.md "Distance") and cost per km (empty under 1 km).
+# Args (strings, "" = no filter): from, to (YYYY-MM-DD, inclusive, UTC days; default the last
+# complete month), group (that group and its subgroups), vehicle. Read through run_report.
+# `vehicle` stays in the grain so the role rule narrows the rows for a group-limited manager.
+datasource: fleeto
+title: Operating costs
+columns:
+  id: { type: string, flags: [id] }
+  vehicle: { type: string, label: Vehicle id, references: { table: vehicle, kind: has_one, name: vehicle } }
+  vehicle_name: { type: string, label: Vehicle, flags: [title] }
+  group: { type: string, label: Group id, references: { table: vehicle_group, kind: has_one, name: group } }
+  group_name: { type: string, label: Group }
+  meter_unit: { type: string, label: Unit }
+  fuel_cost: { type: float, label: Fuel and energy, unit: { currency: "€" } }
+  service_cost: { type: float, label: Service, unit: { currency: "€" } }
+  other_cost: { type: float, label: Other, unit: { currency: "€" } }
+  total_cost: { type: float, label: Total, unit: { currency: "€" } }
+  distance: { type: float, label: Distance }
+  cost_per_km: { type: float, label: Cost per km, unit: { currency: "€" } }
+surreal:
+  rhai: |
+    // ---- shared by every report_* table (chunk 13 notes/common.md): period and filters ----
+    let day = |k| {
+      let s = args.get(k) ?? "";
+      if s == "" { return ""; }
+      let ok = s.len() == 10;
+      if ok { for i in 0..10 { let c = s.sub_string(i, 1); if i == 4 || i == 7 { if c != "-" { ok = false; } } else if !"0123456789".contains(c) { ok = false; } } }
+      if !ok { throw `${k}: "${s}" isn't a date (YYYY-MM-DD)`; }
+      s
+    };
+    let rid = |k| {
+      let s = args.get(k) ?? "";
+      for i in 0..s.len() { if !"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_:-".contains(s.sub_string(i, 1)) { throw `${k}: not a record id`; } }
+      s
+    };
+    let from = day.call("from");
+    let to = day.call("to");
+    let month = "time::group(time::now(), 'month')";
+    let p_from = if from == "" { `time::group(${month} - 1d, 'month')` } else { `d'${from}T00:00:00Z'` };
+    let p_to = if to == "" { month } else { `(d'${to}T00:00:00Z' + 1d)` };
+    let group = rid.call("group");
+    let vehicle = rid.call("vehicle");
+    // a vehicle (id and group expressions) in the asked group or its subgroups, and the asked vehicle
+    let vf = |v, g| `('${vehicle}' = '' OR <string> ${v} = '${vehicle}') AND ('${group}' = '' OR <string> ${g} = '${group}' OR string::starts_with(${g}.path ?? '', ((SELECT VALUE path FROM vehicle_group WHERE <string> id = '${group}')[0] ?? '~') + ' / '))`;
+    // ---- this report ----
+    let span = |col| `${col} >= $parent.pf AND ${col} < $parent.pt`;
+    let read = "SELECT VALUE ⟨value⟩ FROM meter_entry WHERE vehicle = $parent.vehicle AND void = false AND is_secondary = false";
+    let svc = `{ LET $rows = (SELECT tax_type AS tt, tax_value ?? 0 AS tv, discount_type AS dt, discount_value ?? 0 AS dv, math::sum((SELECT VALUE (labor_cost ?? 0) + (parts_cost ?? 0) FROM service_entry_line WHERE service_entry = $parent.id)) ?? 0 AS sub FROM service_entry WHERE vehicle = $parent.vehicle AND ${span.call("completed_at")}); RETURN { n: array::len($rows), cost: math::sum($rows.map(|$e| { LET $d = IF $e.dt = 'fixed' THEN $e.dv ELSE math::round($e.sub * $e.dv) / 100 END; RETURN $e.sub - $d + (IF $e.tt = 'fixed' THEN $e.tv ELSE math::round(($e.sub - $d) * $e.tv) / 100 END); })) ?? 0 }; }`;
+    let grid = surreal::select()
+      .from(surreal::expr(`(SELECT id AS vehicle, name AS vehicle_name, group, group.path ?? group.name AS group_name, meter_unit, ${p_from} AS pf, ${p_to} AS pt FROM vehicle WHERE ${vf.call("id", "group")})`))
+      .field("vehicle").field("vehicle_name").field("group").field("group_name").field("meter_unit")
+      .expression(surreal::expr(`(SELECT count() AS n, math::sum(total) AS c FROM fuel_entry WHERE vehicle = $parent.vehicle AND ${span.call("date")} GROUP ALL)[0]`).alias("fu"))
+      .expression(surreal::expr(`(SELECT count() AS n, math::sum(total) AS c FROM charging_entry WHERE vehicle = $parent.vehicle AND ${span.call("started_at")} GROUP ALL)[0]`).alias("ch"))
+      .expression(surreal::expr(`(SELECT count() AS n, math::sum(amount) AS c FROM expense_entry WHERE vehicle = $parent.vehicle AND ${span.call("date")} GROUP ALL)[0]`).alias("ex"))
+      .expression(surreal::expr(svc).alias("sv"))
+      .expression(surreal::expr(`(${read} AND ${span.call("date")} ORDER BY date DESC, ⟨value⟩ DESC LIMIT 1)[0]`).alias("d_end"))
+      .expression(surreal::expr(`(${read} AND date < $parent.pf ORDER BY date DESC, ⟨value⟩ DESC LIMIT 1)[0] ?? (${read} AND ${span.call("date")} ORDER BY date ASC, ⟨value⟩ ASC LIMIT 1)[0]`).alias("d_start"));
+    let fuel = "((fu.c ?? 0) + (ch.c ?? 0))";
+    let total = `(${fuel} + sv.cost + (ex.c ?? 0))`;
+    let dist = "(IF d_end != NONE AND d_start != NONE THEN d_end - d_start ELSE 0 END)";
+    surreal::select()
+      .from(grid.subquery())
+      .expression(surreal::fx("type::record", [surreal::expr("'report_operating_cost'"), surreal::expr("<string> vehicle")]).alias("id"))
+      .field("vehicle").field("vehicle_name").field("group").field("group_name").field("meter_unit")
+      .expression(surreal::expr(fuel).alias("fuel_cost"))
+      .expression(surreal::expr("sv.cost").alias("service_cost"))
+      .expression(surreal::expr("ex.c ?? 0").alias("other_cost"))
+      .expression(surreal::expr(total).alias("total_cost"))
+      .expression(surreal::expr(dist).alias("distance"))
+      .expression(surreal::expr(`IF ${dist} >= 1 THEN ${total} / ${dist} END`).alias("cost_per_km"))
+      .where(surreal::expr("(fu.n ?? 0) + (ch.n ?? 0) + (ex.n ?? 0) + sv.n > 0"))
+      .order_by(surreal::ident("vehicle_name"), "asc")

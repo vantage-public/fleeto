@@ -1,0 +1,82 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# Books in what arrived for an ordered purchase order, fully or partly: one "Purchase order"
+# journal entry per part received, at the order's ship-to location (its stock row made when
+# missing); the part's unit cost becomes the price paid. The order becomes Received when
+# nothing is left to receive, else Partly received. `lines` names parts and quantities; without
+# it everything still open arrives. Admin, manager, technician.
+# agents/chunks/10-parts/notes/purchase-orders.md
+kind: script
+table: purchase_order
+label: Receive
+icon: CircleCheck
+when: 'row.status == "ordered" || row.status == "partial"'
+atomic: true
+params:
+  id: { type: string, required: false }
+  # [{ part, quantity }]; omitted = everything still open
+  lines: { type: array, required: false, label: Lines }
+  note: { type: string, required: false, label: Note }
+returns:
+  status: { type: string }
+body: |
+  import "parts" as pt;
+  if !(session.is_desktop() || ["admin", "manager", "technician"].contains(session.role)) {
+    fail(`Your role (${session.role}) can't receive parts`);
+  }
+  let t = #{ parts: table("part"), stocks: table("part_stock"), locations: table("part_location"),
+             journal: table("inventory_entry"), notifications: table("notification"), contacts: table("contact") };
+  let pos = table("purchase_order");
+  let lines_t = table("purchase_order_line");
+  let po = if is_def_var("row") { row } else { pt::find(pos, args.id) };
+  if po == () { fail("That purchase order doesn't exist"); }
+  let label = pt::po_label(po);
+  if po.status == "draft" { fail(`Order ${label} before receiving it`); }
+  if !["ordered", "partial"].contains(po.status) { fail(`${label} is ${po.status}`); }
+  let actor = if session.contact_id == () || session.contact_id == "" { () } else { session.contact_id };
+  let lines = lines_t.where("purchase_order", po.id).sort("position", "asc").list();
+  // what to receive: #{ line, part, quantity }
+  let todo = [];
+  if args.lines == () || args.lines.len() == 0 {
+    for l in lines {
+      let open = (pt::num(l.quantity) ?? 0.0) - pt::received_of(t.journal, l.id);
+      if open > 0.0005 { todo.push(#{ line: l, quantity: open }); }
+    }
+    if todo.len() == 0 { fail(`Nothing is left to receive on ${label}`); }
+  } else {
+    for x in args.lines {
+      let q = pt::num(x.quantity);
+      if q == () || q == 0.0 { continue; }
+      if q < 0.0 { fail("Enter a quantity above 0"); }
+      let l = ();
+      for c in lines { if pt::same(c.part, x.part) { l = c; } }
+      if l == () { fail(`That part isn't on ${label}`); }
+      let p = pt::find(t.parts, l.part);
+      let open = (pt::num(l.quantity) ?? 0.0) - pt::received_of(t.journal, l.id);
+      if q > open + 0.0005 { fail(`Only ${pt::qty(open, p.unit)} of ${p.number} are still to receive`); }
+      todo.push(#{ line: l, quantity: q });
+    }
+    if todo.len() == 0 { fail("Enter a quantity above 0"); }
+  }
+  let note = if pt::blank(args.note) { label } else { `${label}: ${args.note}` };
+  for x in todo {
+    let l = x.line;
+    let target = pt::ensure_stock(t, l.part, po.location);
+    if target.error != "" { fail(target.error); }
+    let r = pt::post_entry(t, target.stock, x.quantity, "purchase_order", #{ reason: "inventory_reason:received",
+      unit_cost: l.unit_cost, purchase_order: po.id, purchase_order_line: l.id, note: note }, actor);
+    if r.error != "" { fail(r.error); }
+    // touch the line so open pages refresh its received / open quantities
+    lines_t.patch(l.id, #{ updated_at: now() });
+    // the last price paid becomes the part's unit cost
+    if l.unit_cost != () { t.parts.patch(l.part, #{ unit_cost: l.unit_cost }); }
+  }
+  let left = 0.0;
+  for l in lines {
+    let open = (pt::num(l.quantity) ?? 0.0) - pt::received_of(t.journal, l.id);
+    if open > 0.0005 { left += open; }
+  }
+  let status = if left > 0.0 { "partial" } else { "received" };
+  let p = #{ status: status };
+  if status == "received" { p.received_at = now(); }
+  pos.patch(po.id, p);
+  #{ status: status }

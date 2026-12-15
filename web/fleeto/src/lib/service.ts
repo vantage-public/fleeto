@@ -57,6 +57,8 @@ export const NOTIFICATION_KIND: Record<string, string> = {
   renewal_overdue: "Renewal overdue",
   inspection_due_soon: "Inspection due",
   inspection_overdue: "Inspection overdue",
+  // chunk 10
+  part_low_stock: "Low stock",
 };
 
 export type Unit = "days" | "weeks" | "months" | "years";

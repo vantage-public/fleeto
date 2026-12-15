@@ -1,0 +1,60 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# Counts or changes the stock of a part at one location: a count records the difference to what
+# the journal says (reason "Checked Inventory" unless another is given); a change adds or removes
+# a quantity with a reason (receiving without a purchase order is a change with reason
+# Received). One journal entry through lib/parts.rhai post_entry, which refuses a balance below
+# zero and tells admins and managers when the stock falls to its reorder point.
+# Admin, manager, technician. agents/chunks/10-parts/notes/inventory.md
+kind: script
+table: part_stock
+label: Adjust stock
+icon: SlidersHorizontal
+atomic: true
+params:
+  id: { type: string, required: false }
+  # count (default): the counted quantity; change: a signed quantity and a reason
+  mode: { type: string, required: false, label: Mode }
+  counted: { type: float, required: false, label: Counted }
+  quantity: { type: float, required: false, label: "Quantity (+ in, − out)" }
+  reason: { type: string, required: false, label: Reason }
+  unit_cost: { type: float, required: false, label: Unit cost }
+  note: { type: string, required: false, label: Note }
+returns:
+  entry: { type: string }
+  on_hand: { type: float }
+body: |
+  import "parts" as pt;
+  if !(session.is_desktop() || ["admin", "manager", "technician"].contains(session.role)) {
+    fail(`Your role (${session.role}) can't change stock`);
+  }
+  let t = #{ parts: table("part"), stocks: table("part_stock"), locations: table("part_location"),
+             journal: table("inventory_entry"), notifications: table("notification"), contacts: table("contact") };
+  let s = if is_def_var("row") { row } else { pt::find(t.stocks, args.id) };
+  if s == () { fail("That stock row doesn't exist"); }
+  let p = pt::find(t.parts, s.part);
+  let actor = if session.contact_id == () || session.contact_id == "" { () } else { session.contact_id };
+  let mode = if pt::blank(args.mode) { "count" } else { args.mode };
+  let q = 0.0;
+  let kind = "";
+  let reason = args.reason;
+  if mode == "count" {
+    let counted = pt::num(args.counted);
+    if counted == () || counted < 0.0 { fail("Enter the counted quantity (0 or more)"); }
+    let before = pt::on_hand(t.journal, s.id);
+    q = counted - before;
+    if q.abs() < 0.0005 { fail(`The count matches the stock (${pt::qty(before, p.unit)}); nothing to record`); }
+    kind = "count";
+    if pt::blank(reason) { reason = "inventory_reason:checked"; }
+  } else if mode == "change" {
+    q = pt::num(args.quantity);
+    if q == () || q == 0.0 { fail("Enter a quantity other than 0"); }
+    if pt::blank(reason) { fail("Pick a reason"); }
+    kind = "adjustment";
+  } else {
+    fail("Count the stock or add / remove a quantity");
+  }
+  if pt::find(table("inventory_reason"), reason) == () { fail("That reason doesn't exist"); }
+  let r = pt::post_entry(t, s.id, q, kind, #{ reason: reason, unit_cost: pt::num(args.unit_cost) ?? pt::num(p.unit_cost),
+                                            note: if pt::blank(args.note) { () } else { args.note } }, actor);
+  if r.error != "" { fail(r.error); }
+  #{ entry: r.entry, on_hand: r.on_hand }

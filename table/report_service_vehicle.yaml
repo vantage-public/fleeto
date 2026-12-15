@@ -1,0 +1,66 @@
+# yaml-language-server: $schema=./table-schema-1.json
+# R7 Service by vehicle (chunk 13, notes/service.md): per vehicle with a service entry completed
+# in the period: entries, their task lines, labour, parts, tax and total (lib/service.rhai
+# totals()), and the last service of all time.
+# Args: from, to, group, vehicle. `vehicle` stays in the grain for the role rule.
+datasource: fleeto
+title: Service by vehicle
+columns:
+  id: { type: string, flags: [id] }
+  vehicle: { type: string, label: Vehicle id, references: { table: vehicle, kind: has_one, name: vehicle } }
+  vehicle_name: { type: string, label: Vehicle, flags: [title] }
+  group: { type: string, label: Group id, references: { table: vehicle_group, kind: has_one, name: group } }
+  group_name: { type: string, label: Group }
+  vehicle_type_name: { type: string, label: Type }
+  status_name: { type: string, label: Status }
+  entries: { type: int, label: Entries }
+  tasks: { type: int, label: Tasks }
+  labor: { type: float, label: Labour, unit: { currency: "€" } }
+  parts: { type: float, label: Parts, unit: { currency: "€" } }
+  tax: { type: float, label: Tax, unit: { currency: "€" } }
+  total: { type: float, label: Total, unit: { currency: "€" } }
+  last_service: { type: timestamp, label: Last service, time_precision: minutes }
+surreal:
+  rhai: |
+    // ---- shared by every report_* table (chunk 13 notes/common.md): period and filters ----
+    let day = |k| {
+      let s = args.get(k) ?? "";
+      if s == "" { return ""; }
+      let ok = s.len() == 10;
+      if ok { for i in 0..10 { let c = s.sub_string(i, 1); if i == 4 || i == 7 { if c != "-" { ok = false; } } else if !"0123456789".contains(c) { ok = false; } } }
+      if !ok { throw `${k}: "${s}" isn't a date (YYYY-MM-DD)`; }
+      s
+    };
+    let rid = |k| {
+      let s = args.get(k) ?? "";
+      for i in 0..s.len() { if !"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_:-".contains(s.sub_string(i, 1)) { throw `${k}: not a record id`; } }
+      s
+    };
+    let from = day.call("from");
+    let to = day.call("to");
+    let month = "time::group(time::now(), 'month')";
+    let p_from = if from == "" { `time::group(${month} - 1d, 'month')` } else { `d'${from}T00:00:00Z'` };
+    let p_to = if to == "" { month } else { `(d'${to}T00:00:00Z' + 1d)` };
+    let group = rid.call("group");
+    let vehicle = rid.call("vehicle");
+    let vf = |v, g| `('${vehicle}' = '' OR <string> ${v} = '${vehicle}') AND ('${group}' = '' OR <string> ${g} = '${group}' OR string::starts_with(${g}.path ?? '', ((SELECT VALUE path FROM vehicle_group WHERE <string> id = '${group}')[0] ?? '~') + ' / '))`;
+    // ---- this report ----
+    let svc = "{ LET $rows = (SELECT tax_type AS tt, tax_value ?? 0 AS tv, discount_type AS dt, discount_value ?? 0 AS dv, math::sum((SELECT VALUE labor_cost ?? 0 FROM service_entry_line WHERE service_entry = $parent.id)) ?? 0 AS l, math::sum((SELECT VALUE parts_cost ?? 0 FROM service_entry_line WHERE service_entry = $parent.id)) ?? 0 AS p, count((SELECT VALUE id FROM service_entry_line WHERE service_entry = $parent.id)) AS k FROM service_entry WHERE vehicle = $parent.vehicle AND completed_at >= $parent.pf AND completed_at < $parent.pt); LET $m = $rows.map(|$e| { LET $d = IF $e.dt = 'fixed' THEN $e.dv ELSE math::round(($e.l + $e.p) * $e.dv) / 100 END; LET $x = IF $e.tt = 'fixed' THEN $e.tv ELSE math::round(($e.l + $e.p - $d) * $e.tv) / 100 END; RETURN { tax: $x, total: $e.l + $e.p - $d + $x }; }); RETURN { n: array::len($rows), tasks: math::sum($rows.k) ?? 0, labor: math::sum($rows.l) ?? 0, parts: math::sum($rows.p) ?? 0, tax: math::sum($m.tax) ?? 0, total: math::sum($m.total) ?? 0 }; }";
+    let grid = surreal::select()
+      .from(surreal::expr(`(SELECT id AS vehicle, name AS vehicle_name, group, group.path ?? group.name AS group_name, vehicle_type.name AS vehicle_type_name, status.name AS status_name, ${p_from} AS pf, ${p_to} AS pt FROM vehicle WHERE ${vf.call("id", "group")})`))
+      .field("vehicle").field("vehicle_name").field("group").field("group_name").field("vehicle_type_name").field("status_name")
+      .expression(surreal::expr(svc).alias("s"))
+      .expression(surreal::expr("(SELECT VALUE completed_at FROM service_entry WHERE vehicle = $parent.vehicle ORDER BY completed_at DESC LIMIT 1)[0]").alias("last_service"));
+    surreal::select()
+      .from(grid.subquery())
+      .expression(surreal::fx("type::record", [surreal::expr("'report_service_vehicle'"), surreal::expr("<string> vehicle")]).alias("id"))
+      .field("vehicle").field("vehicle_name").field("group").field("group_name").field("vehicle_type_name").field("status_name")
+      .expression(surreal::expr("s.n").alias("entries"))
+      .expression(surreal::expr("s.tasks").alias("tasks"))
+      .expression(surreal::expr("s.labor").alias("labor"))
+      .expression(surreal::expr("s.parts").alias("parts"))
+      .expression(surreal::expr("s.tax").alias("tax"))
+      .expression(surreal::expr("s.total").alias("total"))
+      .field("last_service")
+      .where(surreal::expr("s.n > 0"))
+      .order_by(surreal::ident("vehicle_name"), "asc")

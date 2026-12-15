@@ -1,0 +1,65 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# The first of three calls for a file from a browser or phone: checks the record (it must exist
+# and be readable by the caller, and the caller's role must be allowed to add files there), the
+# size (up to 20 MB) and the type, writes a `pending` attachment row and returns a signed PUT URL
+# for its bytes (sign_attachment_upload). The browser then PUTs the file and calls
+# confirm_attachment_upload. A refused signature removes the row again (actions can't be called
+# inside an atomic run). agents/chunks/11-documents/notes/attachments.md
+kind: script
+label: Upload file
+icon: Upload
+params:
+  subject: { type: string, label: Attach to }
+  name: { type: string, label: File name }
+  content_type: { type: string, label: File type }
+  size: { type: int, label: Size (bytes) }
+  description: { type: string, required: false, label: Description }
+returns:
+  id: { type: string }
+  put_url: { type: string }
+  method: { type: string }
+  headers: { type: object }
+body: |
+  import "attachment" as at;
+  let role = if session.is_desktop() { "admin" } else { session.role };
+  if !["admin", "manager", "technician", "driver"].contains(role) { fail("This sign-in has no role"); }
+  let sc = at::subject_column(args.subject);
+  if sc.error != "" { fail(sc.error); }
+  let col = sc.column;
+  let words = col;
+  words.replace("_", " ");
+  // who may add files where (reads are the role rule's; this is about adding)
+  let allowed = switch role {
+    "technician" => at::subjects().filter(|c| c != "contact"),
+    "driver" => ["vehicle", "issue", "fuel_entry", "charging_entry", "inspection"],
+    _ => at::subjects()
+  };
+  if !allowed.contains(col) { fail(`Your role (${role}) can't add files to ${words}s`); }
+  let subject = at::find(table(col), args.subject);
+  if subject == () { fail(`No such ${words}`); }
+  let size = args.size;
+  if size == () || size <= 0 { fail("The file is empty"); }
+  if size > at::max_size() { fail("Files up to 20 MB"); }
+  let ct = if args.content_type == () { "" } else { args.content_type.to_lower() };
+  if !at::accepted_types().contains(ct) {
+    fail("This file type isn't accepted. Use a photo, a PDF, an Office document or a text file.");
+  }
+  let name = if at::blank(args.name) { "file" } else { args.name.to_string() };
+  name.trim();
+  if name.len() > 200 { name = name.sub_string(0, 200); }
+  let row = #{ name: name, content_type: ct, size: size, state: "pending", uploaded_at: now(), source: "fleeto" };
+  row[col] = subject.id;
+  if !at::blank(args.description) { row.description = args.description; }
+  if session.contact_id != () && session.contact_id != "" { row.uploaded_by = session.contact_id; }
+  let p = at::prepare(table(col), row);
+  if p.error != "" { fail(p.error); }
+  let id = table("attachment").insert(p.row);
+  let put = ();
+  try {
+    put = actions.sign_attachment_upload(#{ id: id.to_string(), content_type: ct, size: size });
+  } catch (e) {
+    // no signed URL, no upload: leave no pending row behind
+    table("attachment").delete(id);
+    fail(if type_of(e) == "map" && e.message != () { e.message } else { e.to_string() });
+  }
+  #{ id: id.to_string(), put_url: put.url, method: put.method ?? "PUT", headers: put.headers }

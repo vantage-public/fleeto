@@ -19,6 +19,7 @@ import { Button } from "@/components/ui/button";
 import { Badge, Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { RenewalOverdueBadge, SubjectRenewals } from "./Renewals";
+import { AttachmentsPanel } from "@/components/AttachmentsPanel";
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -115,7 +116,7 @@ export const ContactProfile = observer(() => {
         </p>
       )}
       <div className="mb-4 flex flex-col gap-4 sm:flex-row sm:items-center">
-        <PersonMark name={r.name} size="lg" />
+        <PersonMark name={r.name} photo={r.photo} size="lg" />
         <div className="min-w-0 flex-1">
           <h1 className="flex flex-wrap items-center gap-2 text-xl font-semibold">
             {r.name}
@@ -156,7 +157,13 @@ export const ContactProfile = observer(() => {
           <TabsTrigger value="renewals">
             Renewals <RenewalOverdueBadge kind="contact" id={c.id} />
           </TabsTrigger>
+          <TabsTrigger value="files">Photos & documents</TabsTrigger>
         </TabsList>
+        <TabsContent value="files" className="pt-4">
+          <Card>
+            <AttachmentsPanel subject="contact" id={c.id} bare />
+          </Card>
+        </TabsContent>
         <TabsContent value="renewals" className="pt-4">
           <Card>
             {manage && (

@@ -1,0 +1,11 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# The desktop's "Add line" dialog on a draft purchase order.
+kind: form
+dialog:
+  title: "Add a part to PO-${row.number}"
+  confirm_label: Add
+form:
+  fields:
+    - { name: part, widget: dropdown, references: part, label: Part }
+    - { name: quantity, type: float, label: Quantity }
+    - { name: unit_cost, type: float, label: Unit cost, required: false }

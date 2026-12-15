@@ -1,0 +1,22 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# Deletes a file with its bytes. Admins and managers any file they can see; everyone else their
+# own uploads. Deleting a record's main photo leaves it without a picture (initials again).
+# agents/chunks/11-documents/notes/attachments.md
+kind: script
+table: attachment
+label: Delete file
+icon: Trash2
+params:
+  id: { type: string, required: false }
+returns:
+  deleted: { type: string }
+body: |
+  import "attachment" as at;
+  let files = table("attachment");
+  let a = if is_def_var("row") { row } else { files.where("id", args.id).first() };
+  if a == () { fail("No such file"); }
+  let role = if session.is_desktop() { "admin" } else { session.role };
+  let me = if session.is_desktop() || session.contact_id == () { "" } else { at::bare(session.contact_id) };
+  if !at::may_change(a, role, me) { fail(`Your role (${role}) can only delete files you uploaded`); }
+  files.delete(a.id);
+  #{ deleted: a.id.to_string() }

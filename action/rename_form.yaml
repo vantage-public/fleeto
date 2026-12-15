@@ -1,0 +1,10 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# The desktop's "Rename" dialog (rename_attachment).
+kind: form
+dialog:
+  title: "Rename ${row.name}"
+  confirm_label: Save
+form:
+  fields:
+    - { name: name, type: string, label: Name, default: "${row.name}" }
+    - { name: description, type: string, label: Description, required: false, multiline: true }

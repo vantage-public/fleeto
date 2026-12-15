@@ -1,0 +1,25 @@
+# yaml-language-server: $schema=./table-schema-1.json
+# One ImageMagick run: read with where("input", a).where("output", b), both a run's temp files
+# (save_to_file copies). Used by render_thumbnail only; never in the API.
+datasource: magick
+title: Thumbnail run
+columns:
+  id: { type: string, flags: [id] }
+  input: { type: string }
+  output: { type: string }
+cmd:
+  rhai: |
+    let input = ();
+    let output = ();
+    for c in conditions {
+      if c.field == "input" { input = c.value; }
+      if c.field == "output" { output = c.value; }
+    }
+    if input == () || output == () { return []; }
+    // Only files a run made: never any other host path.
+    for p in [input, output] {
+      if !p.contains("/vantage-run-") || p.contains("..") { throw `not a run's temp file: ${p}`; }
+    }
+    let out = run([input, output]);
+    if out.exit_code != 0 { throw out.stderr; }
+    [#{ id: output, input: input, output: output }]

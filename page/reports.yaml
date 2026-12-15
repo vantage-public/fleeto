@@ -1,0 +1,203 @@
+# yaml-language-server: $schema=./page-schema-1.json
+# The ten standard reports (chunk 13, notes/common.md "Desktop"), for the admin to check numbers:
+# pick a report and a period; each grid reads its report_* query table with the period as args
+# (empty = the last complete month). Web users open reports through run_report.
+title: Reports
+state:
+  from: ""
+  to: ""
+body:
+  - kind: row
+    children:
+      - kind: select
+        name: report
+        params:
+          label: Report
+          default: R1 Operating costs
+          options:
+            - R1 Operating costs
+            - R2 Cost trend
+            - R3 Expenses by type
+            - R4 Fuel summary
+            - R5 Utilisation
+            - R6 Service history
+            - R7 Service by vehicle
+            - R8 Service reminder compliance
+            - R9 Issues summary
+            - R10 Inspections by vehicle
+            - R10 Inspection failures
+      - kind: label
+        params:
+          text: '${ if state.from == "" && state.to == "" { "Period: last complete month" } else { "Period: " + state.from + " to " + state.to } }'
+          icon: CalendarDays
+      - kind: button
+        params:
+          label: Period…
+          icon: CalendarDays
+          action: |
+            let f = actions.report_period_form(#{});
+            state.from = f.from ?? "";
+            state.to = f.to ?? "";
+      - kind: button
+        params:
+          label: Last month
+          action: |
+            state.from = "";
+            state.to = "";
+  - kind: grid
+    when: 'report.value == "R1 Operating costs"'
+    observe: { script: 'scenery("report_operating_cost").args(#{ from: state.from, to: state.to })' }
+    params:
+      columns:
+        vehicle_name: { label: Vehicle, pin: true }
+        group_name: { label: Group }
+        fuel_cost: { label: Fuel and energy }
+        service_cost: { label: Service }
+        other_cost: { label: Other }
+        total_cost: { label: Total }
+        distance: { label: Distance (km) }
+        cost_per_km: { label: Cost per km }
+  - kind: grid
+    when: 'report.value == "R2 Cost trend"'
+    observe: { script: 'scenery("vehicle_cost_month").args(#{ from: state.from, to: state.to })' }
+    params:
+      columns:
+        vehicle_name: { label: Vehicle, pin: true }
+        month: { label: Month }
+        fuel_cost: { label: Fuel }
+        charging_cost: { label: Charging }
+        service_cost: { label: Service }
+        expense_cost: { label: Other }
+        total_cost: { label: Total }
+        distance: { label: Distance (km) }
+        cost_per_km: { label: Cost per km }
+  - kind: grid
+    when: 'report.value == "R3 Expenses by type"'
+    observe: { script: 'scenery("report_expense_type").args(#{ from: state.from, to: state.to })' }
+    params:
+      columns:
+        expense_type_name: { label: Expense type, pin: true }
+        group_name: { label: Group }
+        entries: { label: Entries }
+        vehicles: { label: Vehicles }
+        amount: { label: Amount }
+  - kind: grid
+    when: 'report.value == "R4 Fuel summary"'
+    observe: { script: 'scenery("report_fuel").args(#{ from: state.from, to: state.to })' }
+    params:
+      columns:
+        vehicle_name: { label: Vehicle, pin: true }
+        group_name: { label: Group }
+        fill_ups: { label: Fill-ups }
+        litres: { label: Litres }
+        fuel_cost: { label: Fuel cost }
+        price_per_litre: { label: Price/L }
+        economy_distance: { label: Distance (full tanks) }
+        economy: { label: L/100 km }
+        cost_per_km: { label: Fuel cost per km }
+        last_fill: { label: Last fill-up }
+  - kind: grid
+    when: 'report.value == "R5 Utilisation"'
+    observe: { script: 'scenery("report_utilisation").args(#{ from: state.from, to: state.to })' }
+    params:
+      columns:
+        vehicle_name: { label: Vehicle, pin: true }
+        group_name: { label: Group }
+        start_value: { label: Start }
+        start_date: { label: Start date }
+        end_value: { label: End }
+        end_date: { label: End date }
+        distance: { label: Distance }
+        days: { label: Days }
+        per_day: { label: Per day }
+        readings: { label: Readings }
+        meter_unit: { label: Unit }
+  - kind: grid
+    when: 'report.value == "R6 Service history"'
+    observe: { script: 'scenery("report_service_history").args(#{ from: state.from, to: state.to })' }
+    params:
+      columns:
+        completed_at: { label: Completed, pin: true }
+        vehicle_name: { label: Vehicle }
+        group_name: { label: Group }
+        meter: { label: Odometer }
+        vendor_name: { label: Vendor }
+        task_names: { label: Tasks, width: 280 }
+        issues_resolved: { label: Issues resolved, width: 220 }
+        labor_subtotal: { label: Labour }
+        parts_subtotal: { label: Parts }
+        tax_amount: { label: Tax }
+        total: { label: Total }
+        work_order_number: { label: Work order }
+  - kind: grid
+    when: 'report.value == "R7 Service by vehicle"'
+    observe: { script: 'scenery("report_service_vehicle").args(#{ from: state.from, to: state.to })' }
+    params:
+      columns:
+        vehicle_name: { label: Vehicle, pin: true }
+        group_name: { label: Group }
+        vehicle_type_name: { label: Type }
+        status_name: { label: Status }
+        last_service: { label: Last service }
+        entries: { label: Entries }
+        tasks: { label: Tasks }
+        labor: { label: Labour }
+        parts: { label: Parts }
+        tax: { label: Tax }
+        total: { label: Total }
+  - kind: grid
+    when: 'report.value == "R8 Service reminder compliance"'
+    observe: { script: 'scenery("report_reminder_compliance").args(#{ from: state.from, to: state.to })' }
+    params:
+      columns:
+        vehicle_name: { label: Vehicle, pin: true }
+        group_name: { label: Group }
+        month: { label: Month }
+        completed: { label: Completed }
+        on_time: { label: On time }
+        late: { label: Late }
+        compliance: { label: Compliance (0–1) }
+  - kind: grid
+    when: 'report.value == "R9 Issues summary"'
+    observe: { script: 'scenery("report_issues").args(#{ from: state.from, to: state.to })' }
+    params:
+      columns:
+        vehicle_name: { label: Vehicle, pin: true }
+        group_name: { label: Group }
+        reported: { label: Reported }
+        resolved: { label: Resolved }
+        closed: { label: Closed }
+        open_now: { label: Open now }
+        overdue_now: { label: Overdue now }
+        avg_hours_to_resolve: { label: Avg hours to resolve }
+        from_inspections: { label: From inspections }
+  - kind: grid
+    when: 'report.value == "R10 Inspections by vehicle"'
+    observe: { script: 'scenery("report_inspections").args(#{ from: state.from, to: state.to })' }
+    params:
+      columns:
+        vehicle_name: { label: Vehicle, pin: true }
+        group_name: { label: Group }
+        submissions: { label: Submissions }
+        forms: { label: Forms }
+        with_failures: { label: With failures }
+        failed_items: { label: Failed items }
+        avg_duration_s: { label: Avg duration (s) }
+        last_submitted: { label: Last submitted }
+  - kind: grid
+    when: 'report.value == "R10 Inspection failures"'
+    observe: { script: 'scenery("report_inspection_failures").args(#{ from: state.from, to: state.to })' }
+    params:
+      columns:
+        submitted_at: { label: Submitted, pin: true }
+        vehicle_name: { label: Vehicle }
+        group_name: { label: Group }
+        form_title: { label: Form }
+        item: { label: Item, width: 220 }
+        value_text: { label: Answer }
+        remark: { label: Remark, width: 220 }
+        failure_status:
+          label: Status
+          labels: { needs_action: Needs action, open_issue: Open issue, acknowledged: Acknowledged, resolved: Resolved }
+          color: { danger: [needs_action], warning: [open_issue], muted: [acknowledged], success: [resolved] }
+        issue_number: { label: Issue }

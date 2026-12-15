@@ -15,6 +15,7 @@ import { ErrorNote, Loading, PageHeader, QuickFilter } from "@/components/fleet"
 import { FuelTable, fuelTotals } from "@/components/FuelTable";
 import { FuelEntryForm, emptyFuel, fuelArgs, type FuelValues, type VehicleOption } from "@/components/FuelEntryForm";
 import { Timeline } from "@/components/Timeline";
+import { AttachmentsPanel } from "@/components/AttachmentsPanel";
 import { Button } from "@/components/ui/button";
 import { Badge, Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 
@@ -269,6 +270,7 @@ export const FuelEntryPage = observer(() => {
               {f.source === "fleetio" && <div className="text-xs text-muted-foreground">Imported from Fleetio</div>}
             </CardContent>
           </Card>
+          <AttachmentsPanel subject="fuel_entry" id={id} />
         </div>
         <Card>
           <CardHeader>

@@ -19,6 +19,28 @@ columns:
   quantity: { type: float, label: Hours or quantity, flags: [mandatory] }
   unit_cost: { type: float, label: Rate or unit cost, unit: { currency: "€" } }
   amount: { type: float, label: Amount, unit: { currency: "€" } }
+  # chunk 10: the part, the stock row it comes from (none = a direct purchase that moves no
+  # stock), and whether completion took it out (the journal entry that did)
+  part: { type: string, references: { table: part, kind: has_one, name: part } }
+  part.number: { type: string, label: Part }
+  part.unit: { type: string, label: Unit }
+  stock: { type: string, label: From, references: { table: part_stock, kind: has_one, name: stock } }
+  location_name:
+    type: string
+    label: From location
+    expr: 'surreal::expr("stock.location.name")'
+  consumed: { type: bool, label: Taken out, default: false }
+  inventory_entry: { type: string, label: Journal entry, references: { table: inventory_entry, kind: has_one, name: inventory_entry } }
+  work_order.number: { type: int, label: Work order number }
+  vehicle_name:
+    type: string
+    label: Vehicle
+    expr: 'surreal::expr("work_order.vehicle.name")'
+  wo_completed:
+    type: bool
+    label: Work order completed
+    expr: 'surreal::expr("work_order.status.is_completed = true")'
+  work_order.issued_at: { type: timestamp, label: Issued }
   source: { type: string, enum: [fleeto, fleetio], default: fleeto }
   fleetio_id: { type: int, label: Fleetio ID }
   fleetio_synced_at: { type: timestamp, label: Synced from Fleetio, time_precision: minutes }
@@ -29,6 +51,7 @@ hook:
     import "stamp" as s;
     import "service" as sv;
     if record.kind == () { record.kind = "labor"; }
+    if record.consumed == () { record.consumed = false; }
     // Fleetio's own amounts (fractions of an hour at a rate) are kept unrounded on import, so
     // the line adds up as Fleetio added it
     if record.quantity != () && record.unit_cost != () && (record.source != "fleetio" || record.amount == ()) {

@@ -35,11 +35,11 @@ fn notify(t, n) {
     if c == () || c.archived_at != () { return false; }
     let subject = if n.issue != () { n.issue } else if n.work_order != () { n.work_order }
                   else if n.renewal != () { n.renewal } else if n.inspection_schedule != () { n.inspection_schedule }
-                  else { n.service_reminder };
+                  else if n.part_stock != () { n.part_stock } else { n.service_reminder };
     let key = `${n.kind}:${bare(subject)}:${bare(n.recipient)}:${today().to_date_string()}`;
     if t.notifications.where("dedup_key", key).count() > 0 { return false; }
     let row = #{ recipient: c.id, kind: n.kind, title: n.title, dedup_key: key, created_at: now(), attempts: 0 };
-    for k in ["message", "link", "vehicle", "issue", "work_order", "service_reminder", "renewal", "inspection_schedule"] {
+    for k in ["message", "link", "vehicle", "issue", "work_order", "service_reminder", "renewal", "inspection_schedule", "part_stock"] {
         if n[k] != () && n[k] != "" { row[k] = n[k]; }
     }
     if n.scheduled != true && n.actor != () && n.actor != "" { row.actor = n.actor; }
@@ -127,6 +127,19 @@ fn recipients_for_contact(t, contact_id) {
         if seen.contains(k) { continue; }
         seen[k] = true;
         out.push(u.contact);
+    }
+    out
+}
+
+// chunk 10: the people told about parts running low: contacts with an active admin or manager
+// sign-in (parts belong to the company, so no group limit). Read through contact.user_role (an
+// expression over app_user): a signed-in person's action can't open app_user itself.
+// `contacts`: the contact table.
+fn recipients_for_parts(contacts) {
+    let out = [];
+    for c in contacts.where("user_role", "in", ["admin", "manager"]).list() {
+        if c.archived_at != () { continue; }
+        out.push(c.id);
     }
     out
 }

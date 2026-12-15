@@ -1,0 +1,26 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# Copies an imported inspection answer's photo or signature from Fleetio's CDN into
+# inspection_answer.file and forgets Fleetio's URL (chunk 09's answers kept the URL until chunk
+# 11). Run by workflow/download_answer_photos.yaml. Admin only.
+# agents/chunks/11-documents/notes/attachment-import.md
+kind: script
+table: inspection_answer
+label: Download photo from Fleetio
+icon: Download
+params:
+  id: { type: string, required: false }
+returns:
+  size: { type: int }
+body: |
+  if !(session.is_desktop() || session.role == "admin") { fail("Only an admin can import from Fleetio"); }
+  let answers = table("inspection_answer");
+  let a = answers.where("id", if is_def_var("row") { row.id } else { args.id }).first();
+  if a == () { fail("No such answer"); }
+  if a.fleetio_file_url == () || a.fleetio_file_url == "" { return #{ size: 0 }; }
+  let path = table("file_scratch").action("save_to_file", #{ id: "file_scratch:blank", column: "file" });
+  let got = table("fleetio_file").where("url", a.fleetio_file_url).where("output", path).list();
+  let ct = if got.len() > 0 && got[0].file_mime_type != () { got[0].file_mime_type } else { "image/jpeg" };
+  if a.has_file == true { answers.patch(a.id, #{ file: () }); }
+  let stored = answers.action("put_file", #{ id: a.id, column: "file", path: path });
+  answers.patch(a.id, #{ file_type: ct, fleetio_file_url: () });
+  #{ size: stored.size }

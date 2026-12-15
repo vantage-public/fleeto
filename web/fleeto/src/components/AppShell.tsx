@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, NavLink, useNavigate } from "react-router";
 import { observer, useCollection } from "@vantage-ui/client/react";
-import { Bell, ChevronDown, CircleAlert, ClipboardCheck, Database, Fuel, Gauge, LogOut, MapPin, Menu, Search, Settings, Store, Truck, Users, Wrench, X } from "lucide-react";
+import { Bell, ChevronDown, CircleAlert, ClipboardCheck, Database, FileText, Fuel, Gauge, LogOut, MapPin, Menu, Package, Search, Settings, Store, Truck, Users, Wrench, X } from "lucide-react";
 import { BellButton, NotificationList } from "./Reminders";
 import { useMyNotifications, useOpenNotification } from "@/pages/Reminders";
 import { cn } from "@/lib/utils";
@@ -91,10 +91,22 @@ export const NAV: NavSection[] = [
       { to: "/service-programs", label: "Service Programs", roles: ["admin", "manager"] },
     ],
   },
+  // chunk 10: drivers see no parts at all
+  {
+    label: "Parts",
+    icon: Package,
+    items: [
+      { to: "/parts", label: "Parts", roles: SERVICE_ROLES },
+      { to: "/part-locations", label: "Part Locations", roles: SERVICE_ROLES },
+      { to: "/purchase-orders", label: "Purchase Orders", roles: SERVICE_ROLES },
+    ],
+  },
   { label: "Vendors", icon: Store, items: [{ to: "/vendors", label: "Vendors" }] },
   { label: "Fuel & Energy", icon: Fuel, items: [{ to: "/fuel", label: "Fuel History" }] },
   { label: "Places", icon: MapPin, items: [{ to: "/places", label: "Places" }] },
   { label: "Contacts", icon: Users, items: [{ to: "/contacts", label: "Contacts" }] },
+  // chunk 11: every file across records (Fleetio's place, after Contacts)
+  { label: "Documents", icon: FileText, items: [{ to: "/documents", label: "Documents" }] },
   {
     label: "Settings",
     icon: Settings,
@@ -103,6 +115,8 @@ export const NAV: NavSection[] = [
       { to: "/settings/statuses", label: "Vehicle Statuses" },
       { to: "/settings/types", label: "Vehicle Types" },
       { to: "/settings/fuel-types", label: "Fuel Types" },
+      { to: "/settings/part-categories", label: "Part Categories", roles: SERVICE_ROLES },
+      { to: "/settings/part-manufacturers", label: "Part Manufacturers", roles: SERVICE_ROLES },
     ],
   },
   {
@@ -159,6 +173,33 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   );
 }
 
+// chunk 10: parts by number, description or manufacturer number; drivers read no parts.
+const PartResults = observer(({ q, onPick }: { q: string; onPick: (path: string) => void }) => {
+  const db = useDb();
+  const parts = useCollection(db.parts.where({ search_text: { like: q }, is_archived: false }).limit(5)).items;
+  if (parts.length === 0) return null;
+  return (
+    <ul className="border-t border-border">
+      {parts.map((p) => (
+        <li key={p.id}>
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => onPick(`/parts/${encodeURIComponent(p.id)}`)}
+            className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left hover:bg-muted"
+          >
+            <span className="min-w-0">
+              <span className="block truncate font-medium">{p.number ?? "—"}</span>
+              <span className="block truncate text-xs text-muted-foreground">{[p.description, p.manufacturer_part_number].filter(Boolean).join(" · ")}</span>
+            </span>
+            <span className="text-[11px] text-muted-foreground">Part</span>
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+});
+
 // chunk 02/03: contacts and vendors under the vehicles, each by name (and email / city).
 const OtherResults = observer(({ q, onPick }: { q: string; onPick: (path: string) => void }) => {
   const db = useDb();
@@ -200,6 +241,7 @@ const OtherResults = observer(({ q, onPick }: { q: string; onPick: (path: string
 
 const SearchResults = observer(({ q, onPick }: { q: string; onPick: (path: string) => void }) => {
   const db = useDb();
+  const role = useUser()?.role;
   const { items, loadState, error } = useCollection(db.vehicles.where({ search_text: { like: q.toLowerCase() } }).limit(8));
   if (error) return <p className="p-3 text-xs text-red-700">{error}</p>;
   if (loadState === "loading" && items.length === 0) return <p className="p-3 text-xs text-muted-foreground">Searching…</p>;
@@ -229,6 +271,7 @@ const SearchResults = observer(({ q, onPick }: { q: string; onPick: (path: strin
         );
       })}
     </ul>
+    {role !== "driver" && <PartResults q={q.toLowerCase()} onPick={onPick} />}
     <OtherResults q={q.toLowerCase()} onPick={onPick} />
     </>
   );

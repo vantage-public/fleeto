@@ -1,0 +1,66 @@
+# yaml-language-server: $schema=./table-schema-1.json
+# Read-only, straight from the Fleetio API (import source only): the index lists of photos
+# (`images`) and documents (`documents`) of every record, one at a time:
+# where("kind", "image" | "document"), optionally updated_after. Also one download:
+# where("url", file_url).where("output", <a run's temp file>) copies the file there
+# (scripts/fleetio download; Fleetio's CDN only, run temp files only). Like every fleetio_*
+# table it is never an API entity: only the import's actions (admin; pull_vehicle admin or
+# manager, which checks the role) and the desktop open it.
+datasource: fleetio
+title: Fleetio file
+columns:
+  id: { type: int, flags: [id] }
+  kind: { type: string }
+  name: { type: string, flags: [title] }
+  description: { type: string }
+  owner_type: { type: string }
+  owner_id: { type: int }
+  file_name: { type: string }
+  file_mime_type: { type: string }
+  file_size: { type: int }
+  file_url: { type: string }
+  created_at: { type: string }
+  updated_at: { type: string }
+  updated_after: { type: string }
+  url: { type: string }
+  output: { type: string }
+cmd:
+  rhai: |
+    let kind = ();
+    let after = ();
+    let url = ();
+    let output = ();
+    for c in conditions {
+      if c.field == "kind" { kind = c.value; }
+      if c.field == "updated_after" && c.value != () { after = c.value; }
+      if c.field == "url" { url = c.value; }
+      if c.field == "output" { output = c.value; }
+    }
+    if url != () || output != () {
+      // Only Fleetio's file CDN, only a run's temp file; scripts/fleetio checks both again
+      // (real path inside the system temp folder, no symlink, exact host, no redirect).
+      if url == () || output == () { throw "a download needs both url and output"; }
+      url = url.to_string();
+      output = output.to_string();
+      if !url.starts_with("https://d8g9nhlfs6lwh.cloudfront.net/") { throw "refused download host"; }
+      if output.starts_with("-") || !output.starts_with("/") || !output.contains("/vantage-run-") || output.contains("..") {
+        throw "not a run's temp file";
+      }
+      let d = run(["download", url, output]);
+      if d.exit_code != 0 { throw d.stderr; }
+      let r = parse_json(d.stdout);
+      return [#{ id: 0, kind: "download", file_size: r.size, file_mime_type: r.content_type, url: url, output: output }];
+    }
+    if kind != "image" && kind != "document" { return []; }
+    let params = if after == () { [] } else { [`filter[updated_at][gt]=${after}`] };
+    let out = run(["list", if kind == "image" { "images" } else { "documents" }] + params);
+    if out.exit_code != 0 { throw out.stderr; }
+    let rows = [];
+    for r in parse_json(out.stdout) {
+      rows += [#{ id: r.id, kind: kind, name: r.name, description: r.description,
+                  owner_type: if kind == "image" { r.imageable_type } else { r.documentable_type },
+                  owner_id: if kind == "image" { r.imageable_id } else { r.documentable_id },
+                  file_name: r.file_name, file_mime_type: r.file_mime_type, file_size: r.file_size,
+                  file_url: r.file_url, created_at: r.created_at, updated_at: r.updated_at }];
+    }
+    rows

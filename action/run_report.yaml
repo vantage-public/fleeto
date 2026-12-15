@@ -1,0 +1,64 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# One action serves every standard report (chunk 13, notes/common.md): the API can't pass args
+# to an entity, so the web reads a report's rows through here. Admins and managers only (the
+# role rule also gives technicians and drivers no rows); the table is read under the caller's
+# session, so a group-limited manager gets their groups only. The report key maps to its table
+# through a fixed map, never a table name from the caller. At most 5,000 rows.
+kind: script
+label: Run report
+icon: ChartBar
+params:
+  report: { type: string, label: Report }
+  from: { type: string, label: From }
+  to: { type: string, label: To }
+  group: { type: string, required: false, label: Group }
+  vehicle: { type: string, required: false, label: Vehicle }
+  fuel_type: { type: string, required: false, label: Fuel type }
+  vendor: { type: string, required: false, label: Vendor }
+  expense_type: { type: string, required: false, label: Expense type }
+  form: { type: string, required: false, label: Inspection form }
+  include_future: { type: string, required: false, label: Include future expenses }
+returns:
+  rows: { type: array }
+  truncated: { type: bool }
+body: |
+  let role = if session.is_desktop() { "admin" } else { session.role ?? "" };
+  if role != "admin" && role != "manager" { fail(`Your role (${role}) can't open reports`); }
+  let tables = #{
+    operating_cost: "report_operating_cost", cost_trend: "vehicle_cost_month",
+    expense_type: "report_expense_type", fuel: "report_fuel", utilisation: "report_utilisation",
+    service_history: "report_service_history", service_vehicle: "report_service_vehicle",
+    reminder_compliance: "report_reminder_compliance", issues: "report_issues",
+    inspections: "report_inspections", inspection_failures: "report_inspection_failures"
+  };
+  let key = args.report ?? "";
+  if !tables.contains(key) { fail(`There is no report called "${key}"`); }
+  let is_day = |s| {
+    if type_of(s) != "string" || s.len() != 10 { return false; }
+    for i in 0..10 {
+      let c = s.sub_string(i, 1);
+      if i == 4 || i == 7 { if c != "-" { return false; } } else if !"0123456789".contains(c) { return false; }
+    }
+    true
+  };
+  if !is_day.call(args.from) || !is_day.call(args.to) { fail("Pick the period's start and end dates"); }
+  if args.to < args.from { fail("The end date must be on or after the start date"); }
+  if date(args.from + "T00:00:00Z").add_months(36) < date(args.to + "T00:00:00Z") { fail("Pick a period of at most 3 years"); }
+  // the report's own filters, passed through as strings ("" = no filter)
+  let targs = #{ from: args.from, to: args.to };
+  for k in ["group", "vehicle", "fuel_type", "vendor", "expense_type", "form", "include_future"] {
+    let v = args.get(k);
+    if v != () && v != "" { targs[k] = v.to_string(); }
+  }
+  let cap = 5000;
+  let rows = [];
+  let page = 1000;
+  let done = false;
+  while !done {
+    let got = table(tables[key], targs).offset(rows.len()).limit(page).list();
+    rows += got;
+    done = got.len() < page || rows.len() > cap;
+  }
+  let truncated = rows.len() > cap;
+  if truncated { rows = rows.extract(0, cap); }
+  #{ rows: rows, truncated: truncated }

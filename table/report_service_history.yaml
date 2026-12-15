@@ -1,0 +1,85 @@
+# yaml-language-server: $schema=./table-schema-1.json
+# R6 Service history (chunk 13, notes/service.md): the service entries completed in the period,
+# with their tasks, the issues they resolved, and labour, parts, tax and total (the formula of
+# lib/service.rhai totals(), as service_entry.total). Newest first.
+# Args: from, to (on completed_at), group, vehicle, vendor. `vehicle` stays in the grain for the
+# role rule.
+datasource: fleeto
+title: Service history
+columns:
+  id: { type: string, flags: [id] }
+  service_entry: { type: string, label: Service entry id, references: { table: service_entry, kind: has_one, name: service_entry } }
+  vehicle: { type: string, label: Vehicle id, references: { table: vehicle, kind: has_one, name: vehicle } }
+  vehicle_name: { type: string, label: Vehicle }
+  group: { type: string, label: Group id, references: { table: vehicle_group, kind: has_one, name: group } }
+  group_name: { type: string, label: Group }
+  completed_at: { type: timestamp, label: Completed, flags: [title], time_precision: minutes }
+  started_at: { type: timestamp, label: Started, time_precision: minutes }
+  meter: { type: float, label: Odometer }
+  vendor: { type: string, label: Vendor id, references: { table: vendor, kind: has_one, name: vendor } }
+  vendor_name: { type: string, label: Vendor }
+  reference: { type: string, label: Reference }
+  task_names: { type: string, label: Tasks }
+  issues_resolved: { type: string, label: Issues resolved }
+  labor_subtotal: { type: float, label: Labour, unit: { currency: "€" } }
+  parts_subtotal: { type: float, label: Parts, unit: { currency: "€" } }
+  tax_amount: { type: float, label: Tax, unit: { currency: "€" } }
+  total: { type: float, label: Total, unit: { currency: "€" } }
+  work_order_number: { type: int, label: Work order }
+surreal:
+  rhai: |
+    // ---- shared by every report_* table (chunk 13 notes/common.md): period and filters ----
+    let day = |k| {
+      let s = args.get(k) ?? "";
+      if s == "" { return ""; }
+      let ok = s.len() == 10;
+      if ok { for i in 0..10 { let c = s.sub_string(i, 1); if i == 4 || i == 7 { if c != "-" { ok = false; } } else if !"0123456789".contains(c) { ok = false; } } }
+      if !ok { throw `${k}: "${s}" isn't a date (YYYY-MM-DD)`; }
+      s
+    };
+    let rid = |k| {
+      let s = args.get(k) ?? "";
+      for i in 0..s.len() { if !"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_:-".contains(s.sub_string(i, 1)) { throw `${k}: not a record id`; } }
+      s
+    };
+    let from = day.call("from");
+    let to = day.call("to");
+    let month = "time::group(time::now(), 'month')";
+    let p_from = if from == "" { `time::group(${month} - 1d, 'month')` } else { `d'${from}T00:00:00Z'` };
+    let p_to = if to == "" { month } else { `(d'${to}T00:00:00Z' + 1d)` };
+    let group = rid.call("group");
+    let vehicle = rid.call("vehicle");
+    let vf = |v, g| `('${vehicle}' = '' OR <string> ${v} = '${vehicle}') AND ('${group}' = '' OR <string> ${g} = '${group}' OR string::starts_with(${g}.path ?? '', ((SELECT VALUE path FROM vehicle_group WHERE <string> id = '${group}')[0] ?? '~') + ' / '))`;
+    // ---- this report ----
+    let vendor = rid.call("vendor");
+    // the entry's money (lib/service.rhai totals()), as one object
+    let money = "{ LET $sid = $this.id; LET $l = math::sum((SELECT VALUE labor_cost ?? 0 FROM service_entry_line WHERE service_entry = $sid)) ?? 0; LET $p = math::sum((SELECT VALUE parts_cost ?? 0 FROM service_entry_line WHERE service_entry = $sid)) ?? 0; LET $d = IF discount_type = 'fixed' THEN discount_value ?? 0 ELSE math::round(($l + $p) * (discount_value ?? 0)) / 100 END; LET $x = IF tax_type = 'fixed' THEN tax_value ?? 0 ELSE math::round(($l + $p - $d) * (tax_value ?? 0)) / 100 END; RETURN { labor: $l, parts: $p, tax: $x, total: $l + $p - $d + $x }; }";
+    let rows = surreal::select()
+      .from("service_entry")
+      .expression(surreal::expr("id").alias("service_entry"))
+      .field("vehicle")
+      .expression(surreal::expr("vehicle.name").alias("vehicle_name"))
+      .expression(surreal::expr("vehicle.group").alias("group"))
+      .expression(surreal::expr("vehicle.group.path ?? vehicle.group.name").alias("group_name"))
+      .field("completed_at").field("started_at").field("meter").field("vendor")
+      .expression(surreal::expr("vendor.name").alias("vendor_name"))
+      .field("reference")
+      .expression(surreal::expr("array::join((SELECT VALUE service_task.name FROM service_entry_line WHERE service_entry = $parent.id), ', ')").alias("task_names"))
+      .expression(surreal::expr("array::join((SELECT VALUE issue.summary FROM service_entry_issue WHERE service_entry = $parent.id), ' • ')").alias("issues_resolved"))
+      .expression(surreal::expr(money).alias("m"))
+      .expression(surreal::expr("work_order.number").alias("work_order_number"))
+      .where(surreal::expr(`completed_at >= ${p_from} AND completed_at < ${p_to}`))
+      .where(surreal::expr(`('${vendor}' = '' OR <string> vendor = '${vendor}')`))
+      .where(surreal::expr(vf.call("vehicle", "vehicle.group")));
+    surreal::select()
+      .from(rows.subquery())
+      .expression(surreal::fx("type::record", [surreal::expr("'report_service_history'"), surreal::expr("<string> service_entry")]).alias("id"))
+      .field("service_entry").field("vehicle").field("vehicle_name").field("group").field("group_name")
+      .field("completed_at").field("started_at").field("meter").field("vendor").field("vendor_name").field("reference")
+      .field("task_names").field("issues_resolved")
+      .expression(surreal::expr("m.labor").alias("labor_subtotal"))
+      .expression(surreal::expr("m.parts").alias("parts_subtotal"))
+      .expression(surreal::expr("m.tax").alias("tax_amount"))
+      .expression(surreal::expr("m.total").alias("total"))
+      .field("work_order_number")
+      .order_by(surreal::ident("completed_at"), "desc")
