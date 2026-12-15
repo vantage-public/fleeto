@@ -1,0 +1,11 @@
+# yaml-language-server: $schema=./workflow-schema-1.json
+# Imported inspection answers whose photo or signature is still at Fleetio (fleetio_file_url set)
+# go through download_answer_photo, which copies the file into Fleeto's database.
+# agents/chunks/11-documents/notes/attachment-import.md
+source: inspection_answer
+where: 'table.where("fleetio_file_url", "is_not", null())'
+action: download_answer_photo
+run_as: { login: worker@fleeto.local }
+order_by: created_at
+max_attempts: 5
+start: auto

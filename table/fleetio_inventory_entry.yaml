@@ -1,0 +1,41 @@
+# yaml-language-server: $schema=./table-schema-1.json
+# Read-only, straight from the Fleetio API (import source only): the inventory journal
+# (inventory_journal_entries; empty on accounts without inventory tracking). Conditions:
+# updated_after.
+datasource: fleetio
+title: Fleetio inventory entry
+columns:
+  id: { type: int, flags: [id] }
+  part_id: { type: int }
+  part_location_detail_id: { type: int }
+  adjustment_type: { type: string }
+  adjustment_quantity: { type: float }
+  current_quantity: { type: float }
+  inventory_adjustment_reason_id: { type: int }
+  transfer_part_location_id: { type: int }
+  work_order_id: { type: int }
+  work_order_part_line_item_id: { type: int }
+  purchase_order_id: { type: int }
+  purchase_order_line_item_id: { type: int }
+  unit_cost_cents: { type: int }
+  comment: { type: string }
+  created_at: { type: string }
+  updated_at: { type: string }
+  updated_after: { type: string }
+cmd:
+  rhai: |
+    let params = [];
+    for c in conditions {
+      if c.field == "updated_after" && c.value != () { params += [`filter[updated_at][gt]=${c.value}`]; }
+    }
+    let out = run(["list", "inventory_journal_entries"] + params);
+    if out.exit_code != 0 { throw out.stderr; }
+    let num = |v| if v == () { () } else if type_of(v) == "string" { parse_float(v) } else { v.to_float() };
+    let rows = [];
+    for r in parse_json(out.stdout) {
+      r.adjustment_quantity = num.call(r.adjustment_quantity);
+      r.current_quantity = num.call(r.current_quantity);
+      if r.unit_cost_cents == () && r.unit_cost != () { r.unit_cost_cents = (num.call(r.unit_cost) * 100.0).round().to_int(); }
+      rows += [r];
+    }
+    rows

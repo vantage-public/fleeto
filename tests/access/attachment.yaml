@@ -1,0 +1,58 @@
+# Documents and photos (chunk 11): a file is read by the roles that read its record. Technicians
+# read every file but a contact's; drivers only files on vehicles, issues, fuel and charging
+# entries and their own inspections; the Tennessee manager only files of Tennessee vehicles' records
+# (and files without a vehicle). Files are written only through the attachment actions.
+# The imported Fleetio files: 20 vehicle photos, 18 contact photos, issue #30 (BSA104TRNS, Georgia),
+# work order #104 and part FLT-OIL-5W30.
+app: fleeto
+table: attachment
+cases:
+  - name: admins read contact files
+    as: office.admin
+    list: { count: { min: 1 }, where: { subject_type: contact } }
+
+  - name: technicians read no contact files
+    as: field.technician
+    list: { count: 0, where: { subject_type: contact } }
+
+  - name: technicians read work order files
+    as: field.technician
+    list: { count: { min: 1 }, where: { subject_type: work_order } }
+
+  - name: drivers read vehicle files
+    as: field.driver
+    list: { count: { min: 1 }, where: { subject_type: vehicle } }
+
+  - name: drivers read no work order files
+    as: field.driver
+    list: { count: 0, where: { subject_type: work_order } }
+
+  - name: drivers read no contact files
+    as: field.driver
+    list: { count: 0, where: { subject_type: contact } }
+
+  - name: drivers read no part files
+    as: field.driver
+    list: { count: 0, where: { subject_type: part } }
+
+  - name: the Tennessee manager doesn't see the Georgia truck's registration
+    as: office.manager
+    record: { fleetio_id: 18339844 }
+    read: { visible: false }
+
+  - name: the Tennessee manager reads files without a vehicle (a part's photo)
+    as: office.manager
+    list: { count: { min: 1 }, where: { subject_type: part } }
+
+  - name: a limited manager without resolvable groups sees no vehicle files
+    as: limits.broken_manager
+    list: { count: 0, where: { subject_type: vehicle } }
+
+  - name: a driver can't add a file outside the upload actions
+    as: field.driver
+    insert: { name: "x.pdf", kind: document, content_type: application/pdf, state: ready, vehicle: "vehicle:f6031751", subject_type: vehicle }
+    expect: { refused: "added through the upload actions" }
+
+  # A direct delete or update is refused too ("Files are deleted through the attachment
+  # actions"), but the runner then reports the row changed after its revert (a table with a
+  # binary column, as 09's answers; FEEDBACK.md), so those cases aren't kept here.

@@ -1,0 +1,27 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# Acknowledges a failed inspection item that needs action (no issue opened): who, when and why.
+# Admin, manager and technician. agents/chunks/09-inspections/notes/inspections.md
+kind: script
+table: inspection_answer
+label: Acknowledge
+icon: Check
+when: 'row.failure_status == "needs_action"'
+atomic: true
+params:
+  id: { type: string, required: false }
+  note: { type: string, required: false, label: Comments }
+returns:
+  answer: { type: string }
+body: |
+  import "inspection" as i;
+  if !(session.is_desktop() || ["admin", "manager", "technician"].contains(session.role)) {
+    fail(`Your role (${session.role}) can't act on item failures`);
+  }
+  let a = if is_def_var("row") { row } else { i::find(table("inspection_answer"), args.id) };
+  if a == () { fail("That failure doesn't exist"); }
+  let issue = if i::blank(a.issue) { () } else { i::find(table("issue"), a.issue) };
+  if i::failure_status(a, issue) != "needs_action" { fail("Only a failed item that needs action can be acknowledged"); }
+  let p = #{ acknowledged_at: now(), acknowledge_note: if i::blank(args.note) { () } else { args.note } };
+  if session.contact_id != () && session.contact_id != "" { p.acknowledged_by = session.contact_id; }
+  table("inspection_answer").patch(a.id, p);
+  #{ answer: a.id.to_string() }

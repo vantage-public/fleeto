@@ -1,0 +1,34 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# Signs the PUT URL for a pending attachment's bytes (presign_put on `file`, at most the announced
+# size, valid 15 minutes). Its own action so scenario tests can stub it: presign_put needs the
+# API's file route, which needs the profile secret FILES_ROUTE_KEY. Called by
+# start_attachment_upload only. agents/chunks/11-documents/notes/attachments.md
+kind: script
+label: Sign upload
+icon: Key
+params:
+  id: { type: string }
+  content_type: { type: string }
+  size: { type: int }
+returns:
+  url: { type: string }
+  method: { type: string }
+  headers: { type: object }
+body: |
+  import "attachment" as at;
+  let files = table("attachment");
+  let a = files.where("id", args.id).first();
+  if a == () || a.state != "pending" { fail("No such upload"); }
+  let me = if session.is_desktop() || session.contact_id == () { "" } else { at::bare(session.contact_id) };
+  if !session.is_desktop() && (me == "" || at::bare(a.uploaded_by) != me) { fail("No such upload"); }
+  let put = ();
+  try {
+    put = files.action("presign_put", #{ id: a.id, column: "file", content_type: args.content_type, max_size: args.size });
+  } catch (e) {
+    let msg = e.to_string();
+    if msg.contains("file route") || msg.contains("files_route") {
+      fail("File storage isn't set up yet: an admin has to set the file key (FILES_ROUTE_KEY). The file wasn't uploaded.");
+    }
+    fail(msg);
+  }
+  #{ url: put.url, method: put.method, headers: put.headers }

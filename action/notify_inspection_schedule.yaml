@@ -1,0 +1,55 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# The daily inspection scan's step for one schedule (workflow/notify_due_inspections.yaml): when
+# it is due (on or before the due day) or overdue and that wasn't announced in the last 7 days,
+# one notification to the vehicle's current driver(s) and to its admins and managers; then the
+# schedule records what it announced. agents/chunks/09-inspections/notes/inspection-schedules.md
+kind: script
+table: inspection_schedule
+label: Send notifications
+icon: Bell
+returns:
+  sent: { type: int }
+  status: { type: string }
+body: |
+  import "inspection" as i;
+  import "notify" as nt;
+  if !(session.is_desktop() || ["admin", "manager"].contains(session.role)) {
+    fail(`Your role (${session.role}) can't send inspection notices`);
+  }
+  let s = row;
+  let status = i::schedule_status(s, today());
+  let due = status == "due_soon" || status == "overdue";
+  let announced = s.notified_status == status && s.notified_at != () && date(s.notified_at) > now().add_days(-7);
+  let sent = 0;
+  let people = [];
+  if due && !announced {
+    people = nt::current_drivers(table("vehicle_assignment"), s.vehicle)
+           + nt::recipients_for_vehicle(#{ users: table("app_user"), groups: table("vehicle_group"), vehicles: table("vehicle") }, s.vehicle);
+  }
+  atomic {
+    if due && !announced && s.notify != false {
+      let f = i::find(table("inspection_form"), s.form);
+      let v = i::find(table("vehicle"), s.vehicle);
+      let fname = if f == () { "Inspection" } else { f.title };
+      let vname = if v == () { "a vehicle" } else { v.name };
+      let late = days_between(date(s.next_due_date).start_of_day(), today());
+      let title = if status == "overdue" { `${fname} overdue on ${vname} (${late} ${if late == 1 { "day" } else { "days" }})` }
+                  else if late == 0 { `${fname} due today on ${vname}` } else { `${fname} due on ${vname}` };
+      let t = #{ notifications: table("notification"), contacts: table("contact") };
+      let seen = #{};
+      for p in people {
+        let k = i::bare(p);
+        if seen.contains(k) { continue; }
+        seen[k] = true;
+        let ok = nt::notify(t, #{ recipient: p, kind: if status == "overdue" { "inspection_overdue" } else { "inspection_due_soon" },
+          title: title, message: `Due ${date(s.next_due_date).format("%d %b %Y")}.`,
+          link: `/inspections/start?vehicle=${s.vehicle}&form=${s.form}`, vehicle: s.vehicle,
+          inspection_schedule: s.id, scheduled: true });
+        if ok { sent += 1; }
+      }
+      table("inspection_schedule").patch(s.id, #{ notified_status: status, notified_at: now() });
+    } else if s.notified_status != status {
+      table("inspection_schedule").patch(s.id, #{ notified_status: status });
+    }
+  };
+  #{ sent: sent, status: status }

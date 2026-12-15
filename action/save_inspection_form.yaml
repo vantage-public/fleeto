@@ -1,0 +1,36 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# Adds an inspection form or changes its settings (the web builder's settings card). The form's
+# hook checks the title. Admin and manager. agents/chunks/09-inspections/notes/inspection-forms.md
+kind: script
+label: Save inspection form
+icon: ClipboardList
+params:
+  id: { type: string, required: false }
+  title: { type: string, required: false, label: Title }
+  description: { type: string, required: false, label: Description }
+  color: { type: string, required: false, label: Colour }
+  creates_issues: { type: bool, required: false, label: Create an issue for each failed item }
+  vehicle_type: { type: string, required: false, label: Vehicle type }
+  group: { type: string, required: false, label: Group }
+returns:
+  form: { type: string }
+body: |
+  import "inspection" as i;
+  if !(session.is_desktop() || ["admin", "manager"].contains(session.role)) {
+    fail(`Your role (${session.role}) can't change inspection forms`);
+  }
+  let forms = table("inspection_form");
+  let editing = !i::blank(args.id);
+  let old = if editing { i::find(forms, args.id) } else { () };
+  if editing && old == () { fail("That form doesn't exist"); }
+  let row = #{};
+  for k in ["title", "description", "color", "creates_issues", "vehicle_type", "group"] {
+    if !args.contains(k) { continue; }
+    row[k] = if i::blank(args[k]) { () } else { args[k] };
+  }
+  let id = if editing { forms.patch(old.id, row); old.id } else {
+    let clean = #{};
+    for k in row.keys() { if row[k] != () { clean[k] = row[k]; } }
+    forms.insert(clean)
+  };
+  #{ form: id.to_string() }

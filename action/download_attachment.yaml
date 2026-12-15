@@ -1,0 +1,47 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# Copies one imported file's bytes from Fleetio's CDN into Fleeto's database (attachment.file),
+# then finishes it like an upload (size check, thumbnail, main photo) and forgets Fleetio's URL.
+# Run by workflow/download_fleetio_files.yaml for every attachment waiting in state `download`;
+# a failure is retried there, a file over 20 MB is marked failed. Admin only.
+# agents/chunks/11-documents/notes/attachment-import.md
+kind: script
+table: attachment
+label: Download from Fleetio
+icon: Download
+when: 'row.state == "download"'
+params:
+  id: { type: string, required: false }
+returns:
+  state: { type: string }
+body: |
+  import "attachment" as at;
+  if !(session.is_desktop() || session.role == "admin") { fail("Only an admin can import from Fleetio"); }
+  let files = table("attachment");
+  let a = if is_def_var("row") { files.where("id", row.id).first() } else { files.where("id", args.id).first() };
+  if a == () { fail("No such file"); }
+  if a.state != "download" || at::blank(a.fleetio_file_url) { return #{ state: a.state }; }
+  if a.size != () && a.size > at::max_size() {
+    files.patch(a.id, #{ state: "failed", error: `Fleetio file is ${a.size / 1048576} MB; Fleeto keeps files up to 20 MB` });
+    return #{ state: "failed" };
+  }
+  // a writable path in this run's temp dir: a copy of the one-byte scratch file
+  let path = table("file_scratch").action("save_to_file", #{ id: "file_scratch:blank", column: "file" });
+  try {
+    table("fleetio_file").where("url", a.fleetio_file_url).where("output", path).list();
+  } catch (e) {
+    let msg = e.to_string();
+    if msg.contains("20 MB") {
+      files.patch(a.id, #{ state: "failed", error: "Fleetio file is over 20 MB; Fleeto keeps files up to 20 MB" });
+      return #{ state: "failed" };
+    }
+    throw msg;
+  }
+  // a re-download replaces the bytes
+  if a.size != () { files.patch(a.id, #{ file: () }); }
+  files.action("put_file", #{ id: a.id, column: "file", path: path });
+  let r = at::finish(files, a.id);
+  if r.error != "" { fail(r.error); }
+  if r.needs_thumb {
+    try { actions.render_thumbnail(#{ id: a.id.to_string() }); } catch (e) { }
+  }
+  #{ state: r.state }

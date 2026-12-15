@@ -1,6 +1,8 @@
 # yaml-language-server: $schema=./action-schema-1.json
 # Refreshes one imported vehicle and its meter history, assignments, fuel entries, expenses,
-# issues, service reminders, work orders and service entries from Fleetio. Not atomic: each record
+# issues, service reminders, work orders, service entries, renewals, inspections (with their
+# forms), inspection schedules and the photos and documents of all of these (chunk 11) from
+# Fleetio. Not atomic: each record
 # lands on its own and failures go to import_error (see lib/fleetio_import.rhai).
 kind: script
 table: vehicle
@@ -30,6 +32,13 @@ body: |
     service_entry_line: table("service_entry_line"), service_entry_issue: table("service_entry_issue"),
     service_reminder: table("service_reminder"), f_work_order: table("fleetio_work_order"),
     f_service_entry: table("fleetio_service_entry"), f_service_reminder: table("fleetio_service_reminder"),
+    renewal_type: table("renewal_type"), renewal: table("renewal"), f_vehicle_renewal: table("fleetio_vehicle_renewal"),
+    inspection_form: table("inspection_form"), inspection_item: table("inspection_item"), inspection: table("inspection"),
+    inspection_answer: table("inspection_answer"), inspection_schedule: table("inspection_schedule"),
+    f_submitted_inspection: table("fleetio_submitted_inspection"), f_inspection_schedule: table("fleetio_inspection_schedule"),
+    // chunks 10/11: part links on work order items; the pulled records' photos and documents
+    part: table("part"), part_stock: table("part_stock"), attachment: table("attachment"), f_file: table("fleetio_file"),
+    charging_entry: table("charging_entry"), purchase_order: table("purchase_order"),
   };
   let r = fi::pull_vehicle(t, row.id, row.fleetio_id);
   if r.status == "failed" { fail(`Pull from Fleetio failed: ${r.message}`); }

@@ -1,0 +1,56 @@
+{
+  "vehicle": [
+    { "id": "vehicle:truck", "name": "TRUCK-01", "meter_unit": "km", "secondary_meter_unit": "none", "ownership": "owned", "current_meter": 50000.0, "source": "fleeto" }
+  ],
+  "contact": [
+    { "id": "contact:admin", "first_name": "Fleeto", "last_name": "Admin", "is_operator": false, "is_technician": false, "is_employee": true, "user_role": "admin", "source": "fleeto" },
+    { "id": "contact:mira", "first_name": "Mira", "last_name": "Berzina", "is_operator": false, "is_technician": false, "is_employee": true, "user_role": "manager", "source": "fleeto" },
+    { "id": "contact:alice", "first_name": "Alice", "last_name": "Rolfson", "is_operator": false, "is_technician": true, "is_employee": true, "hourly_labor_rate": 59.0, "user_role": "technician", "source": "fleeto" }
+  ],
+  "app_user": [
+    { "id": "app_user:admin", "email": "admin@fleeto.test", "name": "Fleeto Admin", "contact": "contact:admin", "role": "admin", "status": "active" },
+    { "id": "app_user:mira", "email": "mira@fleeto.test", "name": "Mira Berzina", "contact": "contact:mira", "role": "manager", "status": "active" },
+    { "id": "app_user:alice", "email": "alice@fleeto.test", "name": "Alice Rolfson", "contact": "contact:alice", "role": "technician", "status": "active" }
+  ],
+  "vendor": [
+    { "id": "vendor:rigaparts", "name": "Riga Auto Parts", "city": "Riga", "country": "LV", "is_parts": true, "is_fuel": false, "is_service": false, "is_vehicle": false, "is_charging": false, "source": "fleeto" },
+    { "id": "vendor:shell", "name": "Shell", "is_fuel": true, "is_parts": false, "is_service": false, "is_vehicle": false, "is_charging": false, "source": "fleeto" }
+  ],
+  "service_task": [
+    { "id": "service_task:oil", "name": "Engine Oil & Filter Replacement", "is_standard": true, "source": "fleetio", "fleetio_id": 52044835 }
+  ],
+  "work_order_status": [
+    { "id": "work_order_status:open", "name": "Open", "color": "teal", "position": 1, "is_default": true, "is_completed": false, "source": "fleetio" },
+    { "id": "work_order_status:completed", "name": "Completed", "color": "olive", "position": 3, "is_default": false, "is_completed": true, "source": "fleetio" }
+  ],
+  "part_category": [
+    { "id": "part_category:fluids", "name": "Fluids", "source": "fleetio", "fleetio_id": 1622212 },
+    { "id": "part_category:filters", "name": "Filters", "source": "fleetio", "fleetio_id": 1622211 }
+  ],
+  "part_location": [
+    { "id": "part_location:main", "name": "Fleeto Main Shop", "description": "Fleeto test location", "source": "fleetio", "fleetio_id": 291914 },
+    { "id": "part_location:van", "name": "Fleeto Van Stock", "source": "fleetio", "fleetio_id": 291915 }
+  ],
+  "part": [
+    { "id": "part:oil", "number": "FLT-OIL-5W30", "description": "Engine oil 5W-30", "category": "part_category:fluids", "manufacturer_part_number": "M-5W30-1", "unit": "litre", "unit_cost": 8.5, "source": "fleeto" },
+    { "id": "part:filter", "number": "FLT-FILTER-1", "description": "Oil filter", "category": "part_category:filters", "unit": "each", "unit_cost": 12.5, "source": "fleeto" }
+  ],
+  "part_stock": [
+    { "id": "part_stock:oil_main", "part": "part:oil", "location": "part_location:main", "aisle": "A1", "row": "2", "bin": "3", "reorder_point": 5.0, "max_quantity": 20.0, "active": true },
+    { "id": "part_stock:oil_van", "part": "part:oil", "location": "part_location:van", "active": true },
+    { "id": "part_stock:filter_main", "part": "part:filter", "location": "part_location:main", "reorder_point": 2.0, "max_quantity": 8.0, "active": true }
+  ],
+  "inventory_reason": [
+    { "id": "inventory_reason:used", "name": "Used" },
+    { "id": "inventory_reason:transferred", "name": "Transferred" },
+    { "id": "inventory_reason:received", "name": "Received" },
+    { "id": "inventory_reason:checked", "name": "Checked Inventory" },
+    { "id": "inventory_reason:broken", "name": "Broken" },
+    { "id": "inventory_reason:lost", "name": "Lost" },
+    { "id": "inventory_reason:found", "name": "Found" }
+  ],
+  "inventory_entry": [
+    { "id": "inventory_entry:open_oil", "stock": "part_stock:oil_main", "part": "part:oil", "location": "part_location:main", "occurred_at": "2026-12-01T08:00:00Z", "kind": "initial", "quantity": 12.0, "balance_after": 12.0, "unit_cost": 8.5, "note": "Opening stock" },
+    { "id": "inventory_entry:open_filter", "stock": "part_stock:filter_main", "part": "part:filter", "location": "part_location:main", "occurred_at": "2026-12-01T08:00:00Z", "kind": "initial", "quantity": 3.0, "balance_after": 3.0, "unit_cost": 12.5, "note": "Opening stock" }
+  ]
+}

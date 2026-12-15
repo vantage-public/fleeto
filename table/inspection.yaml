@@ -1,0 +1,98 @@
+# yaml-language-server: $schema=./table-schema-1.json
+# One inspection of a vehicle with a form: a draft while the inspector answers (only they see
+# it), then submitted (read-only). Written only through the inspection actions (start, save
+# answers, submit, discard, delete). agents/chunks/09-inspections/notes/inspections.md
+datasource: fleeto
+title: Inspection
+columns:
+  id: { type: string, flags: [id] }
+  title:
+    type: string
+    flags: [title]
+    expr: 'surreal::expr("string::concat(vehicle.name, '' · '', form.title, '' · '', time::format(submitted_at ?? started_at, ''%d %b %Y''))")'
+  vehicle: { type: string, flags: [mandatory], references: { table: vehicle, kind: has_one, name: vehicle } }
+  vehicle.name: { type: string, label: Vehicle }
+  vehicle.group: { type: string, label: Group id }
+  group_name:
+    type: string
+    label: Group
+    expr: 'surreal::expr("vehicle.group.path ?? vehicle.group.name")'
+  form: { type: string, label: Inspection form, flags: [mandatory], references: { table: inspection_form, kind: has_one, name: form } }
+  form.title: { type: string, label: Inspection form }
+  status: { type: string, enum: [draft, submitted], default: draft }
+  inspector: { type: string, references: { table: contact, kind: has_one, name: inspector } }
+  inspector_name:
+    type: string
+    label: Inspector
+    expr: 'surreal::expr("array::join(array::filter([inspector.first_name, inspector.last_name], |$v| $v != NONE AND $v != NULL), '' '')")'
+  started_at: { type: timestamp, label: Started, time_precision: seconds }
+  submitted_at: { type: timestamp, label: Submitted, time_precision: minutes }
+  duration_s:
+    type: int
+    label: Duration (s)
+    expr: 'surreal::expr("IF submitted_at != NONE AND submitted_at != NULL THEN time::unix(submitted_at) - time::unix(started_at) ELSE NONE END")'
+  meter: { type: float, label: Meter }
+  failed_count: { type: int, label: Failed items }
+  failed_labels: { type: string, label: Failed }
+  has_failures:
+    type: bool
+    label: With failures
+    expr: 'surreal::expr("(failed_count ?? 0) > 0")'
+  # plain-text keys the role rule narrows by: the inspector's contact key, and the same while it
+  # is a draft ("-" once submitted), so a draft is seen only by its inspector
+  inspector_key: { type: string, label: Inspector key }
+  draft_of: { type: string, label: Draft of }
+  # the global search: vehicle, form and failed items, lower case (takes `like`)
+  search_text:
+    type: string
+    label: Search
+    expr: 'surreal::expr("string::lowercase(string::concat(vehicle.name ?? '''', '' '', form.title ?? '''', '' '', failed_labels ?? ''''))")'
+  latitude: { type: float }
+  longitude: { type: float }
+  source: { type: string, enum: [fleeto, fleetio], default: fleeto }
+  fleetio_id: { type: int, label: Fleetio ID }
+  fleetio_synced_at: { type: timestamp, label: Synced from Fleetio, time_precision: minutes }
+  created_at: { type: timestamp, label: Created, time_precision: minutes }
+  updated_at: { type: timestamp, label: Updated, time_precision: minutes }
+references:
+  # chunk 11: photos and documents
+  attachments: { table: attachment, kind: has_many, foreign_key: inspection }
+  answers: { table: inspection_answer, kind: has_many, foreign_key: inspection }
+  comments: { table: comment, kind: has_many, foreign_key: inspection }
+# Inspections are server-owned: started, answered, submitted and discarded only through their
+# actions (which check whose draft it is), so a direct insert or update is refused for every role
+# but admin (the import). Reads stay narrowed by the datasource's `id` rule. Security review of
+# chunk 09.
+invariants:
+  draft_of:
+    script: |
+      if session.role != "admin" {
+        table.before_insert(|record| throw "Inspections are written through the inspection actions");
+        table.before_update(|record, stored| throw "Inspections are written through the inspection actions");
+      }
+    exceptions:
+      - { type: action, name: start_inspection }
+      - { type: action, name: save_answer }
+      - { type: action, name: start_answer_upload }
+      - { type: action, name: confirm_answer_upload }
+      - { type: action, name: submit_inspection }
+      - { type: action, name: discard_inspection }
+      - { type: action, name: create_issue_from_failure }
+      - { type: action, name: pull_vehicle }
+hook:
+  normalise: |
+    import "stamp" as s;
+    if op == "insert" {
+      if record.status == () { record.status = "draft"; }
+      if record.started_at == () { record.started_at = now(); }
+    }
+    let k = if record.inspector == () || record.inspector == "" { "desktop" } else { s::bare(record.inspector) };
+    record.inspector_key = k;
+    record.draft_of = if record.status == "draft" { k } else { "-" };
+    s::stamp(record, op, now())
+  validate: |
+    if op != "insert" && stored != () && stored.status == "submitted" {
+      let reimport = record.source == "fleetio" && record.fleetio_synced_at != stored.fleetio_synced_at;
+      if !reimport { throw "Submitted inspections can't be changed"; }
+    }
+    if record.status != "draft" && record.status != "submitted" { throw "An inspection is a draft or submitted"; }

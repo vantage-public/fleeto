@@ -50,6 +50,9 @@ columns:
     expr: 'surreal::expr("array::join(array::filter([closed_by.first_name, closed_by.last_name], |$v| $v != NONE AND $v != NULL), '' '')")'
   close_note: { type: string, label: Close note }
   # chunk 06: the service entry (of a work order, or typed in) that resolved it
+  # chunk 09: the inspection and the failed answer it was opened for
+  inspection: { type: string, references: { table: inspection, kind: has_one, name: inspection } }
+  inspection_answer: { type: string, label: Failed item, references: { table: inspection_answer, kind: has_one, name: inspection_answer } }
   resolved_by_service_entry: { type: string, label: Resolved by service entry, references: { table: service_entry, kind: has_one, name: resolved_by_service_entry } }
   resolved_by_work_order:
     type: int
@@ -93,6 +96,8 @@ columns:
   created_at: { type: timestamp, label: Created, time_precision: minutes }
   updated_at: { type: timestamp, label: Updated, time_precision: minutes }
 references:
+  # chunk 11: photos and documents
+  attachments: { table: attachment, kind: has_many, foreign_key: issue }
   assignees: { table: issue_assignee, kind: has_many, foreign_key: issue }
   labels: { table: issue_label, kind: has_many, foreign_key: issue }
   comments: { table: comment, kind: has_many, foreign_key: issue }

@@ -1,0 +1,25 @@
+{
+ "vehicle": [
+  {"id": "vehicle:f1", "name": "F1", "meter_unit": "km", "secondary_meter_unit": "none", "ownership": "owned", "source": "fleetio", "fleetio_id": 1},
+  {"id": "vehicle:f2", "name": "F2", "meter_unit": "km", "secondary_meter_unit": "none", "ownership": "owned", "source": "fleetio", "fleetio_id": 2},
+  {"id": "vehicle:f3", "name": "F3", "meter_unit": "km", "secondary_meter_unit": "none", "ownership": "owned", "source": "fleetio", "fleetio_id": 3},
+  {"id": "vehicle:van", "name": "Van typed in Fleeto", "meter_unit": "km", "secondary_meter_unit": "none", "ownership": "owned", "source": "fleeto"}
+ ],
+ "meter_entry": [
+  {"id": "meter_entry:f500", "vehicle": "vehicle:f1", "date": "2026-12-01", "value": 1000.0, "is_secondary": false, "void": false, "source": "fleetio", "fleetio_id": 500},
+  {"id": "meter_entry:f501", "vehicle": "vehicle:f1", "date": "2026-12-02", "value": 1100.0, "is_secondary": false, "void": false, "source": "fleetio", "fleetio_id": 501},
+  {"id": "meter_entry:f503", "vehicle": "vehicle:f1", "date": "2026-12-03", "value": 1200.0, "is_secondary": false, "void": false, "source": "fleetio", "fleetio_id": 503},
+  {"id": "meter_entry:typed", "vehicle": "vehicle:van", "date": "2026-12-04", "value": 50.0, "is_secondary": false, "void": false, "source": "fleeto"}
+ ],
+ "import_run": [
+  {"id": "import_run:veh_count", "area": "vehicles", "scope": "count", "full": false, "started_at": "2026-12-15T07:00:00Z", "finished_at": "2026-12-15T07:00:05Z", "status": "ok", "fetched": 4, "created": 0, "updated": 0, "failed": 0},
+  {"id": "import_run:veh_full", "area": "vehicles", "scope": "all", "full": true, "started_at": "2026-12-15T08:00:00Z", "finished_at": "2026-12-15T08:01:00Z", "status": "ok", "fetched": 3, "created": 0, "updated": 3, "failed": 0},
+  {"id": "import_run:me_full", "area": "meter_entries", "scope": "all", "full": true, "started_at": "2026-12-15T08:05:00Z", "finished_at": "2026-12-15T08:10:00Z", "status": "partial", "fetched": 4, "created": 2, "updated": 0, "failed": 2},
+  {"id": "import_run:me_incr", "area": "meter_entries", "scope": "all", "full": false, "started_at": "2026-12-15T09:00:00Z", "finished_at": "2026-12-15T09:01:00Z", "status": "partial", "fetched": 2, "created": 1, "updated": 0, "failed": 1}
+ ],
+ "import_error": [
+  {"id": "import_error:e1", "run": "import_run:me_full", "area": "meter_entries", "fleetio_id": 501, "message": "Vehicle 9 isn't imported", "created_at": "2026-12-15T08:06:00Z"},
+  {"id": "import_error:e2", "run": "import_run:me_full", "area": "meter_entries", "fleetio_id": 502, "message": "Vehicle 9 isn't imported", "created_at": "2026-12-15T08:06:01Z"},
+  {"id": "import_error:e3", "run": "import_run:me_incr", "area": "meter_entries", "fleetio_id": 502, "message": "Vehicle 9 isn't imported", "created_at": "2026-12-15T09:00:30Z"}
+ ]
+}

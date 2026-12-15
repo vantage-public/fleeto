@@ -1,0 +1,17 @@
+#!/bin/sh
+# scripts/thumbnail <input> <output>: a JPEG thumbnail (at most 320 x 320, turned upright) of the
+# first frame of an image, for the `magick` cmd datasource (render_thumbnail). Both paths are a
+# Vantage run's temp files; table/thumbnail_run.yaml refuses anything else.
+set -eu
+PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:${PATH:-}"
+in="$1"
+out="$2"
+case "$in$out" in *..*) echo "thumbnail: refused path" >&2; exit 2 ;; esac
+if command -v magick >/dev/null 2>&1; then
+  magick "${in}[0]" -auto-orient -thumbnail '320x320>' -quality 82 "jpg:${out}"
+elif command -v convert >/dev/null 2>&1; then
+  convert "${in}[0]" -auto-orient -thumbnail '320x320>' -quality 82 "jpg:${out}"
+else
+  echo "thumbnail: ImageMagick (magick or convert) isn't installed" >&2
+  exit 3
+fi

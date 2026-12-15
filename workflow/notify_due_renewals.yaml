@@ -1,0 +1,14 @@
+# yaml-language-server: $schema=./workflow-schema-1.json
+# The renewal scan: every active renewal that is due soon or overdue and wasn't announced for that
+# status in the last 7 days gets notify_renewal, which writes the notices and records them
+# (taking the renewal out of this set). On the server run it once a day at 07:00 with the
+# reminder scan:
+#   vantage-server run-workflow notify_due_renewals --once
+# agents/chunks/08-renewals/notes/renewals.md
+source: renewal
+where: 'table.where("needs_notification", true)'
+action: notify_renewal
+run_as: { login: worker@fleeto.local }
+order_by: next_due_date
+poll: 1h
+start: auto

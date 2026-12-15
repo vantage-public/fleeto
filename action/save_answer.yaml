@@ -1,0 +1,65 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# Saves one answer of the person's own draft inspection as it is given (the phone calls it per
+# item, so a dropped connection loses nothing) and grades it: a failing pass / fail choice, a
+# number outside the passing range or a failing dropdown choice is a failure.
+# agents/chunks/09-inspections/notes/inspections.md
+kind: script
+label: Save answer
+icon: Check
+params:
+  answer: { type: string, label: Answer }
+  choice: { type: string, required: false, label: Pass / fail / N/A }
+  value_text: { type: string, required: false, label: Text }
+  value_number: { type: float, required: false, label: Number }
+  value_date: { type: string, required: false, label: Date }
+  remark: { type: string, required: false, label: Remark }
+returns:
+  result: { type: string, required: false }
+body: |
+  import "inspection" as i;
+  let answers = table("inspection_answer");
+  let a = answers.where("id", args.answer).first();
+  if a == () { a = i::find(answers, args.answer); }
+  if a == () { fail("This is someone else's inspection, or it was discarded"); }
+  let insp = i::find(table("inspection"), a.inspection);
+  if insp == () { fail("This is someone else's inspection, or it was discarded"); }
+  let me = if session.contact_id == () || session.contact_id == "" { "" } else { i::bare(session.contact_id) };
+  if !session.is_desktop() && (me == "" || i::bare(insp.inspector) != me) { fail("This is someone else's inspection"); }
+  if insp.status != "draft" { fail("This inspection was submitted"); }
+  let item = i::find(table("inspection_item"), a.item);
+  if item == () { item = #{ kind: a.kind, label: a.label }; }
+  let p = #{};
+  let merged = a;
+  if a.kind == "pass_fail" && args.contains("choice") {
+    let c = args.choice;
+    if !i::blank(c) {
+      if !["pass", "fail", "na"].contains(c) || (c == "na" && item.allow_na != true) { fail(`${a.label}: pick ${item.pass_label ?? "Pass"} or ${item.fail_label ?? "Fail"}`); }
+      p.value_text = switch c { "pass" => item.pass_label ?? "Pass", "fail" => item.fail_label ?? "Fail", _ => "N/A" };
+    } else { p.value_text = (); }
+    merged.choice = if i::blank(c) { () } else { c };
+  } else if a.kind == "pass_fail" {
+    merged.choice = a.result;
+  }
+  if args.contains("value_text") && a.kind != "pass_fail" {
+    let t = args.value_text;
+    if t != () { t.trim(); }
+    if a.kind == "dropdown" && !i::blank(t) {
+      let cs = i::lines(item.choices);
+      if !cs.contains(t) { fail(`${a.label}: pick one of ${cs.reduce(|acc, x| if acc == () { x } else { acc + ", " + x })}`); }
+    }
+    p.value_text = if i::blank(t) { () } else { t };
+  }
+  if args.contains("value_number") {
+    if (a.kind == "number" || a.kind == "meter") && args.value_number != () && args.value_number.to_float() < 0.0 { fail(`${a.label} can't be negative`); }
+    p.value_number = args.value_number;
+  }
+  if args.contains("value_date") { p.value_date = if i::blank(args.value_date) { () } else { date(args.value_date) }; }
+  if args.contains("remark") {
+    let r = args.remark;
+    if r != () { r.trim(); }
+    p.remark = if i::blank(r) { () } else { r };
+  }
+  for k in p.keys() { merged[k] = p[k]; }
+  p.result = i::grade(item, merged);
+  answers.patch(a.id, p);
+  #{ result: p.result }

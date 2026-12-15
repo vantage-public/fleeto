@@ -14,6 +14,7 @@ import type { Issues } from "@/vantage.gen";
 import { ErrorNote, Loading, PageHeader, QuickFilter, StatusDot } from "@/components/fleet";
 import { IssueForm, IssueTable, StatusChip, emptyIssue, issueArgs, type IssueValues } from "@/components/Issues";
 import { Timeline } from "@/components/Timeline";
+import { AttachmentsPanel } from "@/components/AttachmentsPanel";
 import { Button } from "@/components/ui/button";
 import { Badge, Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -356,6 +357,7 @@ export const IssuePage = observer(() => {
             </Card>
           )}
           <LinkedFaults id={id} />
+          <AttachmentsPanel subject="issue" id={id} />
         </div>
         <Card>
           <CardHeader>

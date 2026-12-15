@@ -1,0 +1,29 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# Renames a file or changes its description. Who: as delete_attachment (admins and managers any
+# file; everyone else their own). agents/chunks/11-documents/notes/attachments.md
+kind: script
+table: attachment
+label: Rename
+icon: Pencil
+params:
+  id: { type: string, required: false }
+  name: { type: string, label: Name }
+  description: { type: string, required: false, label: Description }
+returns:
+  id: { type: string }
+body: |
+  import "attachment" as at;
+  let files = table("attachment");
+  let a = if is_def_var("row") { row } else { files.where("id", args.id).first() };
+  if a == () { fail("No such file"); }
+  let role = if session.is_desktop() { "admin" } else { session.role };
+  let me = if session.is_desktop() || session.contact_id == () { "" } else { at::bare(session.contact_id) };
+  if !at::may_change(a, role, me) { fail(`Your role (${role}) can only change files you uploaded`); }
+  if at::blank(args.name) { fail("Enter a name"); }
+  let name = args.name.to_string();
+  name.trim();
+  if name.len() > 200 { name = name.sub_string(0, 200); }
+  let p = #{ name: name };
+  if args.contains("description") { p.description = if at::blank(args.description) { () } else { args.description }; }
+  files.patch(a.id, p);
+  #{ id: a.id.to_string() }

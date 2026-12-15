@@ -1,0 +1,22 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# Throws away the person's own draft inspection with its answers.
+kind: script
+table: inspection
+label: Discard
+icon: Trash2
+when: 'row.status == "draft"'
+atomic: true
+params:
+  id: { type: string, required: false }
+returns:
+  inspection: { type: string }
+body: |
+  import "inspection" as i;
+  let insp = if is_def_var("row") { row } else { i::find(table("inspection"), args.id) };
+  if insp == () { fail("This is someone else's inspection, or it was discarded"); }
+  let me = if session.contact_id == () || session.contact_id == "" { "" } else { i::bare(session.contact_id) };
+  if !session.is_desktop() && (me == "" || i::bare(insp.inspector) != me) { fail("This is someone else's inspection"); }
+  if insp.status != "draft" { fail("A submitted inspection can't be discarded"); }
+  for a in table("inspection_answer").where("inspection", insp.id).list() { table("inspection_answer").delete(a.id); }
+  table("inspection").delete(insp.id);
+  #{ inspection: insp.id.to_string() }

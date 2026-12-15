@@ -1,0 +1,77 @@
+# yaml-language-server: $schema=./page-schema-1.json
+# The admin's dashboard (chunk 12, notes/dashboard.md "Desktop"): the four "needs attention"
+# counts (each counts the rows of the list it opens, with the same filter), the fleet's cost per
+# month (one stacked bar: fuel and energy, service, other), last month's total and cost per km,
+# vehicles per status and assignments. Plain components; the web home is the users' screen.
+title: Dashboard
+body:
+  - kind: label
+    params: { text: Needs attention, style: heading, icon: CircleAlert }
+  - kind: row
+    children:
+      - kind: stat
+        observe: { script: 'scenery("issue").where("status", "open")' }
+        action: 'navigate("issues")'
+        params: { label: Open issues, icon: CircleAlert, color: red }
+      - kind: stat
+        observe: { script: 'scenery("issue").where("status", "open").where("is_overdue", true)' }
+        action: 'navigate("issues")'
+        params: { label: Overdue issues, icon: Clock, color: red }
+      - kind: stat
+        observe: { script: 'scenery("service_reminder").where("status", "overdue")' }
+        action: 'navigate("service_reminders")'
+        params: { label: Service reminders overdue, icon: Calendar, color: red }
+      - kind: stat
+        observe: { script: 'scenery("service_reminder").where("status", "due_soon")' }
+        action: 'navigate("service_reminders")'
+        params: { label: Service reminders due soon, icon: Calendar, color: orange }
+  - kind: row
+    children:
+      - kind: stat
+        observe: { script: 'scenery("renewal").where("status", "overdue")' }
+        action: 'navigate("renewals")'
+        params: { label: Renewals overdue, icon: CalendarCheck, color: red }
+      - kind: stat
+        observe: { script: 'scenery("renewal").where("status", "due_soon")' }
+        action: 'navigate("renewals")'
+        params: { label: Renewals due soon, icon: CalendarCheck, color: orange }
+      - kind: stat
+        observe: { script: 'scenery("inspection_answer").where("failure_status", "needs_action")' }
+        action: 'navigate("inspection_failures")'
+        params: { label: Inspection failures to review, icon: TriangleAlert, color: orange }
+      - kind: stat
+        observe: { script: 'scenery("vehicle").where("is_archived", false).where("is_assigned", true)' }
+        action: 'navigate("vehicle_assignments")'
+        params: { label: Vehicles assigned, icon: UserCheck, color: blue }
+  - kind: label
+    params: { text: Cost, style: heading, icon: Euro }
+  - kind: row
+    height: 300
+    children:
+      - kind: chart
+        observe: { script: 'scenery("group_cost_month").args(#{ fleet: "yes", months: "6" })' }
+        params:
+          x: month_label
+          chart_type: stacked_bar
+          label: Fleet cost per month (EUR)
+          series: [fuel_cost, service_cost, other_cost]
+          palette: { colors: ["#0d9488", "#d97706", "#6366f1"] }
+          refresh_interval: 300
+      - kind: column
+        width: 260
+        children:
+          - kind: stat
+            observe: { script: 'scenery("group_cost_month").args(#{ fleet: "yes", months: "2" })' }
+            params: { label: Last month, column: total_display, icon: Euro, color: blue, refresh_interval: 300 }
+          - kind: stat
+            observe: { script: 'scenery("group_cost_month").args(#{ fleet: "yes", months: "2" })' }
+            params: { label: "Cost per km, last month", column: cost_per_km_display, icon: Gauge, color: blue, refresh_interval: 300 }
+  - kind: label
+    params: { text: Fleet, style: heading, icon: Truck }
+  - kind: list
+    observe: { script: 'scenery("fleet_status_count").args(#{ fleet: "yes" })' }
+    height: 220
+    params:
+      text: '${ status_name }'
+      label: '${ vehicles }'
+      refresh_interval: 300

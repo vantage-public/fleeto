@@ -1,0 +1,45 @@
+# yaml-language-server: $schema=./table-schema-1.json
+# Read-only, straight from the Fleetio API (import source only). Lists submitted inspections
+# (a cursor endpoint: filter[...]), then reads each one for its items: one extra request per
+# submission. The items (each with a copy of its form item's definition) come as items_json.
+# Conditions: vehicle_id, updated_after. agents/chunks/09-inspections/notes/inspections.md
+datasource: fleetio
+title: Fleetio submitted inspection
+columns:
+  id: { type: int, flags: [id] }
+  vehicle_id: { type: int }
+  contact_id: { type: int }
+  form_id: { type: int }
+  form_title: { type: string, flags: [title] }
+  form_description: { type: string }
+  started_at: { type: string }
+  submitted_at: { type: string }
+  failed_items: { type: int }
+  submitted_latitude: { type: float }
+  submitted_longitude: { type: float }
+  items_json: { type: string }
+  updated_after: { type: string }
+cmd:
+  rhai: |
+    let params = [];
+    for c in conditions {
+      if c.field == "vehicle_id" { params += [`filter[vehicle_id][eq]=${parse_int(c.value.to_string())}`]; }
+      if c.field == "updated_after" && c.value != () { params += [`filter[updated_at][gt]=${c.value}`]; }
+    }
+    let out = run(["list", "submitted_inspection_forms"] + params);
+    if out.exit_code != 0 { throw out.stderr; }
+    let rows = [];
+    for s in parse_json(out.stdout) {
+      let one = run(["get", `submitted_inspection_forms/${parse_int(s.id.to_string())}`]);
+      if one.exit_code != 0 { throw one.stderr; }
+      let d = parse_json(one.stdout);
+      let f = d.inspection_form ?? #{};
+      rows += [#{
+        id: d.id, vehicle_id: d.vehicle_id ?? s.vehicle.id, contact_id: d.contact_id,
+        form_id: f.id, form_title: f.title, form_description: f.description,
+        started_at: d.started_at, submitted_at: d.submitted_at, failed_items: d.failed_items,
+        submitted_latitude: d.submitted_latitude, submitted_longitude: d.submitted_longitude,
+        items_json: to_json(#{ items: d.submitted_inspection_items ?? [] }),
+      }];
+    }
+    rows

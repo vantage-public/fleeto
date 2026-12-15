@@ -106,6 +106,8 @@ columns:
   created_at: { type: timestamp, label: Created, time_precision: minutes }
   updated_at: { type: timestamp, label: Updated, time_precision: minutes }
 references:
+  # chunk 11: photos and documents
+  attachments: { table: attachment, kind: has_many, foreign_key: work_order }
   lines: { table: work_order_line, kind: has_many, foreign_key: work_order }
   items: { table: work_order_item, kind: has_many, foreign_key: work_order }
   issues: { table: work_order_issue, kind: has_many, foreign_key: work_order }

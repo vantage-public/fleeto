@@ -1,0 +1,37 @@
+# yaml-language-server: $schema=./page-schema-1.json
+# Renewals (admin): vehicle and contact renewals in one list (Fleetio's two lists). Add and edit
+# here (the hook stores the due-soon date); Renew records a renewal and rolls the due date on;
+# Send notifications runs the daily scan's step. agents/chunks/08-renewals/notes/renewals.md
+title: Renewals
+body:
+  - kind: binder
+    name: renewals
+    observe: renewal
+    params:
+      default_sort: { column: next_due_date, direction: asc }
+      filter: [status, applies_to, renewal_type, vehicle, contact, active, notify, source]
+      columns:
+        subject_name: { label: Vehicle or contact, pin: true }
+        applies_to: { label: For, labels: { vehicle: Vehicle, contact: Contact } }
+        renewal_type.name: { label: Renewal type }
+        status:
+          label: Status
+          labels: { overdue: Overdue, due_soon: Due soon, ok: Upcoming, inactive: Inactive }
+          color: { danger: [overdue], warning: [due_soon], success: [ok], muted: [inactive] }
+        next_due_date: { label: Due date }
+        days_left: { label: Days left }
+        due_soon: { label: Warn }
+        due_soon_unit: { label: "" }
+        last_renewed_on: { label: Last renewed }
+        notify: { label: Notifications }
+      toolbar:
+        - import_renewals
+      row_actions:
+        - label: Renew
+          icon: RefreshCw
+          when: 'row.active != false'
+          action: |
+            let f = actions.renew_form(row);
+            let r = actions.renew(#{ id: row.id, renewed_on: f.renewed_on, next_due_date: f.next_due_date, cost: f.cost, vendor: f.vendor, note: f.note });
+            toast(`Renewed; next due ${r.next_due_date.sub_string(0, 10)}`);
+        - notify_renewal

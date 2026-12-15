@@ -1,0 +1,32 @@
+# yaml-language-server: $schema=./table-schema-1.json
+# Read-only, straight from the Fleetio API (import source only). Fleetio keeps a row per vehicle
+# and form, mostly inactive; the import keeps the active ones. The interval is only in
+# recurring_rule_description ("Daily with no reminder currently set"). A cursor endpoint:
+# filter[...]. Conditions: vehicle_id, updated_after.
+datasource: fleetio
+title: Fleetio inspection schedule
+columns:
+  id: { type: int, flags: [id] }
+  vehicle_id: { type: int }
+  inspection_form_id: { type: int }
+  active: { type: bool }
+  last_submission_id: { type: int }
+  last_inspected_at: { type: string }
+  next_due_at: { type: string, flags: [title] }
+  recurring_schedule_start_at: { type: string }
+  recurring_rule_description: { type: string }
+  created_at: { type: string }
+  updated_at: { type: string }
+  updated_after: { type: string }
+cmd:
+  rhai: |
+    let params = [];
+    for c in conditions {
+      if c.field == "vehicle_id" { params += [`filter[vehicle_id][eq]=${parse_int(c.value.to_string())}`]; }
+      if c.field == "updated_after" && c.value != () { params += [`filter[updated_at][gt]=${c.value}`]; }
+    }
+    let out = run(["list", "inspection_schedules"] + params);
+    if out.exit_code != 0 { throw out.stderr; }
+    let rows = parse_json(out.stdout);
+    for i in 0..rows.len() { rows[i].remove("vehicle"); }
+    rows

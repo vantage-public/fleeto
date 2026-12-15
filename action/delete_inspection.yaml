@@ -1,0 +1,24 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# Deletes an inspection with its answers, comments and meter reading. The issues it opened stay,
+# without the link; a schedule that counted from it keeps its date. Admin only.
+kind: script
+table: inspection
+label: Delete inspection
+icon: Trash2
+atomic: true
+params:
+  id: { type: string, required: false }
+returns:
+  inspection: { type: string }
+body: |
+  import "inspection" as i;
+  if !(session.is_desktop() || session.role == "admin") { fail("Only an admin can delete inspections"); }
+  let insp = if is_def_var("row") { row } else { i::find(table("inspection"), args.id) };
+  if insp == () { fail("That inspection doesn't exist"); }
+  for x in table("issue").where("inspection", insp.id).list() { table("issue").patch(x.id, #{ inspection: (), inspection_answer: () }); }
+  for s in table("inspection_schedule").where("last_inspection", insp.id).list() { table("inspection_schedule").patch(s.id, #{ last_inspection: () }); }
+  for m in table("meter_entry").where("inspection", insp.id).list() { table("meter_entry").delete(m.id); }
+  for c in table("comment").where("inspection", insp.id).list() { table("comment").delete(c.id); }
+  for a in table("inspection_answer").where("inspection", insp.id).list() { table("inspection_answer").delete(a.id); }
+  table("inspection").delete(insp.id);
+  #{ inspection: insp.id.to_string() }

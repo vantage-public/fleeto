@@ -44,7 +44,7 @@ cases:
 
   - name: technicians edit an open work order
     as: field.technician
-    record: { number: 96 }
+    record: { number: 97 }
     patch: { description: Checked the brakes }
     expect: allowed
 

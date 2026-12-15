@@ -137,6 +137,20 @@ fn check_items(t, line) {
         let q = num(it.quantity);
         if q == () || q <= 0.0 { return #{ items: [], error: if kind == "labor" { "Enter hours above 0" } else { "Enter a quantity above 0" } }; }
         let rate = num(it.unit_cost);
+        // chunk 10: a part from the catalogue, taken from a location's stock (or bought for the
+        // job when no location is given); its cost and description default from the part
+        let part = ();
+        let stock = ();
+        if kind == "part" && (!blank(it.part) || !blank(it.stock)) && t.contains("parts") {
+            import "parts" as pt;
+            let is_new = blank(it.part) || !(t.existing_parts ?? #{}).contains(bare(it.part));
+            let pc = pt::check_part_item(t, #{ part: it.part, stock: it.stock, unit_cost: rate, description: it.description }, is_new);
+            if pc.error != "" { return #{ items: [], error: pc.error }; }
+            part = pc.item.part;
+            stock = pc.item.stock;
+            rate = num(pc.item.unit_cost);
+            if blank(it.description) { it.description = pc.item.description; }
+        }
         let c = ();
         if kind == "labor" && !blank(it.contact) {
             c = find(t.contacts, it.contact);
@@ -149,6 +163,7 @@ fn check_items(t, line) {
         if rate < 0.0 { return #{ items: [], error: if kind == "labor" { "The rate can't be negative" } else { "The unit cost can't be negative" } }; }
         out.push(compact(#{ kind: kind, contact: if c == () { () } else { c.id },
             description: if blank(it.description) { () } else { it.description },
+            part: part, stock: stock, consumed: if kind == "part" { false } else { () },
             quantity: q, unit_cost: rate, amount: cents(q * rate) }));
     }
     #{ items: out, error: "" }
@@ -176,6 +191,12 @@ fn save_work_order(t, args, actor, may_change_readings) {
     if v == () { return err.call("That vehicle doesn't exist"); }
     if !editing && v.archived_at != () { return err.call("This vehicle is archived"); }
     let has = |k| args.contains(k);
+    // chunk 10: parts already on this work order (an archived part may stay on it)
+    if editing && t.contains("parts") {
+        let ep = #{};
+        for it in t.items.where("work_order", old.id).list() { if !blank(it.part) { ep[bare(it.part)] = true; } }
+        t.existing_parts = ep;
+    }
 
     // lines and their items
     let lines = [];
@@ -269,7 +290,13 @@ fn save_work_order(t, args, actor, may_change_readings) {
                 vmrs_system: if blank(l.vmrs_system) { x.task.vmrs_system } else { l.vmrs_system },
                 vmrs_reason: if blank(l.vmrs_reason) { x.task.vmrs_reason } else { l.vmrs_reason },
                 service_reminder: if blank(l.service_reminder) { () } else { l.service_reminder } }));
-            for it in x.items { it.work_order = id; it.line = lid; t.items.insert(it); }
+            for it in x.items {
+                it.work_order = id;
+                it.line = lid;
+                t.items.insert(it);
+                // touch the stock row so open pages refresh its allocation (chunk 10)
+                if it.stock != () && t.contains("stocks") { t.stocks.patch(it.stock, #{ updated_at: now() }); }
+            }
             pos += 1;
         }
     }
@@ -331,6 +358,13 @@ fn complete_work_order(t, wo, how, actor, may_change_readings) {
     }
     for l in t.wo_issues.where("work_order", wo.id).list() {
         t.entry_issues.insert(#{ service_entry: eid, issue: l.issue, created_at: now() });
+    }
+    // chunk 10: the parts leave their locations' stock (refused, and nothing written, when a
+    // location hasn't enough)
+    if t.contains("parts") {
+        import "parts" as pt;
+        let p = pt::consume_work_order(t, wo, actor);
+        if p != "" { return err.call(p); }
     }
     t.work_orders.patch(wo.id, #{ status: status.id, completed_at: at, completion_meter: meter, service_entry: eid });
     t.comments.insert(event("work_order", wo.id, "completed this work order", actor));
@@ -495,6 +529,15 @@ fn delete_service_entry(t, e) {
         let p = #{ completed_at: (), service_entry: () };
         if d != () { p.status = d.id; }
         t.work_orders.patch(e.work_order, p);
+        // chunk 10: its parts go back into stock, each with its own journal entry
+        if t.contains("parts") {
+            import "parts" as pt;
+            let wo = find(t.work_orders, e.work_order);
+            if wo != () {
+                let r = pt::return_work_order(t, wo, t.actor);
+                if r != "" { return r; }
+            }
+        }
     }
     for r in t.reminders.where("last_service_entry", e.id).list() {
         // the vehicle's latest other entry with this task
@@ -511,6 +554,7 @@ fn delete_service_entry(t, e) {
         }
     }
     t.entries.delete(e.id);
+    ""
 }
 
 // Deletes an open work order with its lines, items, issue links, comments and start reading.

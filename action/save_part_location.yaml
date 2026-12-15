@@ -1,0 +1,32 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# Adds or edits a part location; `archived` archives (refused while parts are still there, by the
+# table's hook) or restores it. Admin and manager. agents/chunks/10-parts/notes/parts-and-locations.md
+kind: script
+label: Save part location
+icon: Building2
+params:
+  id: { type: string, required: false }
+  name: { type: string, required: false, label: Name }
+  description: { type: string, required: false, label: Description }
+  archived: { type: bool, required: false, label: Archived }
+returns:
+  id: { type: string }
+body: |
+  import "parts" as pt;
+  if !(session.is_desktop() || ["admin", "manager"].contains(session.role)) {
+    fail(`Your role (${session.role}) can't change part locations`);
+  }
+  let locs = table("part_location");
+  let row = #{};
+  if args.contains("name") && args.name != () { row.name = args.name; }
+  if args.contains("description") { row.description = if pt::blank(args.description) { () } else { args.description }; }
+  if pt::blank(args.id) {
+    if pt::blank(row.name) { fail("Enter a name"); }
+    return #{ id: locs.insert(pt::compact(row)).to_string() };
+  }
+  let old = pt::find(locs, args.id);
+  if old == () { fail("That part location doesn't exist"); }
+  if args.archived == true && old.archived_at == () { row.archived_at = now(); }
+  if args.archived == false && old.archived_at != () { row.archived_at = (); }
+  locs.patch(old.id, row);
+  #{ id: old.id.to_string() }

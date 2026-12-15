@@ -4,6 +4,7 @@
     fleetio list <path> [key=value ...]   every record, following next_cursor  -> JSON array
     fleetio get <path>                    one object                            -> JSON object
     fleetio count <path> [key=value ...]  how many records match                -> {"count": n}
+    fleetio download <url> <path>         one file from Fleetio's CDN over a run's temp file
 
 <path> is relative to /api/v1, e.g. `vehicles` or `vehicles/123`. Each key=value is sent as a
 query parameter, e.g. `filter[vehicle_id][eq]=123` or `filter[updated_at][gt]=2026-01-01`.
@@ -16,7 +17,9 @@ import slows down instead of failing. JSON on stdout, diagnostics on stderr.
 import json
 import os
 import re
+import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.parse
@@ -143,9 +146,112 @@ def list_all(path, params, limit):
     return rows[:limit] if limit else rows
 
 
+# Fleetio's file CDN, exactly (the hosts its `file_url`s use; add one here when Fleetio's data
+# shows another). Nothing else is fetched: no other host, no redirect, no credentials sent.
+DOWNLOAD_HOSTS = {"d8g9nhlfs6lwh.cloudfront.net"}
+DOWNLOAD_MAX = 20 * 1024 * 1024
+RUN_DIR_RE = re.compile(r"^vantage-run-[A-Za-z0-9_.-]+$")
+RUN_FILE_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]*$")
+
+
+def temp_roots():
+    """The real folders a Vantage run's temp dir (vantage-run-*) can sit in: Vantage's own file
+    cache (~/Library/Caches/vantage-ui/files on macOS, ~/.cache/vantage-ui/files elsewhere) and
+    the system temp folder. The cmd datasource clears the environment (HOME stays), so on macOS
+    the per-user temp folder comes from getconf."""
+    roots = {os.path.realpath(tempfile.gettempdir())}
+    home = os.environ.get("HOME")
+    if home:
+        for sub in ("Library/Caches/vantage-ui/files", ".cache/vantage-ui/files"):
+            roots.add(os.path.realpath(os.path.join(home, sub)))
+    if os.environ.get("XDG_CACHE_HOME"):
+        roots.add(os.path.realpath(os.path.join(os.environ["XDG_CACHE_HOME"], "vantage-ui/files")))
+    if os.environ.get("TMPDIR"):
+        roots.add(os.path.realpath(os.environ["TMPDIR"]))
+    if sys.platform == "darwin":
+        try:
+            out = subprocess.run(["/usr/bin/getconf", "DARWIN_USER_TEMP_DIR"], capture_output=True,
+                                 text=True, timeout=5).stdout.strip()
+            if out:
+                roots.add(os.path.realpath(out))
+        except (OSError, subprocess.SubprocessError):
+            pass
+    return roots
+
+
+def check_download_url(url):
+    if url.startswith("-"):
+        fail("refused download URL", 2)
+    u = urllib.parse.urlparse(url)
+    host = (u.hostname or "").lower()
+    if u.scheme != "https" or host not in DOWNLOAD_HOSTS or u.username or u.password or (u.port not in (None, 443)):
+        fail(f"refused download host {host!r}", 2)
+
+
+def check_run_file(path):
+    """`path` must be an existing regular file, not a symlink, directly inside a Vantage run's
+    temp dir (<system temp>/vantage-run-*/<file>). Returns its real path."""
+    if path.startswith("-") or not os.path.isabs(path):
+        fail("refused download path: not a run's temp file", 2)
+    if os.path.islink(path) or not os.path.isfile(path):
+        fail("refused download path: not a run's temp file", 2)
+    real = os.path.realpath(path)
+    run_dir = os.path.dirname(real)
+    if (not RUN_FILE_RE.match(os.path.basename(real)) or not RUN_DIR_RE.match(os.path.basename(run_dir))
+            or os.path.islink(run_dir) or os.path.dirname(run_dir) not in temp_roots()):
+        fail("refused download path: not a run's temp file", 2)
+    return real
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        fail("refused download: the file host redirected", 2)
+
+
+def download(url, path):
+    """Copies one file from Fleetio's CDN (a signed file_url; no credentials are sent) over
+    `path`, a Vantage run's temp file (a save_to_file copy). Refuses other hosts, redirects,
+    other paths and files over 20 MB. Prints {"size": n, "content_type": "..."}."""
+    check_download_url(url)
+    real = check_run_file(path)
+    opener = urllib.request.build_opener(NoRedirect)
+    req = urllib.request.Request(url, headers={"User-Agent": "fleeto-migration"})
+    for attempt in range(MAX_RETRIES):
+        try:
+            with opener.open(req, timeout=60) as resp:
+                length = int(resp.headers.get("Content-Length") or 0)
+                if length > DOWNLOAD_MAX:
+                    fail(f"file is {length} bytes; Fleeto keeps files up to 20 MB", 4)
+                data = resp.read(DOWNLOAD_MAX + 1)
+                if len(data) > DOWNLOAD_MAX:
+                    fail("file is over 20 MB; Fleeto keeps files up to 20 MB", 4)
+                # write a new file beside it (never following a link), then move it over the copy
+                tmp = os.path.join(os.path.dirname(real), f".dl-{os.getpid()}-{attempt}")
+                fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+                with os.fdopen(fd, "wb") as f:
+                    f.write(data)
+                os.replace(tmp, real)
+                return {"size": len(data), "content_type": resp.headers.get("Content-Type")}
+        except urllib.error.HTTPError as e:
+            if e.code == 429 or e.code >= 500:
+                time.sleep(float(e.headers.get("Retry-After") or 2 ** attempt))
+                continue
+            fail(f"HTTP {e.code} downloading the file")
+        except urllib.error.URLError as e:
+            print(f"fleetio: {e.reason} downloading, retrying", file=sys.stderr)
+            time.sleep(2 ** attempt)
+    fail(f"gave up downloading after {MAX_RETRIES} attempts")
+
+
 def main(argv):
     if len(argv) < 2:
         fail(__doc__.strip(), 2)
+    if argv[0] == "download":
+        if len(argv) != 3:
+            fail("usage: fleetio download <url> <path>", 2)
+        json.dump(download(argv[1], argv[2]), sys.stdout)
+        sys.stdout.write("\n")
+        return
     action, path, rest = argv[0], argv[1], argv[2:]
     check_path(path)
     params, limit = parse_params(rest)

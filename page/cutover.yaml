@@ -1,0 +1,62 @@
+# yaml-language-server: $schema=./page-schema-1.json
+# The cut-over check (chunk 12, notes/cutover-check.md): is everything over from Fleetio, so it
+# can be switched off? "Check cut-over" runs check_cutover (lib/cutover.rhai) and shows its
+# verdict with each area's reasons; the table shows each area's rows from Fleetio, its last full
+# re-import and the failures still open. Nothing here switches Fleetio off.
+title: Cut-over check
+state:
+  summary: "Not checked yet"
+  details: "Press **Check cut-over**. Run a **Final full re-sync** first, after everyone has stopped entering data in Fleetio."
+body:
+  - kind: row
+    children:
+      - kind: button
+        params:
+          label: Check cut-over
+          icon: ClipboardCheck
+          style: primary
+          action: |
+            let v = actions.check_cutover(#{});
+            state.summary = v.summary;
+            let lines = [];
+            for a in v.areas {
+              if !a.ready { lines.push(`- **${a.label}**: ${a.reasons.reduce(|acc, r| if acc == () { r } else { acc + "; " + r })}`); }
+              for n in a.notes { lines.push(`- ${a.label}: ${n} (not blocking)`); }
+            }
+            if v.ready {
+              lines.push("1. Download your Fleetio data export for your records.");
+              lines.push("2. Cancel the Fleetio subscription.");
+              lines.push("3. Remove the Fleetio API key from Fleeto's settings; Fleeto keeps working.");
+            }
+            lines.push("");
+            lines.push("**Not imported** (add by hand if needed): " + v.manual.map(|m| m.label).reduce(|acc, x| if acc == () { x } else { acc + ", " + x }) + ".");
+            state.details = lines.reduce(|acc, x| if acc == () { x } else { acc + "\n" + x });
+      - kind: button
+        params:
+          label: Final full re-sync
+          icon: RefreshCw
+          action: |
+            if actions.confirm_resync(#{}) {
+              actions.import_all(#{ full: true });
+              toast("Full re-sync finished; check the cut-over again");
+            }
+  - kind: label
+    params: { text: '${state.summary}', style: heading, icon: Flag }
+  - kind: markdown
+    text: '${state.details}'
+  - kind: grid
+    name: areas
+    observe: import_area_status
+    params:
+      refresh_interval: 30
+      columns:
+        label: { label: Area, pin: true, width: 160 }
+        here: { label: In Fleeto }
+        from_fleetio: { label: From Fleetio }
+        last_full_fetched: { label: In Fleetio (full) }
+        last_full_at: { label: Last full re-import, render: relative }
+        last_full_status:
+          label: Full re-import
+          labels: { running: Running, ok: OK, partial: Partial, failed: Failed }
+          color: { blue: [running], success: [ok], warning: [partial], danger: [failed] }
+        open_failures: { label: Open failures, color: { danger: [">0"] } }

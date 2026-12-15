@@ -1,0 +1,83 @@
+# yaml-language-server: $schema=./table-schema-1.json
+# A part in the catalogue, counted in one fixed metric unit. On hand (all locations) is a roll-up
+# over the inventory journal; the photo is the part's main attachment (chunk 11). Written through
+# save_part (web) or this table's binder (desktop). agents/chunks/10-parts/notes/parts-and-locations.md
+datasource: fleeto
+title: Part
+columns:
+  id: { type: string, flags: [id] }
+  number: { type: string, label: Part number, flags: [mandatory, title, searchable] }
+  description: { type: string, flags: [searchable] }
+  category: { type: string, references: { table: part_category, kind: has_one, name: category } }
+  category.name: { type: string, label: Category }
+  manufacturer: { type: string, references: { table: part_manufacturer, kind: has_one, name: manufacturer } }
+  manufacturer.name: { type: string, label: Manufacturer }
+  manufacturer_part_number: { type: string, label: "Manufacturer part #", flags: [searchable] }
+  upc: { type: string, label: UPC }
+  unit: { type: string, label: Unit, flags: [mandatory], enum: [each, set, pair, litre, metre, kg, tube, box], default: each }
+  unit_cost: { type: float, label: Unit cost, unit: { currency: "€" } }
+  notes: { type: string }
+  on_hand: { type: float, label: On hand, rollup: { relation: inventory_entries, op: sum, column: quantity } }
+  inventory_value:
+    type: float
+    label: Value
+    unit: { currency: "€" }
+    expr: 'surreal::expr("math::round(math::sum((SELECT VALUE quantity FROM inventory_entry WHERE part = $parent.id)) * (unit_cost ?? 0) * 100) / 100")'
+  location_names:
+    type: string
+    label: Locations
+    expr: 'surreal::expr("array::join((SELECT VALUE location.name FROM part_stock WHERE part = $parent.id AND active = true), '', '')")'
+  low_count:
+    type: int
+    label: Low at
+    expr: 'surreal::expr("count((SELECT VALUE id FROM part_stock WHERE part = $parent.id AND active = true AND reorder_point != NONE AND reorder_point != NULL AND math::sum((SELECT VALUE quantity FROM inventory_entry WHERE stock = $parent.id)) <= reorder_point))")'
+  photo:
+    type: string
+    label: Photo
+    expr: 'surreal::expr("(SELECT VALUE <string> id FROM attachment WHERE part = $parent.id AND is_main = true AND state = ''ready'' LIMIT 1)[0]")'
+  archived_at: { type: timestamp, label: Archived, time_precision: minutes }
+  is_archived:
+    type: bool
+    label: Archived
+    expr: 'surreal::expr("archived_at != NONE AND archived_at != NULL")'
+  search_text:
+    type: string
+    label: Search
+    expr: 'surreal::expr("string::lowercase(string::concat(number ?? '''', '' '', description ?? '''', '' '', manufacturer_part_number ?? ''''))")'
+  fleetio_photo_handle: { type: string, label: Fleetio photo handle }
+  # Fleetio's unit in ours (a quart is 0.946353 L): imported quantities × it, costs ÷ it
+  fleetio_unit_factor: { type: float, label: Fleetio unit factor }
+  source: { type: string, enum: [fleeto, fleetio], default: fleeto }
+  fleetio_id: { type: int, label: Fleetio ID }
+  fleetio_synced_at: { type: timestamp, label: Synced from Fleetio, time_precision: minutes }
+  created_at: { type: timestamp, label: Created, time_precision: minutes }
+  updated_at: { type: timestamp, label: Updated, time_precision: minutes }
+references:
+  stocks: { table: part_stock, kind: has_many, foreign_key: part }
+  inventory_entries: { table: inventory_entry, kind: has_many, foreign_key: part }
+  work_order_items: { table: work_order_item, kind: has_many, foreign_key: part }
+  purchase_order_lines: { table: purchase_order_line, kind: has_many, foreign_key: part }
+  attachments: { table: attachment, kind: has_many, foreign_key: part }
+  comments: { table: comment, kind: has_many, foreign_key: part }
+hook:
+  normalise: |
+    import "stamp" as s;
+    if record.number != () { let n = record.number; n.trim(); record.number = n; }
+    if record.unit == () || record.unit == "" { record.unit = "each"; }
+    s::stamp(record, op, now())
+  validate: |
+    import "parts" as pt;
+    if pt::blank(record.number) { throw "Enter a part number"; }
+    let same = table("part").where("number", record.number).first();
+    if same != () && (op == "insert" || (stored != () && stored.number != record.number)) { throw `Part number ${record.number} is already used`; }
+    if record.unit_cost != () && record.unit_cost < 0.0 { throw "The unit cost can't be negative"; }
+    if !pt::units().contains(record.unit) { throw "Pick a unit"; }
+    if op != "insert" && stored != () && stored.unit != record.unit && record.source != "fleetio"
+       && table("inventory_entry").where("part", stored.id).count() > 0 {
+      throw `${stored.number} already has stock in ${stored.unit}; make a new part for another unit`;
+    }
+  before_delete: |
+    if table("inventory_entry").where("part", row.id).count() > 0 { throw "Archive it instead: it has stock history"; }
+    if table("work_order_item").where("part", row.id).count() > 0 { throw "Archive it instead: it is on work orders"; }
+    if table("purchase_order_line").where("part", row.id).count() > 0 { throw "Archive it instead: it is on purchase orders"; }
+    if table("part_stock").where("part", row.id).count() > 0 { throw "Archive it instead: it is set up at part locations"; }

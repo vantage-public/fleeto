@@ -20,9 +20,26 @@ columns:
   last_updated: { type: int, label: Updated }
   last_failed: { type: int, label: Failed }
   last_message: { type: string, label: Message }
+  # chunk 12 (cut-over check): rows imported from Fleetio, Fleetio ids that failed and still
+  # aren't here, and the area's last full re-import (its `fetched` is Fleetio's exact count)
+  from_fleetio: { type: int, label: From Fleetio }
+  open_failures: { type: int, label: Open failures }
+  last_full_at: { type: timestamp, label: Last full re-import, time_precision: minutes }
+  last_full_status: { type: string, label: Full re-import }
+  last_full_fetched: { type: int, label: In Fleetio (full) }
 surreal:
   rhai: |
-    let area = |key, label, pos, tbl| `{ area: '${key}', label: '${label}', pos: ${pos}, here: count((SELECT VALUE id FROM ${tbl})), last: (SELECT * FROM import_run WHERE area = '${key}' AND scope = 'all' ORDER BY started_at DESC LIMIT 1)[0], chk: (SELECT * FROM import_run WHERE area = '${key}' AND scope = 'count' ORDER BY started_at DESC LIMIT 1)[0] }`;
+    // Each area: its main table (here: every row), and for the cut-over columns the tables it
+    // imports into (lib/fleetio_import.rhai area_tables). A row came from Fleetio when it has a
+    // fleetio_id (seeded rows matched by name, e.g. issue priorities, keep source "fleeto").
+    let extra = #{ part_settings: ["part_category", "part_manufacturer", "part_location", "inventory_reason"] };
+    let area = |key, label, pos, tbl| {
+      let tables = extra.get(key) ?? [tbl];
+      let from = tables.map(|t| `count((SELECT VALUE id FROM ${t} WHERE fleetio_id != NONE AND fleetio_id != NULL))`).reduce(|a, x| if a == () { x } else { a + " + " + x });
+      let found = tables.map(|t| `count((SELECT VALUE id FROM ${t} WHERE fleetio_id = $f LIMIT 1))`).reduce(|a, x| if a == () { x } else { a + " + " + x });
+      let open = `count(array::distinct((SELECT VALUE fleetio_id FROM import_error WHERE area = '${key}' AND fleetio_id != NONE)).filter(|$f| (${found}) = 0))`;
+      `{ area: '${key}', label: '${label}', pos: ${pos}, here: count((SELECT VALUE id FROM ${tbl})), from_fleetio: ${from}, open_failures: ${open}, last: (SELECT * FROM import_run WHERE area = '${key}' AND scope = 'all' ORDER BY started_at DESC LIMIT 1)[0], full: (SELECT * FROM import_run WHERE area = '${key}' AND scope = 'all' AND full = true ORDER BY started_at DESC LIMIT 1)[0], chk: (SELECT * FROM import_run WHERE area = '${key}' AND scope = 'count' ORDER BY started_at DESC LIMIT 1)[0] }`
+    };
     let rows = [
       area.call("vehicle_groups", "Groups", 1, "vehicle_group"),
       area.call("vehicle_statuses", "Vehicle statuses", 2, "vehicle_status"),
@@ -46,7 +63,17 @@ surreal:
       area.call("service_reminders", "Service reminders", 20, "service_reminder"),
       area.call("work_orders", "Work orders", 21, "work_order"),
       area.call("service_entries", "Service entries", 22, "service_entry"),
-      area.call("comments", "Comments", 23, "comment"),
+      area.call("renewal_types", "Renewal types", 23, "renewal_type"),
+      area.call("renewals", "Renewals", 24, "renewal"),
+      area.call("inspections", "Inspections", 25, "inspection"),
+      area.call("inspection_schedules", "Inspection schedules", 26, "inspection_schedule"),
+      area.call("comments", "Comments", 27, "comment"),
+      // chunks 10/11
+      area.call("part_settings", "Part settings", 28, "part_location"),
+      area.call("parts", "Parts", 29, "part"),
+      area.call("inventory", "Inventory history", 30, "inventory_entry"),
+      area.call("purchase_orders", "Purchase orders", 31, "purchase_order"),
+      area.call("attachments", "Documents and photos", 32, "attachment"),
     ];
     surreal::select()
       .from(surreal::expr("[" + rows.reduce(|acc, r| if acc == () { r } else { acc + ", " + r }) + "]"))
@@ -61,4 +88,8 @@ surreal:
       .expression(surreal::expr("last.updated").alias("last_updated"))
       .expression(surreal::expr("last.failed").alias("last_failed"))
       .expression(surreal::expr("last.message").alias("last_message"))
+      .field("from_fleetio").field("open_failures")
+      .expression(surreal::expr("full.finished_at").alias("last_full_at"))
+      .expression(surreal::expr("full.status").alias("last_full_status"))
+      .expression(surreal::expr("full.fetched").alias("last_full_fetched"))
       .order_by(surreal::ident("pos"), "asc")

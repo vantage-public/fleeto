@@ -1,0 +1,27 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# Marks a draft purchase order as sent to the vendor (ordering is the approval). Admin and
+# manager. agents/chunks/10-parts/notes/purchase-orders.md
+kind: script
+table: purchase_order
+label: Mark as ordered
+icon: Send
+when: 'row.status == "draft"'
+atomic: true
+params:
+  id: { type: string, required: false }
+returns:
+  status: { type: string }
+body: |
+  import "parts" as pt;
+  if !(session.is_desktop() || ["admin", "manager"].contains(session.role)) {
+    fail(`Your role (${session.role}) can't order parts`);
+  }
+  let pos = table("purchase_order");
+  let po = if is_def_var("row") { row } else { pt::find(pos, args.id) };
+  if po == () { fail("That purchase order doesn't exist"); }
+  if po.status != "draft" { fail(`PO-${po.number} is already ${po.status}`); }
+  if table("purchase_order_line").where("purchase_order", po.id).count() == 0 { fail("Add at least one part"); }
+  let p = #{ status: "ordered", ordered_at: now() };
+  if session.contact_id != () && session.contact_id != "" { p.ordered_by = session.contact_id; }
+  pos.patch(po.id, p);
+  #{ status: "ordered" }

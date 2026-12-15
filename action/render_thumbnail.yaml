@@ -1,0 +1,25 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# Makes a photo's thumbnail with ImageMagick (scripts/thumbnail): copies the original out of the
+# database, runs the command, stores the JPEG in `thumb`. Without ImageMagick the photo stays
+# without a thumbnail and the web shows the original scaled down. Called by the upload and
+# download actions (in a try); stubbed in scenario tests.
+# agents/chunks/11-documents/notes/attachments.md
+kind: script
+label: Make thumbnail
+icon: Image
+params:
+  id: { type: string }
+returns:
+  state: { type: string }
+body: |
+  let files = table("attachment");
+  let a = files.where("id", args.id).first();
+  if a == () { fail("No such file"); }
+  if a.kind != "photo" || a.state != "ready" { return #{ state: a.state }; }
+  if a.has_thumb == true { return #{ state: "ready" }; }
+  let input = files.action("save_to_file", #{ id: a.id, column: "file" });
+  // a second copy is the output path; the command writes over it
+  let output = files.action("save_to_file", #{ id: a.id, column: "file" });
+  table("thumbnail_run").where("input", input).where("output", output).list();
+  files.action("put_file", #{ id: a.id, column: "thumb", path: output });
+  #{ state: "ready" }

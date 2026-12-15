@@ -1,0 +1,25 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# Deletes a draft purchase order with its lines. Admin and manager.
+# agents/chunks/10-parts/notes/purchase-orders.md
+kind: script
+table: purchase_order
+label: Delete
+icon: Trash2
+when: 'row.status == "draft"'
+atomic: true
+params:
+  id: { type: string, required: false }
+returns:
+  deleted: { type: string }
+body: |
+  import "parts" as pt;
+  if !(session.is_desktop() || ["admin", "manager"].contains(session.role)) {
+    fail(`Your role (${session.role}) can't delete purchase orders`);
+  }
+  let pos = table("purchase_order");
+  let po = if is_def_var("row") { row } else { pt::find(pos, args.id) };
+  if po == () { fail("That purchase order doesn't exist"); }
+  if po.status != "draft" { fail(`PO-${po.number} is ${po.status}; only drafts can be deleted`); }
+  for l in table("purchase_order_line").where("purchase_order", po.id).list() { table("purchase_order_line").delete(l.id); }
+  pos.delete(po.id);
+  #{ deleted: po.id.to_string() }

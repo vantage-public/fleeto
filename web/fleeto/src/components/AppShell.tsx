@@ -3,11 +3,11 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, NavLink, useNavigate } from "react-router";
 import { observer, useCollection } from "@vantage-ui/client/react";
-import { Bell, ChevronDown, CircleAlert, Database, Fuel, Gauge, LogOut, MapPin, Menu, Search, Settings, Store, Truck, Users, Wrench, X } from "lucide-react";
+import { Bell, ChevronDown, CircleAlert, ClipboardCheck, Database, FileText, Fuel, Gauge, LayoutDashboard, LogOut, MapPin, Menu, Package, Search, Settings, Store, Truck, Users, Wrench, X } from "lucide-react";
 import { BellButton, NotificationList } from "./Reminders";
 import { useMyNotifications, useOpenNotification } from "@/pages/Reminders";
 import { cn } from "@/lib/utils";
-import { vehicleLine } from "@/lib/format";
+import { dateTime, vehicleLine } from "@/lib/format";
 import { isAdmin, signOut, useUser } from "@/auth";
 import { useDb, vehicleRow } from "@/data";
 import { StatusDot } from "./fleet";
@@ -38,6 +38,15 @@ interface NavSection {
 const SERVICE_ROLES = ["admin", "manager", "technician"];
 
 export const NAV: NavSection[] = [
+  // chunks 12/13: the role's home, and the reports for the office
+  {
+    label: "Overview",
+    icon: LayoutDashboard,
+    items: [
+      { to: "/", label: "Home" },
+      { to: "/reports", label: "Reports", roles: ["admin", "manager"] },
+    ],
+  },
   {
     label: "Vehicles",
     icon: Truck,
@@ -49,7 +58,17 @@ export const NAV: NavSection[] = [
       { to: "/expenses", label: "Expense History", roles: ["admin", "manager"] },
     ],
   },
-  // chunks 02–05, in Fleetio's sidebar order
+  // chunks 02–09, in Fleetio's sidebar order
+  {
+    label: "Inspections",
+    icon: ClipboardCheck,
+    items: [
+      { to: "/inspections", label: "Inspection History" },
+      { to: "/inspections/failures", label: "Item Failures", roles: SERVICE_ROLES },
+      { to: "/inspections/schedules", label: "Schedules", roles: SERVICE_ROLES },
+      { to: "/inspection-forms", label: "Forms", roles: ["admin", "manager"] },
+    ],
+  },
   {
     label: "Issues",
     icon: CircleAlert,
@@ -63,7 +82,12 @@ export const NAV: NavSection[] = [
   {
     label: "Reminders",
     icon: Bell,
-    items: [{ to: "/service-reminders", label: "Service Reminders", roles: SERVICE_ROLES }],
+    items: [
+      { to: "/service-reminders", label: "Service Reminders", roles: SERVICE_ROLES },
+      // chunk 08: drivers read vehicle renewals and their own contact renewals
+      { to: "/vehicle-renewals", label: "Vehicle Renewals" },
+      { to: "/contact-renewals", label: "Contact Renewals" },
+    ],
   },
   {
     label: "Service",
@@ -76,10 +100,22 @@ export const NAV: NavSection[] = [
       { to: "/service-programs", label: "Service Programs", roles: ["admin", "manager"] },
     ],
   },
+  // chunk 10: drivers see no parts at all
+  {
+    label: "Parts",
+    icon: Package,
+    items: [
+      { to: "/parts", label: "Parts", roles: SERVICE_ROLES },
+      { to: "/part-locations", label: "Part Locations", roles: SERVICE_ROLES },
+      { to: "/purchase-orders", label: "Purchase Orders", roles: SERVICE_ROLES },
+    ],
+  },
   { label: "Vendors", icon: Store, items: [{ to: "/vendors", label: "Vendors" }] },
   { label: "Fuel & Energy", icon: Fuel, items: [{ to: "/fuel", label: "Fuel History" }] },
   { label: "Places", icon: MapPin, items: [{ to: "/places", label: "Places" }] },
   { label: "Contacts", icon: Users, items: [{ to: "/contacts", label: "Contacts" }] },
+  // chunk 11: every file across records (Fleetio's place, after Contacts)
+  { label: "Documents", icon: FileText, items: [{ to: "/documents", label: "Documents" }] },
   {
     label: "Settings",
     icon: Settings,
@@ -88,13 +124,18 @@ export const NAV: NavSection[] = [
       { to: "/settings/statuses", label: "Vehicle Statuses" },
       { to: "/settings/types", label: "Vehicle Types" },
       { to: "/settings/fuel-types", label: "Fuel Types" },
+      { to: "/settings/part-categories", label: "Part Categories", roles: SERVICE_ROLES },
+      { to: "/settings/part-manufacturers", label: "Part Manufacturers", roles: SERVICE_ROLES },
     ],
   },
   {
     label: "Migration",
     icon: Database,
     adminOnly: true,
-    items: [{ to: "/migration", label: "Import from Fleetio" }],
+    items: [
+      { to: "/migration", label: "Import from Fleetio" },
+      { to: "/cutover", label: "Cut-over Check" },
+    ],
   },
 ];
 
@@ -114,7 +155,7 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const user = useUser();
   return (
     <nav className="flex h-full flex-col gap-4 overflow-y-auto bg-sidebar px-3 py-4 text-sidebar-foreground">
-      <Link to="/vehicles" className="px-2 text-white" onClick={onNavigate}>
+      <Link to="/" className="px-2 text-white" onClick={onNavigate}>
         <FleetoMark />
       </Link>
       {NAV.filter((s) => (!s.adminOnly || isAdmin(user)) && s.items.some((i) => (!i.role || i.role === user?.role) && (!i.roles || i.roles.includes(user?.role ?? "")))).map((s) => (
@@ -126,6 +167,7 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
             <NavLink
               key={i.to}
               to={i.to}
+              end={i.to === "/inspections" || i.to === "/"}
               onClick={onNavigate}
               className={({ isActive }) =>
                 cn(
@@ -143,6 +185,33 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   );
 }
 
+// chunk 10: parts by number, description or manufacturer number; drivers read no parts.
+const PartResults = observer(({ q, onPick }: { q: string; onPick: (path: string) => void }) => {
+  const db = useDb();
+  const parts = useCollection(db.parts.where({ search_text: { like: q }, is_archived: false }).limit(5)).items;
+  if (parts.length === 0) return null;
+  return (
+    <ul className="border-t border-border">
+      {parts.map((p) => (
+        <li key={p.id}>
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => onPick(`/parts/${encodeURIComponent(p.id)}`)}
+            className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left hover:bg-muted"
+          >
+            <span className="min-w-0">
+              <span className="block truncate font-medium">{p.number ?? "—"}</span>
+              <span className="block truncate text-xs text-muted-foreground">{[p.description, p.manufacturer_part_number].filter(Boolean).join(" · ")}</span>
+            </span>
+            <span className="text-[11px] text-muted-foreground">Part</span>
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+});
+
 // chunk 02/03: contacts and vendors under the vehicles, each by name (and email / city).
 const OtherResults = observer(({ q, onPick }: { q: string; onPick: (path: string) => void }) => {
   const db = useDb();
@@ -152,6 +221,8 @@ const OtherResults = observer(({ q, onPick }: { q: string; onPick: (path: string
   const issues = useCollection(db.issues.where({ search_text: { like: q } }).sort("number", "desc").limit(5)).items;
   // chunk 06: work orders by number, vehicle or invoice ("#103"); drivers read none
   const workOrders = useCollection(db.work_orders.where({ search_text: { like: q } }).sort("number", "desc").limit(5)).items;
+  // chunk 09: submitted inspections by vehicle, form or failed item ("bsa104 lights")
+  const inspections = useCollection(db.inspections.where({ search_text: { like: q }, status: "submitted" }).sort("submitted_at", "desc").limit(5)).items;
   const item = (key: string, path: string, title: string | null, sub: string | null, kind: string) => (
     <li key={key}>
       <button
@@ -168,9 +239,10 @@ const OtherResults = observer(({ q, onPick }: { q: string; onPick: (path: string
       </button>
     </li>
   );
-  if (contacts.length + vendors.length + issues.length + workOrders.length === 0) return null;
+  if (contacts.length + vendors.length + issues.length + workOrders.length + inspections.length === 0) return null;
   return (
     <ul className="border-t border-border">
+      {inspections.map((i) => item(i.id, `/inspections/${encodeURIComponent(i.id)}`, `${i["vehicle.name"] ?? ""} · ${i["form.title"] ?? ""}`, `${dateTime(i.submitted_at)}${i.failed_labels ? ` · failed: ${i.failed_labels}` : ""}`, "Inspection"))}
       {workOrders.map((w) => item(w.id, `/work-orders/${encodeURIComponent(w.id)}`, `Work order #${w.number}`, `${w["vehicle.name"] ?? ""} · ${w["status.name"] ?? ""}`, "Work order"))}
       {issues.map((i) => item(i.id, `/issues/${encodeURIComponent(i.id)}`, `#${i.number} ${i.summary ?? ""}`, `${i["vehicle.name"] ?? ""} · ${i.status ?? ""}`, "Issue"))}
       {contacts.map((c) => item(c.id, `/contacts/${encodeURIComponent(c.id)}`, c.name, c.email, "Contact"))}
@@ -181,6 +253,7 @@ const OtherResults = observer(({ q, onPick }: { q: string; onPick: (path: string
 
 const SearchResults = observer(({ q, onPick }: { q: string; onPick: (path: string) => void }) => {
   const db = useDb();
+  const role = useUser()?.role;
   const { items, loadState, error } = useCollection(db.vehicles.where({ search_text: { like: q.toLowerCase() } }).limit(8));
   if (error) return <p className="p-3 text-xs text-red-700">{error}</p>;
   if (loadState === "loading" && items.length === 0) return <p className="p-3 text-xs text-muted-foreground">Searching…</p>;
@@ -210,6 +283,7 @@ const SearchResults = observer(({ q, onPick }: { q: string; onPick: (path: strin
         );
       })}
     </ul>
+    {role !== "driver" && <PartResults q={q.toLowerCase()} onPick={onPick} />}
     <OtherResults q={q.toLowerCase()} onPick={onPick} />
     </>
   );
@@ -225,8 +299,8 @@ function GlobalSearch() {
       <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
       <input
         type="search"
-        aria-label="Search vehicles, work orders, issues, contacts and vendors"
-        placeholder="Search vehicles, work orders, issues, contacts, vendors"
+        aria-label="Search vehicles, inspections, work orders, issues, contacts and vendors"
+        placeholder="Search vehicles, inspections, issues, contacts…"
         value={q}
         onChange={(e) => {
           setQ(e.target.value);
@@ -330,7 +404,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   }, [children]);
   return (
     <div className="flex h-full">
-      <aside className="hidden w-56 shrink-0 md:block">
+      <aside className="hidden w-56 shrink-0 md:block print:hidden">
         <Sidebar />
       </aside>
       {drawer && (
@@ -342,7 +416,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
       )}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-12 shrink-0 items-center gap-2 border-b border-border bg-card px-3 md:px-4">
+        <header className="flex h-12 shrink-0 items-center gap-2 border-b border-border bg-card px-3 md:px-4 print:hidden">
           <button className="rounded p-1.5 hover:bg-muted md:hidden" aria-label="Menu" onClick={() => setDrawer(!drawer)}>
             {drawer ? <X className="size-4" /> : <Menu className="size-4" />}
           </button>
@@ -352,7 +426,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             <UserMenu />
           </div>
         </header>
-        <main ref={main} className="min-h-0 flex-1 overflow-y-auto">
+        <main ref={main} className="min-h-0 flex-1 overflow-y-auto print:overflow-visible">
           {children}
         </main>
       </div>

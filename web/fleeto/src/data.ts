@@ -6,7 +6,11 @@ import type {
   ExpenseEntries,
   FuelEntries,
   ImportAreas,
+  InspectionAnswers,
+  InspectionSchedules,
+  Inspections,
   Issues,
+  Renewals,
   MeterEntries,
   Notifications,
   Schema,
@@ -15,7 +19,15 @@ import type {
   VehicleAssignments,
   Vehicles,
   WorkOrders,
+  Parts,
+  PartStocks,
+  InventoryEntries,
+  PurchaseOrders,
+  PurchaseOrderLines,
+  WorkOrderItems,
 } from "./vantage.gen";
+import type { EntryRow, PartRow, PartUseRow, StockRow } from "./components/Parts";
+import type { PoLineRow, PoRow } from "./components/PurchaseOrders";
 import type { ServiceEntryRow, WorkOrderRow } from "./components/Service";
 import type { NotificationRow, ReminderRow } from "./components/Reminders";
 import type { FuelRow } from "./components/FuelTable";
@@ -28,6 +40,8 @@ import type { ContactRow } from "./components/ContactTable";
 import type { AssignmentRow } from "./components/AssignmentTable";
 import type { MeterRow } from "./components/MeterTable";
 import type { AreaRow } from "./components/ImportAreaTable";
+import type { RenewalRow } from "./components/Renewals";
+import type { FailureRow, InspectionRow, ScheduleRow } from "./components/Inspections";
 
 export const useDb = () => useVantage<Schema>();
 
@@ -49,6 +63,7 @@ export function vehicleRow(v: Vehicles): VehicleRow {
     archived: v.is_archived === true,
     operator: v.current_operator_name,
     operatorId: v.current_operator,
+    photo: v.photo,
   };
 }
 
@@ -65,6 +80,7 @@ export function contactRow(c: Contacts): ContactRow {
     userRole: c.user_role,
     vehicles: c.current_vehicles,
     archived: c.is_archived === true,
+    photo: c.photo,
   };
 }
 
@@ -259,6 +275,73 @@ export function notificationRow(n: Notifications): NotificationRow {
   };
 }
 
+// ---------- chunks 08 / 09 ----------
+export function renewalRow(r: Renewals, intervalMonths?: number | null): RenewalRow {
+  return {
+    id: r.id,
+    subject: r.subject_name,
+    subjectId: r.vehicle.id ?? r.contact.id ?? null,
+    type: r["renewal_type.name"],
+    status: r.status,
+    due: r.next_due_date,
+    daysLeft: r.days_left,
+    lastRenewed: r.last_renewed_on,
+    intervalMonths,
+  };
+}
+
+export function inspectionRow(i: Inspections): InspectionRow {
+  return {
+    id: i.id,
+    vehicleId: i.vehicle.id ?? null,
+    vehicleName: i["vehicle.name"],
+    group: i.group_name,
+    form: i["form.title"],
+    inspector: i.inspector_name || null,
+    status: i.status,
+    submittedAt: i.submitted_at,
+    startedAt: i.started_at,
+    durationS: i.duration_s,
+    failed: i.failed_count,
+    failedLabels: i.failed_labels,
+    meter: i.meter,
+  };
+}
+
+export function failureRow(a: InspectionAnswers): FailureRow {
+  return {
+    id: a.id,
+    submittedAt: a.submitted_at,
+    inspectionId: a.inspection.id ?? null,
+    vehicleName: a.vehicle_name,
+    item: a.label,
+    answer: a.kind === "number" || a.kind === "meter" ? (a.value_number == null ? null : String(a.value_number)) : a.value_text,
+    remark: a.remark,
+    form: a.form_title,
+    status: a.failure_status,
+    issueId: a.issue.id ?? null,
+    issueNumber: a.issue_number,
+    ackNote: a.acknowledge_note,
+  };
+}
+
+export function scheduleRow(s: InspectionSchedules): ScheduleRow {
+  return {
+    id: s.id,
+    vehicleId: s.vehicle.id ?? null,
+    vehicleName: s["vehicle.name"],
+    formId: s.form.id ?? null,
+    form: s["form.title"],
+    status: s.status,
+    next: s.next_due_date,
+    daysLeft: s.days_left,
+    last: s.last_inspected_on,
+    lastInspectionId: s.last_inspection.id ?? null,
+    every: s.every,
+    unit: s.unit,
+  };
+}
+
 export function areaRow(a: ImportAreas): AreaRow {
   return {
     area: a.area ?? a.id,
@@ -273,5 +356,116 @@ export function areaRow(a: ImportAreas): AreaRow {
     updated: a.last_updated,
     failed: a.last_failed,
     message: a.last_message,
+  };
+}
+
+// ---------- chunk 10 ----------
+export function partRow(p: Parts): PartRow {
+  return {
+    id: p.id,
+    number: p.number,
+    description: p.description,
+    category: p["category.name"],
+    manufacturer: p["manufacturer.name"],
+    mfrNumber: p.manufacturer_part_number,
+    unit: p.unit,
+    unitCost: p.unit_cost,
+    onHand: p.on_hand,
+    value: p.inventory_value,
+    photo: p.photo,
+    archived: p.is_archived === true,
+    lowCount: p.low_count,
+  };
+}
+
+export function stockRow(s: PartStocks): StockRow {
+  return {
+    id: s.id,
+    partId: s.part.id ?? null,
+    partNumber: s["part.number"],
+    description: s["part.description"],
+    unit: s["part.unit"],
+    unitCost: s["part.unit_cost"],
+    locationId: s.location.id ?? null,
+    location: s["location.name"],
+    place: s.place_label,
+    onHand: s.on_hand,
+    allocated: s.allocated,
+    available: s.available,
+    reorder: s.reorder_point,
+    max: s.max_quantity,
+    low: s.needs_reorder === true,
+    suggested: s.suggested_order,
+    active: s.active !== false,
+  };
+}
+
+export function entryRow(e: InventoryEntries): EntryRow {
+  return {
+    id: e.id,
+    at: e.occurred_at,
+    location: e["location.name"],
+    kind: e.kind,
+    reason: e["reason.name"],
+    quantity: e.quantity,
+    balance: e.balance_after,
+    unit: e["part.unit"],
+    partId: e.part.id ?? null,
+    partNumber: e["part.number"],
+    woId: e.work_order.id ?? null,
+    woNumber: e["work_order.number"],
+    poId: e.purchase_order.id ?? null,
+    poNumber: e["purchase_order.number"],
+    transferWith: e["transfer_location.name"],
+    note: e.note,
+    by: e.created_by_name || null,
+  };
+}
+
+export function partUseRow(i: WorkOrderItems): PartUseRow {
+  return {
+    id: i.id,
+    woId: i.work_order.id ?? null,
+    woNumber: i["work_order.number"],
+    vehicle: i.vehicle_name,
+    issuedAt: i["work_order.issued_at"],
+    location: i.location_name || null,
+    quantity: i.quantity,
+    unit: i["part.unit"],
+    unitCost: i.unit_cost,
+    amount: i.amount,
+    consumed: i.consumed === true,
+    completed: i.wo_completed === true,
+  };
+}
+
+export function poRow(p: PurchaseOrders): PoRow {
+  return {
+    id: p.id,
+    number: p.number,
+    status: p.status,
+    location: p["location.name"],
+    vendor: p["vendor.name"],
+    parts: p.part_names,
+    description: p.description,
+    createdBy: p.created_by_name || null,
+    createdAt: p.created_at,
+    expected: p.expected_at,
+    total: p.total,
+  };
+}
+
+export function poLineRow(l: PurchaseOrderLines): PoLineRow {
+  return {
+    id: l.id,
+    partId: l.part.id ?? null,
+    partNumber: l["part.number"],
+    description: l["part.description"],
+    unit: l["part.unit"],
+    quantity: l.quantity,
+    received: l.received_quantity,
+    open: l.open_quantity,
+    unitCost: l.unit_cost,
+    amount: l.amount,
   };
 }

@@ -1,0 +1,23 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# Closes a partly received purchase order: the rest will not arrive. Admin and manager.
+# agents/chunks/10-parts/notes/purchase-orders.md
+kind: script
+table: purchase_order
+label: Close
+icon: CircleX
+when: 'row.status == "partial"'
+params:
+  id: { type: string, required: false }
+returns:
+  status: { type: string }
+body: |
+  import "parts" as pt;
+  if !(session.is_desktop() || ["admin", "manager"].contains(session.role)) {
+    fail(`Your role (${session.role}) can't close purchase orders`);
+  }
+  let pos = table("purchase_order");
+  let po = if is_def_var("row") { row } else { pt::find(pos, args.id) };
+  if po == () { fail("That purchase order doesn't exist"); }
+  if po.status != "partial" { fail(`Only a partly received order can be closed; PO-${po.number} is ${po.status}`); }
+  pos.patch(po.id, #{ status: "closed", closed_at: now() });
+  #{ status: "closed" }

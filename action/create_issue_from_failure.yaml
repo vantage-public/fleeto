@@ -1,0 +1,44 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# Opens an issue for a failed inspection item that needs action ("Bodywork: Damaged — Dent in
+# the rear bumper", reported by the inspector) and links both ways. Admin, manager and
+# technician. agents/chunks/09-inspections/notes/inspections.md
+kind: script
+table: inspection_answer
+label: Create issue
+icon: Plus
+when: 'row.failure_status == "needs_action"'
+atomic: true
+params:
+  id: { type: string, required: false }
+returns:
+  issue: { type: string }
+  number: { type: int }
+body: |
+  import "inspection" as i;
+  import "issue" as iss;
+  if !(session.is_desktop() || ["admin", "manager", "technician"].contains(session.role)) {
+    fail(`Your role (${session.role}) can't act on item failures`);
+  }
+  let a = if is_def_var("row") { row } else { i::find(table("inspection_answer"), args.id) };
+  if a == () { fail("That failure doesn't exist"); }
+  let linked = if i::blank(a.issue) { () } else { i::find(table("issue"), a.issue) };
+  if i::failure_status(a, linked) != "needs_action" { fail("Only a failed item that needs action can get an issue"); }
+  let insp = i::find(table("inspection"), a.inspection);
+  if insp == () { fail("That inspection doesn't exist"); }
+  let item = i::find(table("inspection_item"), a.item);
+  if item == () { item = #{ kind: a.kind, label: a.label }; }
+  let form = i::find(table("inspection_form"), insp.form);
+  let who = i::find(table("contact"), insp.inspector);
+  let when = if insp.submitted_at == () { now() } else { date(insp.submitted_at) };
+  let t = #{ issues: table("issue"), readings: table("meter_entry"), assignees: table("issue_assignee"),
+             labels: table("issue_label"), comments: table("comment"), contacts: table("contact"),
+             vehicles: table("vehicle"), priorities: table("issue_priority"), notifications: table("notification") };
+  let r = iss::save(t, #{
+    vehicle: insp.vehicle.to_string(), origin: "inspection", summary: i::issue_summary(a, item),
+    description: `Failed on ${if form == () { "an inspection" } else { form.title }}, submitted by ${i::person(who)} on ${when.format("%d %b %Y %H:%M")}.`,
+    reported_by: insp.inspector, reported_at: when.to_string(),
+  }, iss::actor(session));
+  if r.error != "" { fail(r.error); }
+  table("issue").patch(r.issue, #{ inspection: insp.id, inspection_answer: a.id });
+  table("inspection_answer").patch(a.id, #{ issue: r.issue });
+  #{ issue: r.issue, number: r.number }

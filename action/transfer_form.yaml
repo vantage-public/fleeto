@@ -1,0 +1,12 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# The desktop's "Transfer" dialog (transfer_stock).
+kind: form
+dialog:
+  title: "Transfer: ${row.title}"
+  description: Moves parts from this location to another; both locations get a journal entry.
+  confirm_label: Transfer
+form:
+  fields:
+    - { name: to_location, widget: dropdown, references: part_location, label: To location }
+    - { name: quantity, type: float, label: Quantity }
+    - { name: note, type: string, label: Note, required: false }

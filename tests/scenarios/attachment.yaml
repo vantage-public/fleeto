@@ -1,0 +1,82 @@
+# Documents and photos on records (agents/chunks/11-documents/notes/attachments.md).
+# The browser PUT and the media routes can't run in a scenario: `sign_attachment_upload`
+# (presign_put) and `render_thumbnail` (ImageMagick) are stubbed; uploaded bytes come from the
+# fixture as `$binary`. `head`, `put_file` and `save_to_file` run for real.
+fixtures: attachments
+vars:
+  truck: { record: vehicle, id: "vehicle:truck" }
+  wipers: { record: issue, id: "issue:f21073634" }
+  jacob: { record: contact, id: "contact:jacob" }
+  mira: { record: contact, id: "contact:mira" }
+  truck_photo: { record: attachment, id: "attachment:truck_photo" }
+  truck_side: { record: attachment, id: "attachment:truck_side" }
+  wiper_pdf: { record: attachment, id: "attachment:wiper_pdf" }
+
+scenarios:
+  attach:
+    session: { app: fleeto, role: driver, contact_id: $jacob, user_name: "Jacob Silva" }
+    clock: 2026-12-15T10:30:00Z
+    stub:
+      sign_attachment_upload: { url: "https://fleeto.test/v1/files/fleeto/attachment/file/x?exp=1&sig=s", method: "PUT", headers: { Content-Type: "image/jpeg" } }
+      render_thumbnail: { state: "ready" }
+    steps:
+      - step: Jacob adds a photo to the wipers issue from his phone
+        do:
+          action: start_attachment_upload
+          args: { subject: "issue:f21073634", name: "wipers.jpg", content_type: "image/jpeg", size: 48625 }
+        assert:
+          - result.put_url == "https://fleeto.test/v1/files/fleeto/attachment/file/x?exp=1&sig=s"
+          - table("attachment").get(result.id).state == "pending"
+          - table("attachment").get(result.id).kind == "photo"
+          - table("attachment").get(result.id).issue == wipers.id
+          # the issue's vehicle, for the managers' group rule
+          - table("attachment").get(result.id).scope_vehicle == truck.id
+          - table("attachment").get(result.id).uploaded_by == jacob.id
+          - table("attachment").get(result.id).size == 48625
+        what_if: [too-big, wrong-type, not-attachable]
+
+      - step: The app confirms the PDF before its bytes arrived
+        do: { action: confirm_attachment_upload, args: { id: "attachment:wiper_pdf" } }
+        fails: "Nothing was uploaded yet"
+
+      - step: The app confirms the truck photo once its bytes are in; the truck had no picture, so this becomes it
+        do: { action: confirm_attachment_upload, args: { id: "attachment:truck_photo" } }
+        assert:
+          - result.state == "ready"
+          - truck_photo.state == "ready"
+          # vehicle.photo is an expr over is_main; the driver never writes the vehicle
+          - truck_photo.is_main == true
+          - table("attachment").where("vehicle", truck.id).where("is_main", true).count() == 1
+
+      - step: The manager prefers the side view as the truck's picture
+        as: { app: fleeto, role: manager, contact_id: $mira, user_name: "Mira Berzina" }
+        do: { record: $truck_side, action: set_default_photo }
+        assert:
+          - truck_side.is_main == true
+          - truck_photo.is_main == false
+
+      - step: The manager deletes the side view; the truck has no picture again
+        as: { app: fleeto, role: manager, contact_id: $mira, user_name: "Mira Berzina" }
+        do: { record: $truck_side, action: delete_attachment }
+        assert:
+          - table("attachment").where("id", "attachment:truck_side").count() == 0
+          - table("attachment").where("vehicle", truck.id).count() == 1
+          - table("attachment").where("vehicle", truck.id).where("is_main", true).count() == 0
+
+  too-big:
+    steps:
+      - step: Jacob picks a 30 MB video
+        do: { action: start_attachment_upload, args: { subject: "issue:f21073634", name: "clip.jpg", content_type: "image/jpeg", size: 31457280 } }
+        fails: "Files up to 20 MB"
+
+  wrong-type:
+    steps:
+      - step: Jacob picks a program file
+        do: { action: start_attachment_upload, args: { subject: "issue:f21073634", name: "setup.exe", content_type: "application/x-msdownload", size: 1000 } }
+        fails: "This file type isn't accepted"
+
+  not-attachable:
+    steps:
+      - step: A client tries to attach a file to a meter reading
+        do: { action: start_attachment_upload, args: { subject: "meter_entry:x1", name: "odo.jpg", content_type: "image/jpeg", size: 1000 } }
+        fails: "Files can't be attached to a meter entry"

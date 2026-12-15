@@ -1,0 +1,19 @@
+# yaml-language-server: $schema=./page-schema-1.json
+# Settings > Renewal Types: vehicle and contact renewal types, how often they renew and the
+# expense type a vehicle renewal's cost is booked as.
+title: Renewal Types
+body:
+  - kind: binder
+    name: renewal_types
+    observe: renewal_type
+    params:
+      default_sort: { column: name, direction: asc }
+      filter: [applies_to, source]
+      columns:
+        name: { label: Name, pin: true }
+        applies_to: { label: For, labels: { vehicle: Vehicles, contact: Contacts } }
+        interval_months: { label: Renews every (months) }
+        expense_type.name: { label: Expense type }
+        renewal_count: { label: Usage }
+      toolbar:
+        - import_renewal_types

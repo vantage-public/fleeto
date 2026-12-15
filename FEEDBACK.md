@@ -145,3 +145,80 @@ arrived late. Asked for: a dotted column's parent change to refresh subscribed c
 records although the account has #103 and #104 (also not reachable by id). Our tables filter by
 vehicle locally, service entries use `vehicles/{id}/service_entries`; Fleetio's #103 and #104 are
 not imported. Incremental imports of these areas are full reads.
+
+## A rule script's `surreal::expr` fails in scenario tests (2026-12-15, chunk 09)
+
+A datasource rule that narrows every role with `table.with_condition(surreal::expr(...))` (a
+draft seen only by its inspector: `status != 'draft' OR <string> inspector = {}`) made every
+scenario read of the table fail with "rule script failed: Module not found: surreal". The
+existing rule only used `surreal::expr` for group-limited managers, which no scenario exercises.
+We store plain-text keys (`draft_of`, `inspector_key`, `contact_key`) and narrow with
+`where(..., "in", [...])`. Asked for: `surreal::expr` conditions skipped (or evaluated) by the
+in-memory store, or an `or()` that scenario tests can run.
+
+## Access test: a refused delete on a table with a binary column reports a dirty database (2026-12-15, chunk 09)
+
+`delete: true` as a driver on `inspection_answer` (which has `file: { type: binary }`) was refused
+by the rule as expected, but the run then reported "record ... isn't as it was after the revert"
+and `dirty`; the row in SurrealDB was unchanged. The same case on `inspection` (no binary column)
+is green. We dropped the case (the refusal is still in the rule). Asked for: binary columns
+compared (or skipped) consistently by the revert check.
+
+## Row action methods don't return the action's `returns:` value (2026-12-15, chunk 09)
+
+`model.submit_inspection()` resolves to `ActionResult<Inspections>` whose `value` is not the
+body's `{ failed, issues }` (the page showed "everything passed"); `model.$run.submit_inspection
+.start(args).done` carries it. The generated types give no hint. Asked for: the row method typed
+and resolved with the action's `returns:`, as `vantage-actions` describes.
+
+## Uploads need a secret the agent can't set (2026-12-15, chunk 09)
+
+`presign_put` needs `files_route.secret` from the profile's env file. An agent may not write
+`.env*`, and the build had no way to ask the user, so photo and signature uploads are wired but
+off ("file URLs are off" in the log) until someone adds `SECRET_FILES_ROUTE_KEY` (32+ random
+bytes). A generated per-installation key (like a session secret) would avoid the manual step.
+
+## `run_data_script` "no project is open yet" (2026-12-15, chunks 08/09)
+
+Several times in a row while the app was open and serving; a retry a minute later worked.
+
+## Table hooks are handed binary columns, so `put_file` over 1 MB fails (2026-12-15, chunk 11)
+
+`table("attachment").action("put_file", …)` ran the table's `normalise` hook with the row's new
+bytes in `record`, and a photo above 1 MB failed with "script exceeded its size limit" (the hook
+never touches `file`). We removed every hook from `attachment` and complete new rows in
+`lib/attachment.rhai prepare()`, called by each writer. `inspection_answer` (chunk 09) still has
+hooks, so a large imported answer photo would fail the same way. Asked for: binary columns left
+out of the `record` a hook sees (as lists leave them out), or passed as a size-only stub.
+
+## Same binary-column revert issue on `attachment` (2026-12-15, chunks 09/11)
+
+The access-test runner reports a refused update or delete on `attachment` (and on
+`inspection_answer`, security fix of 09) as "isn't as it was after the revert" although the row is
+unchanged in SurrealDB. Those cases are left out of `tests/access/attachment.yaml` and
+`inspection.yaml`; the refusals were checked by hand (rows unchanged).
+
+## Actions can't be called inside an atomic run (2026-12-15, chunk 11)
+
+`start_attachment_upload` calls `actions.sign_attachment_upload` (its own action so scenario tests
+can stub `presign_put`); with `atomic: true` that failed: "actions can't be called inside atomic".
+It now isn't atomic and deletes its pending row itself when signing fails. Stubbable helpers
+inside an atomic run (or a stub for `presign_put` itself) would keep such actions all-or-nothing.
+
+## A signed-in action can't find "who are the admins" (2026-12-15, chunk 10)
+
+The low-stock notice goes to every admin and manager, but a technician's `adjust_stock` can't
+read `app_user` ("only the `session` built-ins reach it"). We read `contact.user_role` (an
+`expr:` over `app_user`), which works live but is not computed by scenario tests, so the fixture
+states it. Asked for: a session built-in listing identities by role (ids only), for fan-out.
+
+## Scenario `db:` callbacks last one step (2026-12-15, chunk 10)
+
+A `db:` block on the first step doesn't restate `expr:` columns for later steps; every step that
+reads one repeats it (`db: *anchor`). A scenario- or file-level `db:` would say it once.
+
+## Cmd table conditions are also applied as row filters (2026-12-15, chunks 10/11)
+
+`table("fleetio_part").where("detail", true)` passed the condition to the cmd script and then
+dropped every row, because the rows have no `detail` column. A condition the script consumed
+(a flag, an output path) has to be echoed into each row or it filters everything out.

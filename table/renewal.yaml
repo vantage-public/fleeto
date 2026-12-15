@@ -1,0 +1,84 @@
+# yaml-language-server: $schema=./table-schema-1.json
+# A vehicle or contact renewal (Fleetio's vehicle and contact renewal reminders in one table): the
+# next due date and the due-soon threshold. The hook stores due_soon_date; the status is an
+# expression, always current (lib/reminder.rhai status() says the same in Rhai). `renew` rolls
+# the due date forward and keeps the history as timeline events; the daily scan notifies
+# (needs_notification). agents/chunks/08-renewals/notes/renewals.md
+datasource: fleeto
+title: Renewal
+columns:
+  id: { type: string, flags: [id] }
+  renewal_type: { type: string, label: Renewal type, flags: [mandatory], references: { table: renewal_type, kind: has_one, name: renewal_type } }
+  renewal_type.name: { type: string, label: Renewal type, flags: [title] }
+  applies_to:
+    type: string
+    label: For
+    enum: [vehicle, contact]
+    expr: 'surreal::expr("renewal_type.applies_to")'
+  vehicle: { type: string, references: { table: vehicle, kind: has_one, name: vehicle } }
+  vehicle.name: { type: string, label: Vehicle }
+  contact: { type: string, references: { table: contact, kind: has_one, name: contact } }
+  # the contact's key as plain text ("" for a vehicle renewal), for the role rule
+  contact_key: { type: string, label: Contact key }
+  subject_name:
+    type: string
+    label: Vehicle or contact
+    expr: 'surreal::expr("IF vehicle != NONE AND vehicle != NULL THEN vehicle.name ELSE array::join(array::filter([contact.first_name, contact.last_name], |$v| $v != NONE AND $v != NULL), '' '') END")'
+  next_due_date: { type: date, label: Due date }
+  due_soon: { type: int, label: Due soon threshold, default: 3 }
+  due_soon_unit: { type: string, label: Threshold unit, enum: [days, weeks, months], default: weeks }
+  due_soon_date: { type: date, label: Due soon from }
+  active: { type: bool, default: true }
+  notify: { type: bool, label: Notifications, default: true }
+  last_renewed_on: { type: date, label: Last renewed }
+  notified_status: { type: string, label: Last notice }
+  notified_at: { type: timestamp, label: Last notice at, time_precision: minutes }
+  status:
+    type: string
+    enum: [overdue, due_soon, ok, inactive]
+    expr: 'surreal::expr("IF active = false THEN ''inactive'' ELSE IF time::now() >= next_due_date THEN ''overdue'' ELSE IF due_soon_date != NONE AND due_soon_date != NULL AND time::now() >= due_soon_date THEN ''due_soon'' ELSE ''ok'' END")'
+  days_left:
+    type: int
+    label: Days left
+    expr: 'surreal::expr("math::floor((time::unix(next_due_date) - time::unix(time::floor(time::now(), 1d))) / 86400)")'
+  needs_notification:
+    type: bool
+    label: Notice due
+    expr: |
+      {
+        let st = "(IF time::now() >= next_due_date THEN 'overdue' ELSE IF due_soon_date != NONE AND due_soon_date != NULL AND time::now() >= due_soon_date THEN 'due_soon' ELSE 'ok' END)";
+        surreal::expr(`active != false AND notify != false AND ${st} IN ['due_soon', 'overdue'] AND (notified_status = NONE OR notified_status = NULL OR notified_status != ${st} OR notified_at = NONE OR notified_at = NULL OR notified_at < time::now() - 7d)`)
+      }
+  source: { type: string, enum: [fleeto, fleetio], default: fleeto }
+  fleetio_id: { type: int, label: Fleetio ID }
+  fleetio_synced_at: { type: timestamp, label: Synced from Fleetio, time_precision: minutes }
+  created_at: { type: timestamp, label: Created, time_precision: minutes }
+  updated_at: { type: timestamp, label: Updated, time_precision: minutes }
+references:
+  comments: { table: comment, kind: has_many, foreign_key: renewal }
+hook:
+  normalise: |
+    import "stamp" as s;
+    import "reminder" as rm;
+    if op == "insert" {
+      if record.active == () { record.active = true; }
+      if record.notify == () { record.notify = true; }
+    }
+    record.contact_key = if record.contact == () || record.contact == "" { "" } else { s::bare(record.contact) };
+    if record.due_soon == () { record.due_soon = 3; }
+    if record.due_soon_unit == () || record.due_soon_unit == "" { record.due_soon_unit = "weeks"; }
+    if record.next_due_date != () && record.next_due_date != "" {
+      record.due_soon_date = rm::add(record.next_due_date, -record.due_soon.to_int(), record.due_soon_unit);
+    }
+    // a due date moved by hand starts the notices over
+    if op != "insert" && stored != () && record.next_due_date != () && stored.next_due_date != ()
+       && date(record.next_due_date) != date(stored.next_due_date) {
+      record.notified_status = ();
+      record.notified_at = ();
+    }
+    s::stamp(record, op, now())
+  validate: |
+    import "renewal" as rn;
+    let p = rn::problem(#{ renewals: table("renewal"), types: table("renewal_type"), vehicles: table("vehicle"), contacts: table("contact") },
+                        record, if op == "insert" { () } else { stored });
+    if p != "" { throw p; }

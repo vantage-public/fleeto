@@ -2,7 +2,9 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { observer, useAction, useRecord, useWindow } from "@vantage-ui/client/react";
-import { ArrowLeft, CircleAlert, Fuel, RefreshCw, UserMinus, UserPlus } from "lucide-react";
+import { ArrowLeft, CircleAlert, ClipboardCheck, Fuel, RefreshCw, UserMinus, UserPlus } from "lucide-react";
+import { FailureBadge, VehicleInspections } from "./Inspections";
+import { RenewalOverdueBadge, SubjectRenewals } from "./Renewals";
 import { canLogFuel, canManage, canPull, canSeeExpenses, canService, useUser } from "@/auth";
 import { reminderRow, serviceEntryRow, workOrderRow } from "@/data";
 import { ServiceEntryTable, WorkOrderTable } from "@/components/Service";
@@ -23,6 +25,7 @@ import { AddMeterEntryDialog } from "@/components/AddMeterEntryDialog";
 import { Button } from "@/components/ui/button";
 import { Badge, Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { AttachmentsPanel } from "@/components/AttachmentsPanel";
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -196,7 +199,7 @@ export const VehicleProfile = observer(() => {
         <ArrowLeft className="size-3.5" /> Vehicles
       </Link>
       <div className="mb-4 flex flex-col gap-4 sm:flex-row sm:items-center">
-        <VehicleMark name={r.name} size="lg" />
+        <VehicleMark name={r.name} photo={r.photo} size="lg" />
         <div className="min-w-0 flex-1">
           <h1 className="flex flex-wrap items-center gap-2 text-xl font-semibold">
             {r.name}
@@ -221,7 +224,7 @@ export const VehicleProfile = observer(() => {
             </span>
           </div>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-2 sm:max-w-[30rem] sm:justify-end">
           {canPull(user) && <PullButton v={v} />}
           {canManage(user) && !r.archived && (r.operatorId ? (
             <CurrentAssignment v={v} onUnassign={setUnassign} />
@@ -239,6 +242,13 @@ export const VehicleProfile = observer(() => {
             <Button size="sm" variant="outline" asChild>
               <Link to={`/fuel/new?vehicle=${encodeURIComponent(v.id)}`}>
                 <Fuel /> Add fuel entry
+              </Link>
+            </Button>
+          )}
+          {!r.archived && (
+            <Button size="sm" asChild>
+              <Link to={`/inspections/start?vehicle=${encodeURIComponent(v.id)}`}>
+                <ClipboardCheck /> Start inspection
               </Link>
             </Button>
           )}
@@ -281,7 +291,36 @@ export const VehicleProfile = observer(() => {
           )}
           <TabsTrigger value="fuel">Fuel History</TabsTrigger>
           {canSeeExpenses(user) && <TabsTrigger value="expenses">Expenses</TabsTrigger>}
+          <TabsTrigger value="inspections">
+            Inspections <FailureBadge vehicle={v.id} />
+          </TabsTrigger>
+          <TabsTrigger value="renewals">
+            Renewals <RenewalOverdueBadge kind="vehicle" id={v.id} />
+          </TabsTrigger>
+          <TabsTrigger value="files">Photos & documents</TabsTrigger>
         </TabsList>
+        <TabsContent value="files" className="pt-4">
+          <Card>
+            <AttachmentsPanel subject="vehicle" id={v.id} bare />
+          </Card>
+        </TabsContent>
+        <TabsContent value="inspections" className="pt-4">
+          <Card>
+            <VehicleInspections vehicle={v.id} />
+          </Card>
+        </TabsContent>
+        <TabsContent value="renewals" className="pt-4">
+          <Card>
+            {canManage(user) && (
+              <div className="flex justify-end border-b border-border p-2">
+                <Button size="sm" variant="outline" asChild>
+                  <Link to={`/vehicle-renewals/new?vehicle=${encodeURIComponent(v.id)}`}>Add renewal</Link>
+                </Button>
+              </div>
+            )}
+            <SubjectRenewals kind="vehicle" id={v.id} />
+          </Card>
+        </TabsContent>
         {canService(user) && (
           <>
             <TabsContent value="reminders" className="pt-4">

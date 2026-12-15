@@ -37,6 +37,8 @@ columns:
   created_at: { type: timestamp, label: Created, time_precision: minutes }
   updated_at: { type: timestamp, label: Updated, time_precision: minutes }
 references:
+  # chunk 11: photos and documents
+  attachments: { table: attachment, kind: has_many, foreign_key: charging_entry }
   comments: { table: comment, kind: has_many, foreign_key: charging_entry }
 hook:
   normalise: |

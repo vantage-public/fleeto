@@ -1,0 +1,81 @@
+# yaml-language-server: $schema=./table-schema-1.json
+# One part at one location (Fleetio's "part location detail"): aisle / row / bin, reorder point
+# and max, and whether the location still stocks it. Keyed part_stock:<part key>_<location key>.
+# On hand is a roll-up over the journal, allocated one over open work order part items; the
+# rest are expressions. agents/chunks/10-parts/notes/inventory.md
+datasource: fleeto
+title: Part stock
+columns:
+  id: { type: string, flags: [id] }
+  title:
+    type: string
+    label: Stock
+    flags: [title]
+    expr: 'surreal::expr("string::concat(part.number ?? '''', '' @ '', location.name ?? '''')")'
+  part: { type: string, flags: [mandatory], references: { table: part, kind: has_one, name: part } }
+  part.number: { type: string, label: Part }
+  part.description: { type: string, label: Description }
+  part.unit: { type: string, label: Unit }
+  part.unit_cost: { type: float, label: Unit cost }
+  location: { type: string, flags: [mandatory], references: { table: part_location, kind: has_one, name: location } }
+  location.name: { type: string, label: Location }
+  aisle: { type: string }
+  row: { type: string }
+  bin: { type: string }
+  place_label:
+    type: string
+    label: Aisle / row / bin
+    expr: 'surreal::expr("array::join(array::filter([aisle, row, bin], |$v| $v != NONE AND $v != NULL AND $v != ''''), '' / '')")'
+  reorder_point: { type: float, label: Reorder point }
+  max_quantity: { type: float, label: Max }
+  active: { type: bool, default: true }
+  on_hand: { type: float, label: On hand, rollup: { relation: entries, op: sum, column: quantity } }
+  allocated: { type: float, label: Allocated, rollup: { relation: wo_items, op: sum, column: quantity, where: { consumed: false } } }
+  available:
+    type: float
+    label: Available
+    expr: 'surreal::expr("math::sum((SELECT VALUE quantity FROM inventory_entry WHERE stock = $parent.id)) - math::sum((SELECT VALUE quantity FROM work_order_item WHERE stock = $parent.id AND consumed = false))")'
+  needs_reorder:
+    type: bool
+    label: Low
+    expr: 'surreal::expr("active = true AND reorder_point != NONE AND reorder_point != NULL AND math::sum((SELECT VALUE quantity FROM inventory_entry WHERE stock = $parent.id)) <= reorder_point")'
+  suggested_order:
+    type: float
+    label: Suggested order
+    expr: 'surreal::expr("IF active = true AND reorder_point != NONE AND reorder_point != NULL AND math::sum((SELECT VALUE quantity FROM inventory_entry WHERE stock = $parent.id)) <= reorder_point THEN math::max([max_quantity ?? reorder_point, reorder_point]) - math::sum((SELECT VALUE quantity FROM inventory_entry WHERE stock = $parent.id)) ELSE 0 END")'
+  fleetio_available: { type: float, label: Fleetio available }
+  source: { type: string, enum: [fleeto, fleetio], default: fleeto }
+  fleetio_id: { type: int, label: Fleetio ID }
+  fleetio_synced_at: { type: timestamp, label: Synced from Fleetio, time_precision: minutes }
+  created_at: { type: timestamp, label: Created, time_precision: minutes }
+  updated_at: { type: timestamp, label: Updated, time_precision: minutes }
+references:
+  entries: { table: inventory_entry, kind: has_many, foreign_key: stock }
+  wo_items: { table: work_order_item, kind: has_many, foreign_key: stock }
+hook:
+  normalise: |
+    import "stamp" as s;
+    if record.active == () { record.active = true; }
+    for k in ["aisle", "row", "bin"] {
+      if record[k] != () { let v = record[k].to_string(); v.trim(); record[k] = if v == "" { () } else { v }; }
+    }
+    s::stamp(record, op, now())
+  validate: |
+    import "parts" as pt;
+    let rp = pt::num(record.reorder_point);
+    let mx = pt::num(record.max_quantity);
+    if (rp != () && rp < 0.0) || (mx != () && mx < 0.0) { throw "Reorder point and max can't be negative"; }
+    if rp != () && mx != () && mx < rp { throw "Max must be at least the reorder point"; }
+    // a location can't be switched off while open work orders take the part from it
+    if op != "insert" && stored != () && stored.active != false && record.active == false && record.source != "fleetio" {
+      let open = 0.0;
+      for it in table("work_order_item").where("stock", stored.id).where("consumed", false).list() { open += pt::num(it.quantity) ?? 0.0; }
+      if open > 0.0 {
+        let p = pt::find(table("part"), stored.part);
+        let l = pt::find(table("part_location"), stored.location);
+        throw `${if p == () { "This part" } else { p.number }} is on open work orders at ${if l == () { "this location" } else { l.name }}`;
+      }
+    }
+  before_delete: |
+    if table("inventory_entry").where("stock", row.id).count() > 0 { throw "It has stock history; switch the location off instead"; }
+    if table("work_order_item").where("stock", row.id).count() > 0 { throw "Work orders take the part from here; switch the location off instead"; }

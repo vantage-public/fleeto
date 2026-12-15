@@ -1,0 +1,25 @@
+# yaml-language-server: $schema=./page-schema-1.json
+# Inspection Forms (admin): forms with their items (relation tab, ordered by #) and schedules.
+# Duplicate copies a form with its active items. agents/chunks/09-inspections/notes/inspection-forms.md
+title: Inspection Forms
+body:
+  - kind: binder
+    name: inspection_forms
+    observe: inspection_form
+    params:
+      default_sort: { column: title, direction: asc }
+      filter: [vehicle_type, group, creates_issues, source]
+      columns:
+        title: { label: Title, pin: true, width: 220 }
+        description: { label: Description, width: 260 }
+        item_count: { label: Items }
+        submission_count: { label: Submissions }
+        schedule_count: { label: Schedules }
+        vehicle_type.name: { label: Vehicle type }
+        group.name: { label: Group }
+        creates_issues: { label: Creates issues }
+        archived_at: { label: Archived }
+      row_actions:
+        - copy_inspection_form
+        - archive_inspection_form
+        - restore_inspection_form

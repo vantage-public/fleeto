@@ -1,0 +1,37 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# The phone's photo or drawn signature for one answer of the person's own draft: clears an earlier
+# file (a PUT writes only into an empty column) and signs a PUT URL for the new one, images only,
+# at most 10 MB, valid 15 minutes. The phone then PUTs the bytes and calls confirm_answer_upload.
+# Needs files_route in application.yaml (its key is the profile secret FILES_ROUTE_KEY).
+# agents/chunks/09-inspections/notes/inspections.md
+kind: script
+table: inspection_answer
+label: Upload photo
+icon: Camera
+params:
+  id: { type: string, required: false }
+  content_type: { type: string, label: File type }
+  size: { type: int, required: false, label: Size (bytes) }
+returns:
+  url: { type: string }
+  method: { type: string }
+  headers: { type: object }
+body: |
+  import "inspection" as i;
+  let answers = table("inspection_answer");
+  let a = if is_def_var("row") { row } else { answers.where("id", args.id).first() };
+  if a == () { fail("This is someone else's inspection, or it was discarded"); }
+  let insp = i::find(table("inspection"), a.inspection);
+  let me = if session.contact_id == () || session.contact_id == "" { "" } else { i::bare(session.contact_id) };
+  if insp == () || (!session.is_desktop() && (me == "" || i::bare(insp.inspector) != me)) { fail("This is someone else's inspection"); }
+  if insp.status != "draft" { fail("This inspection was submitted"); }
+  let ct = args.content_type;
+  if !["image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"].contains(ct) { fail("Pick a photo (JPEG, PNG or HEIC)"); }
+  let limit = 10485760;
+  if args.size != () && (args.size <= 0 || args.size > limit) { fail("A photo must be under 10 MB"); }
+  // a new file replaces the old one: empty the column first
+  let p = #{ file_type: ct };
+  if a.has_file == true { p.file = (); }
+  answers.patch(a.id, p);
+  let put = answers.action("presign_put", #{ id: a.id, column: "file", content_type: ct, max_size: limit });
+  #{ url: put.url, method: put.method, headers: put.headers }

@@ -1,0 +1,23 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# "Create 'Bosch'" in the part form's manufacturer picker: returns the manufacturer with that name,
+# made when missing. Admin, manager, technician. agents/chunks/10-parts/notes/parts-and-locations.md
+kind: script
+label: Add manufacturer
+icon: Factory
+params:
+  name: { type: string, label: Name }
+returns:
+  id: { type: string }
+body: |
+  import "parts" as pt;
+  if !(session.is_desktop() || ["admin", "manager", "technician"].contains(session.role)) {
+    fail(`Your role (${session.role}) can't add manufacturers`);
+  }
+  if pt::blank(args.name) { fail("Enter a name"); }
+  let name = args.name.to_string();
+  name.trim();
+  let m = table("part_manufacturer");
+  let had = m.where("name", name).first();
+  if had != () { return #{ id: had.id.to_string() }; }
+  let id = m.insert(#{ name: name, source: "fleeto" });
+  #{ id: id.to_string() }

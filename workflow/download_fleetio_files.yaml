@@ -1,0 +1,13 @@
+# yaml-language-server: $schema=./workflow-schema-1.json
+# The import's file queue: every attachment imported from Fleetio whose bytes are still at
+# Fleetio (state `download`) goes through download_attachment, which copies it into Fleeto's
+# database. Failures are counted and retried; after 5 the file stays waiting with its error.
+# agents/chunks/11-documents/notes/attachment-import.md
+source: attachment
+where: 'table.where("state", "download")'
+action: download_attachment
+run_as: { login: worker@fleeto.local }
+order_by: created_at
+columns: { attempts: attempts, last_error: error }
+max_attempts: 5
+start: auto

@@ -1,0 +1,37 @@
+# yaml-language-server: $schema=./table-schema-1.json
+# Vehicles not archived per status and group (chunk 12 dashboard, "Vehicle status"). Every
+# status × group pair is listed, zeros too, so a status with no vehicles stays on the tile.
+# `group` stays in the grain so the role rule narrows the rows for a group-limited manager;
+# vehicles without a group count under an empty group (hidden from limited managers).
+# Arg `fleet: "yes"` sums the groups into one row per status (group empty): for the admin's
+# desktop tile; a limited manager reading it gets no rows (fail closed), so the web sums the
+# per-group rows instead.
+datasource: fleeto
+title: Vehicles per status
+columns:
+  id: { type: string, flags: [id] }
+  status: { type: string, label: Status id, references: { table: vehicle_status, kind: has_one, name: status } }
+  status_name: { type: string, label: Status, flags: [title] }
+  status_color: { type: string, label: Colour }
+  group: { type: string, label: Group id, references: { table: vehicle_group, kind: has_one, name: group } }
+  group_name: { type: string, label: Group }
+  vehicles: { type: int, label: Vehicles }
+surreal:
+  rhai: |
+    let fleet = (args.get("fleet") ?? "") == "yes";
+    let groups = if fleet { "[NONE]" } else { "array::concat((SELECT VALUE id FROM vehicle_group), [NONE])" };
+    let count = if fleet {
+      "count((SELECT VALUE id FROM vehicle WHERE status = $parent.status AND (archived_at = NONE OR archived_at = NULL)))"
+    } else {
+      "count((SELECT VALUE id FROM vehicle WHERE status = $parent.status AND (group ?? NONE) = $parent.group AND (archived_at = NONE OR archived_at = NULL)))"
+    };
+    let grid = surreal::select()
+      .from(surreal::expr(`array::flatten((SELECT VALUE ${groups}.map(|$g| { status: id, status_name: name, status_color: color, group: $g }) FROM vehicle_status))`))
+      .field("status").field("status_name").field("status_color").field("group")
+      .expression(surreal::expr("group.path ?? group.name").alias("group_name"))
+      .expression(surreal::expr(count).alias("vehicles"));
+    surreal::select()
+      .from(grid.subquery())
+      .expression(surreal::fx("type::record", [surreal::expr("'fleet_status_count'"), surreal::expr("string::concat(<string> status, '|', <string> (group ?? ''))")]).alias("id"))
+      .field("status").field("status_name").field("status_color").field("group").field("group_name").field("vehicles")
+      .order_by(surreal::ident("status"), "asc")

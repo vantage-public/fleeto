@@ -1,0 +1,150 @@
+# Inspections (chunk 09): everyone inspects; a draft is seen only by its inspector (the demo
+# technician has a draft on BSA102TRNS); drivers see only their own inspections (the demo driver
+# submitted one on MV101TRNS; Fleeto Admin's three Fleetio inspections are on BSA104TRNS,
+# Georgia). Writes go through the inspection actions; forms and schedules are the office's.
+app: fleeto
+table: inspection
+cases:
+  - name: admins read every submitted inspection
+    as: office.admin
+    list: { count: { min: 4 }, where: { status: submitted } }
+
+  - name: admins don't see someone else's draft
+    as: office.admin
+    list: { count: 0, where: { status: draft } }
+
+  - name: the technician sees their own draft
+    as: field.technician
+    list: { count: 1, where: { status: draft } }
+
+  - name: technicians read submitted inspections
+    as: field.technician
+    list: { count: { min: 4 }, where: { status: submitted } }
+
+  - name: a driver reads their own inspections
+    as: field.driver
+    list: { count: { min: 1 }, where: { inspector_key: demo_driver } }
+
+  - name: a driver reads no one else's inspections
+    as: field.driver
+    list: { count: 0, where: { inspector_key: f3908336 } }
+
+  - name: a driver doesn't read another person's inspection
+    as: field.driver
+    record: { fleetio_id: 130213478 }
+    read: { visible: false }
+
+  - name: a driver doesn't read the technician's draft
+    as: field.driver
+    record: { status: draft, inspector_key: demo_technician }
+    read: { visible: false }
+
+  - name: the Tennessee manager doesn't see a Georgia inspection
+    as: office.manager
+    record: { fleetio_id: 130213478 }
+    read: { visible: false }
+
+  - name: a limited manager without resolvable groups sees no inspections
+    as: limits.broken_manager
+    list: { count: 0 }
+
+  - name: nobody changes someone else's draft directly
+    as: office.manager
+    record: { status: draft, inspector_key: demo_technician }
+    patch: { meter: 1.0 }
+    expect: { refused: "" }
+
+  - name: only an admin deletes an inspection
+    as: field.technician
+    record: { fleetio_id: 130213681 }
+    delete: true
+    expect: { refused: "Only an admin can delete inspections" }
+
+  - name: a driver reads no one else's answers
+    as: field.driver
+    table: inspection_answer
+    list: { count: 0, where: { inspector_key: f3908336 } }
+
+  - name: a driver reads their own answers
+    as: field.driver
+    table: inspection_answer
+    list: { count: { min: 11 }, where: { inspector_key: demo_driver } }
+
+  - name: answers of a draft are private to its inspector
+    as: office.admin
+    table: inspection_answer
+    list: { count: 0, where: { inspector_key: demo_technician } }
+
+  - name: the technician reads their draft's answers
+    as: field.technician
+    table: inspection_answer
+    list: { count: 11, where: { inspector_key: demo_technician } }
+
+  # security review of chunk 09: answers and inspections are written only through their actions.
+  # A direct update of an answer is refused too ("Answers are written through the inspection
+  # actions", checked 2026-12-15 for the driver and the technician, rows unchanged), but the
+  # runner then reports the row changed after its revert (binary column; FEEDBACK.md), so the
+  # update cases aren't kept here; the inserts below go through the same rule.
+  - name: a driver can't add an answer directly
+    as: field.driver
+    table: inspection_answer
+    insert: { inspection: "inspection:f130213478", label: Forged, kind: text, value_text: x }
+    expect: { refused: "Answers are written through the inspection actions" }
+
+  - name: a technician can't add an answer directly
+    as: field.technician
+    table: inspection_answer
+    insert: { inspection: "inspection:f130213478", label: Forged, kind: text, value_text: x }
+    expect: { refused: "Answers are written through the inspection actions" }
+
+  - name: a technician can't submit their draft directly
+    as: field.technician
+    record: { draft_of: demo_technician }
+    patch: { status: submitted }
+    expect: { refused: "Inspections are written through the inspection actions" }
+
+  # "drivers can't delete answers" is refused as expected, but the runner then reports the row
+  # changed after its revert (a table with a binary column; FEEDBACK.md), so it isn't a case here.
+
+  - name: everyone reads inspection forms
+    as: field.driver
+    table: inspection_form
+    list: { count: { min: 2 } }
+
+  - name: technicians can't change inspection forms
+    as: field.technician
+    table: inspection_item
+    record: { label: Tyres, form: "inspection_form:daily" }
+    patch: { required: false }
+    expect: { refused: "can't change inspection forms" }
+
+  - name: managers add items to a form
+    as: office.manager
+    table: inspection_item
+    insert: { form: "inspection_form:daily", kind: pass_fail, label: Horn }
+    expect: allowed
+
+  - name: managers can't delete inspection forms
+    as: office.manager
+    table: inspection_form
+    record: { title: Daily vehicle check }
+    delete: true
+    expect: { refused: "can't delete settings" }
+
+  - name: drivers read schedules
+    as: field.driver
+    table: inspection_schedule
+    list: { count: { min: 3 } }
+
+  - name: drivers can't change a schedule
+    as: field.driver
+    table: inspection_schedule
+    record: { vehicle: "vehicle:f6031760", form: "inspection_form:daily" }
+    patch: { every: 3 }
+    expect: { refused: "can't schedule inspections" }
+
+  - name: the Tennessee manager doesn't see a Georgia schedule
+    as: office.manager
+    table: inspection_schedule
+    record: { fleetio_id: 114725801 }
+    read: { visible: false }

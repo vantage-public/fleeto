@@ -1,0 +1,37 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# Duplicates a form with its active items ("Daily check (copy)"); Fleetio's templates are the
+# seeded form plus this. Admin and manager. agents/chunks/09-inspections/notes/inspection-forms.md
+kind: script
+table: inspection_form
+label: Duplicate
+icon: Copy
+atomic: true
+params:
+  id: { type: string, required: false }
+returns:
+  form: { type: string }
+body: |
+  import "inspection" as i;
+  if !(session.is_desktop() || ["admin", "manager"].contains(session.role)) {
+    fail(`Your role (${session.role}) can't change inspection forms`);
+  }
+  let f = if is_def_var("row") { row } else { i::find(table("inspection_form"), args.id) };
+  if f == () { fail("That form doesn't exist"); }
+  let titles = table("inspection_form").list().map(|x| x.title.to_lower());
+  let title = `${f.title} (copy)`;
+  let n = 2;
+  while titles.contains(title.to_lower()) { title = `${f.title} (copy ${n})`; n += 1; }
+  let row = #{ title: title, creates_issues: f.creates_issues != false };
+  for k in ["description", "color", "vehicle_type", "group"] { if !i::blank(f[k]) { row[k] = f[k]; } }
+  let id = table("inspection_form").insert(row);
+  let pos = 1;
+  for it in table("inspection_item").where("form", f.id).where("active", true).sort("position", "asc").list() {
+    let c = #{ form: id, position: pos };
+    for k in ["kind", "label", "short_description", "instructions", "required", "pass_label", "fail_label", "allow_na",
+              "min", "max", "unit", "choices", "fail_choices", "remark_on_fail", "remark_on_pass"] {
+      if it[k] != () { c[k] = it[k]; }
+    }
+    table("inspection_item").insert(c);
+    pos += 1;
+  }
+  #{ form: id.to_string() }

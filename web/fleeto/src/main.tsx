@@ -28,7 +28,20 @@ import { FaultList, RecallList } from "./pages/FaultsRecalls";
 import { WorkOrderEdit, WorkOrderList, WorkOrderPage } from "./pages/WorkOrders";
 import { ServiceEntryEdit, ServiceEntryList, ServiceEntryPage, ServiceTaskList } from "./pages/ServiceHistory";
 import { NotificationsPage, ProgramEdit, ProgramList, ProgramPage, ReminderEdit, ReminderList, ReminderPage } from "./pages/Reminders";
+import { RenewalEdit, RenewalList, RenewalPage } from "./pages/Renewals";
+import { FailureList, FormBuilder, FormList, InspectionHistory, InspectionPage, InspectionRun, ScheduleList, StartInspection } from "./pages/Inspections";
+import { PartEdit, PartList, PartLocationList, PartPage, PartSettingsList } from "./pages/Parts";
+import { PurchaseOrderEdit, PurchaseOrderList, PurchaseOrderPage } from "./pages/PurchaseOrders";
+import { DocumentList } from "./pages/Documents";
+import { setMediaCookie } from "./auth";
+import { Home } from "./pages/Home";
+import { Cutover } from "./pages/Cutover";
+import { ReportScreen, ReportsIndex } from "./pages/Reports";
 import "./index.css";
+
+// chunk 09: photos and signatures load through the API's media routes, which read the session
+// from a cookie (an <img> sends no Authorization header).
+void setMediaCookie();
 
 // No URL: the client connects to /v1/ws on the origin that served the page.
 const db = createVantage<Schema>({ schema, token: readToken });
@@ -52,11 +65,9 @@ function Gate({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
-// chunk 02: a driver's home is "My vehicles"; everyone else starts on the vehicle list. Read
-// when the route renders (after sign-in), not when the app first mounted.
-function Home() {
-  const home = useUser()?.role === "driver" ? "/my-vehicles" : "/vehicles";
-  return <Navigate to={home} replace />;
+// chunk 12: `/` is the role's home (pages/Home.tsx); an unknown path goes there.
+function ToHome() {
+  return <Navigate to="/" replace />;
 }
 
 function App() {
@@ -116,13 +127,48 @@ function App() {
           <Route path="/service-programs/:id" element={<ProgramPage />} />
           <Route path="/service-programs/:id/edit" element={<ProgramEdit />} />
           <Route path="/notifications" element={<NotificationsPage />} />
+          {/* chunk 08 */}
+          <Route path="/vehicle-renewals" element={<RenewalList key="vehicle" kind="vehicle" />} />
+          <Route path="/vehicle-renewals/new" element={<RenewalEdit kind="vehicle" />} />
+          <Route path="/vehicle-renewals/:id/edit" element={<RenewalEdit kind="vehicle" />} />
+          <Route path="/contact-renewals" element={<RenewalList key="contact" kind="contact" />} />
+          <Route path="/contact-renewals/new" element={<RenewalEdit kind="contact" />} />
+          <Route path="/contact-renewals/:id/edit" element={<RenewalEdit kind="contact" />} />
+          <Route path="/renewals/:id" element={<RenewalPage />} />
+          {/* chunk 09 */}
+          <Route path="/inspections" element={<InspectionHistory />} />
+          <Route path="/inspections/start" element={<StartInspection />} />
+          <Route path="/inspections/failures" element={<FailureList />} />
+          <Route path="/inspections/schedules" element={<ScheduleList />} />
+          <Route path="/inspections/:id" element={<InspectionPage />} />
+          <Route path="/inspections/:id/run" element={<InspectionRun />} />
+          <Route path="/inspection-forms" element={<FormList />} />
+          <Route path="/inspection-forms/:id" element={<FormBuilder />} />
           <Route path="/recalls" element={<RecallList />} />
+          {/* chunk 10 */}
+          <Route path="/parts" element={<PartList />} />
+          <Route path="/parts/new" element={<PartEdit />} />
+          <Route path="/parts/:id" element={<PartPage />} />
+          <Route path="/parts/:id/edit" element={<PartEdit />} />
+          <Route path="/part-locations" element={<PartLocationList />} />
+          <Route path="/purchase-orders" element={<PurchaseOrderList />} />
+          <Route path="/purchase-orders/new" element={<PurchaseOrderEdit />} />
+          <Route path="/purchase-orders/:id" element={<PurchaseOrderPage />} />
+          <Route path="/purchase-orders/:id/edit" element={<PurchaseOrderEdit />} />
+          <Route path="/settings/part-categories" element={<PartSettingsList key="categories" kind="categories" />} />
+          <Route path="/settings/part-manufacturers" element={<PartSettingsList key="manufacturers" kind="manufacturers" />} />
+          {/* chunk 11: files across records */}
+          <Route path="/documents" element={<DocumentList />} />
           <Route path="/settings/groups" element={<SettingsList kind="groups" />} />
           <Route path="/settings/statuses" element={<SettingsList kind="statuses" />} />
           <Route path="/settings/types" element={<SettingsList kind="types" />} />
           <Route path="/settings/fuel-types" element={<SettingsList kind="fuel-types" />} />
           <Route path="/migration" element={<Migration />} />
-          <Route path="*" element={<Home />} />
+          {/* chunks 12 / 13 */}
+          <Route path="/cutover" element={<Cutover />} />
+          <Route path="/reports" element={<ReportsIndex />} />
+          <Route path="/reports/:key" element={<ReportScreen />} />
+          <Route path="*" element={<ToHome />} />
         </Routes>
       </AppShell>
     </Gate>

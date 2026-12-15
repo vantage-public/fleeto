@@ -46,6 +46,11 @@ columns:
   estimated_replacement_meter: { type: float, label: Est. replacement meter }
   estimated_resale_price: { type: float, label: Est. resale price, unit: { currency: "€" } }
   image_url: { type: string, label: Photo }
+  # chunk 11: the record's main photo (an attachment id; served by the API's media routes)
+  photo:
+    type: string
+    label: Main photo
+    expr: 'surreal::expr("(SELECT VALUE <string> id FROM attachment WHERE vehicle = $parent.id AND is_main = true AND state = ''ready'' LIMIT 1)[0]")'
   archived_at: { type: timestamp, label: Archived, time_precision: minutes }
   search_text:
     type: string
@@ -88,6 +93,8 @@ columns:
   created_at: { type: timestamp, label: Created, time_precision: minutes }
   updated_at: { type: timestamp, label: Updated, time_precision: minutes }
 references:
+  # chunk 11: photos and documents
+  attachments: { table: attachment, kind: has_many, foreign_key: vehicle }
   meter_entries: { table: meter_entry, kind: has_many, foreign_key: vehicle }
   assignments: { table: vehicle_assignment, kind: has_many, foreign_key: vehicle }
   fuel_entries: { table: fuel_entry, kind: has_many, foreign_key: vehicle }
@@ -101,6 +108,10 @@ references:
   work_orders: { table: work_order, kind: has_many, foreign_key: vehicle }
   service_entries: { table: service_entry, kind: has_many, foreign_key: vehicle }
   service_reminders: { table: service_reminder, kind: has_many, foreign_key: vehicle }
+  # chunks 08/09
+  renewals: { table: renewal, kind: has_many, foreign_key: vehicle }
+  inspections: { table: inspection, kind: has_many, foreign_key: vehicle }
+  inspection_schedules: { table: inspection_schedule, kind: has_many, foreign_key: vehicle }
 hook:
   normalise: |
     import "stamp" as s;

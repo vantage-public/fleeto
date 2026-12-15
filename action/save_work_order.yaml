@@ -46,7 +46,8 @@ body: |
   let t = #{ work_orders: table("work_order"), statuses: table("work_order_status"), lines: table("work_order_line"),
              items: table("work_order_item"), wo_issues: table("work_order_issue"), issues: table("issue"),
              readings: table("meter_entry"), vehicles: table("vehicle"), contacts: table("contact"),
-             tasks: table("service_task"), comments: table("comment"), notifications: table("notification") };
+             tasks: table("service_task"), comments: table("comment"), notifications: table("notification"),
+             parts: table("part"), stocks: table("part_stock"), locations: table("part_location"), journal: table("inventory_entry") };
   let actor = if session.contact_id == () || session.contact_id == "" { () } else { session.contact_id };
   let may_change = session.is_desktop() || session.role == "admin" || session.role == "manager";
   let r = sv::save_work_order(t, args, actor, may_change);

@@ -1,8 +1,10 @@
 # yaml-language-server: $schema=./menu-schema-1.json
-# Fleetio's sidebar order: Vehicles, …, Issues, …, Vendors, …, Fuel & Energy, Places, Contacts, …,
+# Fleetio's sidebar order: Vehicles, Inspections, Issues, Reminders, …, Vendors, …, Fuel & Energy, Places, Contacts, …,
 # Settings.
 title: Fleeto
 items:
+  - { page: dashboard, label: Dashboard, icon: LayoutDashboard }
+  - { page: reports, label: Reports, icon: ChartBar }
   - section: Vehicles
     icon: Truck
     children:
@@ -10,6 +12,13 @@ items:
       - { page: vehicle_assignments, label: Vehicle Assignments, icon: UserCheck }
       - { page: meter_history, label: Meter History, icon: Gauge }
       - { page: expense_entries, label: Expense History, icon: Receipt }
+  - section: Inspections
+    icon: ClipboardCheck
+    children:
+      - { page: inspections, label: Inspection History, icon: FileCheck }
+      - { page: inspection_failures, label: Item Failures, icon: TriangleAlert }
+      - { page: inspection_schedules, label: Schedules, icon: CalendarDays }
+      - { page: inspection_forms, label: Forms, icon: ClipboardList }
   - section: Issues
     icon: CircleAlert
     children:
@@ -20,6 +29,7 @@ items:
     icon: Bell
     children:
       - { page: service_reminders, label: Service Reminders, icon: Calendar }
+      - { page: renewals, label: Renewals, icon: CalendarCheck }
   - section: Service
     icon: Wrench
     children:
@@ -27,6 +37,14 @@ items:
       - { page: work_orders, label: Work Orders, icon: Wrench }
       - { page: service_tasks, label: Service Tasks, icon: ListChecks }
       - { page: service_programs, label: Service Programs, icon: ClipboardList }
+  - section: Parts
+    icon: Package
+    children:
+      - { page: parts, label: Parts, icon: Package }
+      - { page: part_stock, label: Stock, icon: Layers }
+      - { page: inventory_entries, label: Inventory History, icon: Clock }
+      - { page: purchase_orders, label: Purchase Orders, icon: ShoppingCart }
+      - { page: part_locations, label: Part Locations, icon: Building2 }
   - section: Vendors
     icon: Store
     children:
@@ -44,6 +62,10 @@ items:
     icon: User
     children:
       - { page: contacts, label: Contacts, icon: User }
+  - section: Documents
+    icon: FileText
+    children:
+      - { page: attachments, label: Documents and Photos, icon: Paperclip }
   - section: Settings
     icon: Settings
     children:
@@ -53,10 +75,14 @@ items:
       - { page: fuel_types, label: Fuel Types, icon: Fuel }
       - { page: expense_types, label: Expense Types, icon: Receipt }
       - { page: issue_priorities, label: Issue Priorities, icon: ListOrdered }
+      - { page: renewal_types, label: Renewal Types, icon: CalendarCheck }
       - { page: labels, label: Labels, icon: Tags }
       - { page: work_order_statuses, label: Work Order Statuses, icon: Palette }
       - { page: vmrs_codes, label: VMRS Codes, icon: Code }
       - { page: service_task_categories, label: Service Task Categories, icon: Folder }
+      - { page: part_categories, label: Part Categories, icon: FolderOpen }
+      - { page: part_manufacturers, label: Part Manufacturers, icon: Factory }
+      - { page: inventory_reasons, label: Inventory Reasons, icon: ListOrdered }
       - { page: notifications, label: Notifications, icon: Bell }
       - { page: users, label: Users, icon: Users }
   - section: Migration
@@ -64,3 +90,4 @@ items:
     children:
       - { page: migration, label: Import from Fleetio, icon: Download }
       - { page: import_runs, label: Import Runs, icon: ListChecks }
+      - { page: cutover, label: Cut-over Check, icon: ClipboardCheck }

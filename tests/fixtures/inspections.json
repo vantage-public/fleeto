@@ -1,0 +1,397 @@
+{
+ "vehicle_type": [
+  {
+   "id": "vehicle_type:truck",
+   "name": "Semi Truck",
+   "source": "fleeto"
+  },
+  {
+   "id": "vehicle_type:van",
+   "name": "Van",
+   "source": "fleeto"
+  }
+ ],
+ "vehicle": [
+  {
+   "id": "vehicle:truck",
+   "name": "TRUCK-01",
+   "meter_unit": "km",
+   "secondary_meter_unit": "none",
+   "ownership": "owned",
+   "current_meter": 50000.0,
+   "source": "fleeto",
+   "vehicle_type": "vehicle_type:truck"
+  },
+  {
+   "id": "vehicle:van",
+   "name": "VAN-01",
+   "meter_unit": "km",
+   "secondary_meter_unit": "none",
+   "ownership": "owned",
+   "current_meter": 20000.0,
+   "source": "fleeto",
+   "vehicle_type": "vehicle_type:van"
+  }
+ ],
+ "meter_entry": [
+  {
+   "id": "meter_entry:truck0",
+   "vehicle": "vehicle:truck",
+   "date": "2026-12-01",
+   "value": 50000.0,
+   "is_secondary": false,
+   "void": false,
+   "source": "fleeto"
+  },
+  {
+   "id": "meter_entry:van0",
+   "vehicle": "vehicle:van",
+   "date": "2026-12-01",
+   "value": 20000.0,
+   "is_secondary": false,
+   "void": false,
+   "source": "fleeto"
+  }
+ ],
+ "contact": [
+  {
+   "id": "contact:admin",
+   "first_name": "Fleeto",
+   "last_name": "Admin",
+   "is_operator": false,
+   "is_technician": false,
+   "is_employee": true,
+   "source": "fleeto"
+  },
+  {
+   "id": "contact:mira",
+   "first_name": "Mira",
+   "last_name": "Berzina",
+   "is_operator": false,
+   "is_technician": false,
+   "is_employee": true,
+   "source": "fleeto"
+  },
+  {
+   "id": "contact:alice",
+   "first_name": "Alice",
+   "last_name": "Rolfson",
+   "is_operator": false,
+   "is_technician": true,
+   "is_employee": true,
+   "hourly_labor_rate": 59.0,
+   "source": "fleeto"
+  },
+  {
+   "id": "contact:jacob",
+   "first_name": "Jacob",
+   "last_name": "Silva",
+   "is_operator": true,
+   "is_technician": false,
+   "is_employee": true,
+   "source": "fleeto"
+  },
+  {
+   "id": "contact:liga",
+   "first_name": "Liga",
+   "last_name": "Ozola",
+   "is_operator": true,
+   "is_technician": false,
+   "is_employee": true,
+   "source": "fleeto"
+  }
+ ],
+ "app_user": [
+  {
+   "id": "app_user:admin",
+   "email": "admin@fleeto.test",
+   "name": "Fleeto Admin",
+   "contact": "contact:admin",
+   "role": "admin",
+   "status": "active"
+  },
+  {
+   "id": "app_user:mira",
+   "email": "mira@fleeto.test",
+   "name": "Mira Berzina",
+   "contact": "contact:mira",
+   "role": "manager",
+   "status": "active"
+  },
+  {
+   "id": "app_user:alice",
+   "email": "alice@fleeto.test",
+   "name": "Alice Rolfson",
+   "contact": "contact:alice",
+   "role": "technician",
+   "status": "active"
+  },
+  {
+   "id": "app_user:jacob",
+   "email": "jacob@fleeto.test",
+   "name": "Jacob Silva",
+   "contact": "contact:jacob",
+   "role": "driver",
+   "status": "active"
+  },
+  {
+   "id": "app_user:liga",
+   "email": "liga@fleeto.test",
+   "name": "Liga Ozola",
+   "contact": "contact:liga",
+   "role": "driver",
+   "status": "active"
+  }
+ ],
+ "vehicle_assignment": [
+  {
+   "id": "vehicle_assignment:jacob_truck",
+   "vehicle": "vehicle:truck",
+   "contact": "contact:jacob",
+   "started_at": "2026-12-01T08:00:00Z",
+   "source": "fleeto"
+  }
+ ],
+ "issue_priority": [
+  {
+   "id": "issue_priority:none",
+   "name": "No Priority",
+   "description": "No Priority",
+   "color": "grey",
+   "position": 0,
+   "is_default": true,
+   "source": "fleeto"
+  },
+  {
+   "id": "issue_priority:high",
+   "name": "High",
+   "description": "Major functionality impaired",
+   "color": "orange",
+   "position": 3,
+   "is_default": false,
+   "source": "fleeto"
+  }
+ ],
+ "issue": [
+  {
+   "id": "issue:f21072181",
+   "number": 4,
+   "vehicle": "vehicle:truck",
+   "priority": "issue_priority:high",
+   "summary": "Brake light",
+   "status": "open",
+   "origin": "manual",
+   "reported_at": "2026-12-10T08:00:00Z",
+   "reported_by": "contact:jacob",
+   "source": "fleetio",
+   "fleetio_id": 21072181
+  }
+ ],
+ "inspection_form": [
+  {
+   "id": "inspection_form:daily",
+   "title": "Daily check",
+   "creates_issues": true,
+   "source": "fleeto"
+  },
+  {
+   "id": "inspection_form:van_walkaround",
+   "title": "Van walk-around",
+   "creates_issues": false,
+   "vehicle_type": "vehicle_type:van",
+   "source": "fleeto"
+  }
+ ],
+ "inspection_item": [
+  {
+   "id": "inspection_item:odo",
+   "form": "inspection_form:daily",
+   "position": 1,
+   "kind": "meter",
+   "label": "Odometer",
+   "required": true,
+   "active": true,
+   "source": "fleeto"
+  },
+  {
+   "id": "inspection_item:tyres",
+   "form": "inspection_form:daily",
+   "position": 2,
+   "kind": "pass_fail",
+   "label": "Tyres",
+   "required": true,
+   "active": true,
+   "source": "fleeto",
+   "pass_label": "Pass",
+   "fail_label": "Fail"
+  },
+  {
+   "id": "inspection_item:lights",
+   "form": "inspection_form:daily",
+   "position": 3,
+   "kind": "pass_fail",
+   "label": "Lights",
+   "required": true,
+   "active": true,
+   "source": "fleeto",
+   "pass_label": "Pass",
+   "fail_label": "Fail",
+   "remark_on_fail": true
+  },
+  {
+   "id": "inspection_item:tread",
+   "form": "inspection_form:daily",
+   "position": 4,
+   "kind": "number",
+   "label": "Tyre tread depth (mm)",
+   "required": true,
+   "active": true,
+   "source": "fleeto",
+   "min": 3.0,
+   "unit": "mm"
+  },
+  {
+   "id": "inspection_item:fuel",
+   "form": "inspection_form:daily",
+   "position": 5,
+   "kind": "dropdown",
+   "label": "Fuel level",
+   "required": true,
+   "active": true,
+   "source": "fleeto",
+   "choices": "Full\nHalf\nLow",
+   "fail_choices": "Low"
+  },
+  {
+   "id": "inspection_item:notes",
+   "form": "inspection_form:daily",
+   "position": 6,
+   "kind": "text",
+   "label": "Notes",
+   "required": false,
+   "active": true,
+   "source": "fleeto"
+  },
+  {
+   "id": "inspection_item:photo",
+   "form": "inspection_form:daily",
+   "position": 7,
+   "kind": "photo",
+   "label": "Damage photo",
+   "required": false,
+   "active": true,
+   "source": "fleeto"
+  },
+  {
+   "id": "inspection_item:sign",
+   "form": "inspection_form:daily",
+   "position": 8,
+   "kind": "signature",
+   "label": "Driver signature",
+   "required": true,
+   "active": true,
+   "source": "fleeto"
+  },
+  {
+   "id": "inspection_item:old",
+   "form": "inspection_form:daily",
+   "position": 9,
+   "kind": "pass_fail",
+   "label": "Horn",
+   "required": true,
+   "active": false,
+   "source": "fleeto",
+   "pass_label": "Pass",
+   "fail_label": "Fail"
+  },
+  {
+   "id": "inspection_item:v_body",
+   "form": "inspection_form:van_walkaround",
+   "position": 1,
+   "kind": "pass_fail",
+   "label": "Bodywork",
+   "required": true,
+   "active": true,
+   "source": "fleeto",
+   "pass_label": "OK",
+   "fail_label": "Damaged"
+  }
+ ],
+ "inspection": [
+  {
+   "id": "inspection:f1",
+   "vehicle": "vehicle:truck",
+   "form": "inspection_form:daily",
+   "status": "submitted",
+   "inspector": "contact:jacob",
+   "started_at": "2026-12-14T07:00:00Z",
+   "submitted_at": "2026-12-14T07:05:00Z",
+   "meter": 50000.0,
+   "failed_count": 0,
+   "source": "fleetio",
+   "fleetio_id": 1,
+   "inspector_key": "jacob",
+   "draft_of": "-"
+  },
+  {
+   "id": "inspection:van1",
+   "vehicle": "vehicle:van",
+   "form": "inspection_form:van_walkaround",
+   "status": "submitted",
+   "inspector": "contact:jacob",
+   "started_at": "2026-12-15T08:00:00Z",
+   "submitted_at": "2026-12-15T08:03:00Z",
+   "failed_count": 1,
+   "source": "fleeto",
+   "inspector_key": "jacob",
+   "draft_of": "-"
+  }
+ ],
+ "inspection_answer": [
+  {
+   "id": "inspection_answer:f11",
+   "inspection": "inspection:f1",
+   "item": "inspection_item:old",
+   "position": 9,
+   "label": "Horn",
+   "kind": "pass_fail",
+   "result": "pass",
+   "value_text": "Pass",
+   "source": "fleetio",
+   "fleetio_id": 11,
+   "inspector_key": "jacob",
+   "draft_of": "-"
+  },
+  {
+   "id": "inspection_answer:van1_body",
+   "inspection": "inspection:van1",
+   "item": "inspection_item:v_body",
+   "position": 1,
+   "label": "Bodywork",
+   "kind": "pass_fail",
+   "result": "fail",
+   "value_text": "Damaged",
+   "remark": "Dent in the rear bumper",
+   "source": "fleeto",
+   "inspector_key": "jacob",
+   "draft_of": "-"
+  }
+ ],
+ "inspection_schedule": [
+  {
+   "id": "inspection_schedule:truck_daily",
+   "form": "inspection_form:daily",
+   "vehicle": "vehicle:truck",
+   "every": 1,
+   "unit": "days",
+   "starts_on": "2026-12-01",
+   "last_inspection": "inspection:f1",
+   "last_inspected_on": "2026-12-14",
+   "next_due_date": "2026-12-15",
+   "due_soon_days": 0,
+   "active": true,
+   "notify": true,
+   "source": "fleeto"
+  }
+ ]
+}

@@ -21,8 +21,9 @@ body: |
     let n = ();
     let msg = "";
     try {
-      let r = table("fleetio_count").where("path", fi::fleetio_path(a)).first();
-      n = r.count;
+      // an area over two Fleetio lists ("a+b", chunk 08) counts both
+      n = 0;
+      for p in fi::fleetio_path(a).split("+") { n += table("fleetio_count").where("path", p).first().count; }
     } catch (e) { msg = e.to_string(); }
     let run = #{ area: a, scope: "count", started_at: started, finished_at: now(),
                  status: if msg == "" { "ok" } else { "failed" } };

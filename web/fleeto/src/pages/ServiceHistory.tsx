@@ -12,6 +12,7 @@ import { fullId } from "@/lib/fuel";
 import { Empty, ErrorNote, Loading, PageHeader, QuickFilter } from "@/components/fleet";
 import { CostSummary, LineItems, PriorityChip, ServiceEntryForm, ServiceEntryTable, emptyServiceEntry, entryArgs, type ServiceEntryValues } from "@/components/Service";
 import { Timeline } from "@/components/Timeline";
+import { AttachmentsPanel } from "@/components/AttachmentsPanel";
 import { Button } from "@/components/ui/button";
 import { Badge, Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
@@ -231,6 +232,7 @@ export const ServiceEntryPage = observer(() => {
               }}
             />
           </Card>
+          <AttachmentsPanel subject="service_entry" id={id} />
         </div>
       </div>
     </div>

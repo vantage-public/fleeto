@@ -1,0 +1,385 @@
+# Inspections (agents/chunks/09-inspections/notes/): forms and items, a submission on the phone
+# (start → save answers → submit), failed items → issues, item failures (acknowledge, create
+# issue), and schedules. Grading and refusals live in lib/inspection.rhai; the `failure_status`
+# and schedule `status` columns are `expr:`s, so their scenarios call the same functions.
+# Jacob (driver) drives TRUCK-01 (assignment from 1 Dec); its daily check was last done 14 Dec.
+fixtures: inspections
+vars:
+  truck: { record: vehicle, id: "vehicle:truck" }
+  van: { record: vehicle, id: "vehicle:van" }
+  jacob: { record: contact, id: "contact:jacob" }
+  liga: { record: contact, id: "contact:liga" }
+  mira: { record: contact, id: "contact:mira" }
+  alice: { record: contact, id: "contact:alice" }
+  daily: { record: inspection_form, id: "inspection_form:daily" }
+  truck_daily: { record: inspection_schedule, id: "inspection_schedule:truck_daily" }
+  van1_body: { record: inspection_answer, id: "inspection_answer:van1_body" }
+  inspection_issues: { vista: issue, where: { origin: inspection } }
+
+scenarios:
+  submit:
+    session: { app: fleeto, role: driver, contact_id: $jacob, user_name: "Jacob Silva" }
+    clock: 2026-12-15T07:00:00Z
+    steps:
+      - step: Jacob starts the daily check on his truck
+        do: { action: start_inspection, args: { vehicle: "vehicle:truck", form: "inspection_form:daily" } }
+        assert:
+          - result.resumed == false
+          - table("inspection").get(result.inspection).status == "draft"
+          - table("inspection").get(result.inspection).inspector == jacob.id
+          # eight active items; the switched-off Horn item is left out
+          - table("inspection_answer").where("inspection", result.inspection).count() == 8
+          - table("inspection_answer").where("inspection", result.inspection).where("label", "Horn").count() == 0
+        vars:
+          insp: { record: inspection, from: result.inspection }
+        what_if: [wrong-vehicle-type, archived-form]
+
+      - step: His phone lost the page; starting again resumes the same draft
+        do: { action: start_inspection, args: { vehicle: "vehicle:truck", form: "inspection_form:daily" } }
+        assert:
+          - result.resumed == true
+          - result.inspection == insp.id
+          - table("inspection").where("vehicle", truck.id).where("status", "draft").count() == 1
+
+      - step: He answers each item as he walks round; failures are graded as they are saved
+        do: |
+          let a = |label| table("inspection_answer").where("inspection", insp.id).where("label", label).first().id;
+          #{
+            odo:    actions.save_answer(#{ answer: a.call("Odometer"), value_number: 50120.0 }).result,
+            tyres:  actions.save_answer(#{ answer: a.call("Tyres"), choice: "pass" }).result,
+            lights: actions.save_answer(#{ answer: a.call("Lights"), choice: "fail" }).result,
+            tread:  actions.save_answer(#{ answer: a.call("Tyre tread depth (mm)"), value_number: 2.0 }).result,
+            fuel:   actions.save_answer(#{ answer: a.call("Fuel level"), value_text: "Low" }).result
+          }
+        assert:
+          - result.odo == "pass"
+          - result.tyres == "pass"
+          - result.lights == "fail"
+          # below the 3 mm minimum
+          - result.tread == "fail"
+          # Low is a failing choice
+          - result.fuel == "fail"
+        what_if: [not-a-choice, someone-elses-draft]
+
+      - step: He submits without the remark the failed lights need
+        do: { record: $insp, action: submit_inspection }
+        fails: "Lights failed: add a remark or a photo"
+
+      - step: He adds the remark and signs
+        do: |
+          let a = |label| table("inspection_answer").where("inspection", insp.id).where("label", label).first().id;
+          actions.save_answer(#{ answer: a.call("Lights"), choice: "fail", remark: "Left brake light out" });
+          actions.save_answer(#{ answer: a.call("Driver signature"), value_text: "Jacob Silva" });
+        assert:
+          - table("inspection_answer").where("inspection", insp.id).where("label", "Lights").first().remark == "Left brake light out"
+
+      - step: He submits; three failures become three issues and the reading is recorded
+        do: { record: $insp, action: submit_inspection }
+        assert:
+          - result.failed == 3
+          - result.issues == 3
+          - insp.status == "submitted"
+          - insp.submitted_at != ()
+          - insp.failed_count == 3
+          - insp.meter == 50120.0
+          - insp.failed_labels == "Lights, Tyre tread depth (mm), Fuel level"
+          # the meter item wrote one reading, linked to the inspection
+          - table("meter_entry").where("inspection", insp.id).count() == 1
+          - table("meter_entry").where("inspection", insp.id).first().value == 50120.0
+          # one issue per failed item, reported by Jacob, linked both ways
+          - inspection_issues.count() == 3
+          - 'inspection_issues.where("summary", "Lights: Fail — Left brake light out").count() == 1'
+          - 'inspection_issues.where("summary", "Tyre tread depth (mm): 2 (below 3)").count() == 1'
+          - 'inspection_issues.where("summary", "Fuel level: Low").count() == 1'
+          - inspection_issues.first().reported_by == jacob.id
+          - inspection_issues.first().vehicle == truck.id
+          - inspection_issues.first().status == "open"
+          - inspection_issues.first().inspection == insp.id
+          - inspection_issues.first().number > 4
+          - 'table("inspection_answer").where("inspection", insp.id).where("label", "Lights").first().issue == inspection_issues.where("summary", "Lights: Fail — Left brake light out").first().id'
+          # the daily schedule now counts from today: due by the end of tomorrow
+          - truck_daily.last_inspection == insp.id
+          - truck_daily.last_inspected_on.to_string().starts_with("2026-12-15")
+          - truck_daily.next_due_date.to_string().starts_with("2026-12-16")
+        what_if: [lower-meter, missing-signature]
+
+      - step: Jacob can't change his inspection outside the inspection actions
+        do: |
+          table("inspection").patch(insp.id, #{ meter: 1.0 });
+        fails: "Inspections are written through the inspection actions"
+
+      - step: Not even an admin can change a submitted inspection
+        as: { app: fleeto, role: admin, user_name: "Fleeto Admin" }
+        do: |
+          table("inspection").patch(insp.id, #{ meter: 1.0 });
+        fails: "Submitted inspections can't be changed"
+
+  wrong-vehicle-type:
+    steps:
+      - step: Jacob opens the van walk-around on his truck
+        do: { action: start_inspection, args: { vehicle: "vehicle:truck", form: "inspection_form:van_walkaround" } }
+        fails: "Van walk-around isn't used for Semi Trucks"
+
+  archived-form:
+    steps:
+      - step: The daily check was archived yesterday
+        before: |
+          set("inspection_form", "inspection_form:daily", #{ archived_at: "2026-12-14T12:00:00Z" });
+        do: { action: start_inspection, args: { vehicle: "vehicle:truck", form: "inspection_form:daily" } }
+        fails: "Daily check is archived"
+
+  not-a-choice:
+    steps:
+      - step: The phone sends a choice the dropdown doesn't have
+        do: |
+          let a = table("inspection_answer").where("inspection", insp.id).where("label", "Fuel level").first().id;
+          actions.save_answer(#{ answer: a, value_text: "Empty" })
+        fails: "Fuel level: pick one of Full, Half, Low"
+
+  someone-elses-draft:
+    steps:
+      # Liga can't even read Jacob's draft answers (drafts are private), so she tries to submit
+      # his draft by its id
+      - step: Liga, another driver, tries to submit Jacob's draft
+        as: { app: fleeto, role: driver, contact_id: $liga, user_name: "Liga Ozola" }
+        do: |
+          actions.submit_inspection(#{ id: insp.id })
+        fails: "This is someone else's inspection"
+
+  lower-meter:
+    steps:
+      - step: The odometer was typed lower than the last reading
+        before: |
+          set("inspection_answer", table("inspection_answer").where("inspection", insp.id).where("label", "Odometer").first().id, #{ value_number: 40000.0 });
+        do: { record: $insp, action: submit_inspection }
+        fails: "lower than the last reading"
+
+  missing-signature:
+    steps:
+      - step: The signature is cleared before submitting
+        before: |
+          set("inspection_answer", table("inspection_answer").where("inspection", insp.id).where("label", "Driver signature").first().id, #{ value_text: (), result: () });
+        do: { record: $insp, action: submit_inspection }
+        fails: "Sign the inspection"
+
+  failures:
+    session: { app: fleeto, role: driver, contact_id: $jacob, user_name: "Jacob Silva" }
+    clock: 2026-12-15T08:00:00Z
+    steps:
+      - step: Jacob walks round the van; the form opens no issues, so the damage needs action
+        do: |
+          let s = actions.start_inspection(#{ vehicle: "vehicle:van", form: "inspection_form:van_walkaround" });
+          let a = table("inspection_answer").where("inspection", s.inspection).first().id;
+          actions.save_answer(#{ answer: a, choice: "fail", remark: "Scratch on the left door" });
+          let r = actions.submit_inspection(table("inspection").get(s.inspection));
+          r.scratch = a;
+          r
+        assert:
+          - result.failed == 1
+          - result.issues == 0
+          - table("issue").where("origin", "inspection").count() == 0
+          - table("inspection_answer").get(result.scratch).result == "fail"
+          - table("inspection_answer").get(result.scratch).issue == ()
+        vars:
+          scratch: { record: inspection_answer, from: result.scratch }
+
+      - step: Alice, the technician, acknowledges it with a note
+        as: { app: fleeto, role: technician, contact_id: $alice, user_name: "Alice Rolfson" }
+        do: { record: $scratch, action: acknowledge_failure, args: { note: "Cosmetic, leave it" } }
+        assert:
+          - scratch.acknowledged_by == alice.id
+          - scratch.acknowledge_note == "Cosmetic, leave it"
+          - scratch.acknowledged_at != ()
+        what_if: [driver-acknowledges]
+
+      - step: The manager then tries to turn the acknowledged failure into an issue
+        as: { app: fleeto, role: manager, contact_id: $mira, user_name: "Mira Berzina" }
+        do: { record: $scratch, action: create_issue_from_failure }
+        fails: "Only a failed item that needs action"
+
+  driver-acknowledges:
+    steps:
+      - step: Jacob tries to acknowledge his own failure
+        as: { app: fleeto, role: driver, contact_id: $jacob, user_name: "Jacob Silva" }
+        do: { record: $scratch, action: acknowledge_failure, args: { note: "fine" } }
+        fails: "Your role (driver) can't act on item failures"
+
+  failure-to-issue:
+    session: { app: fleeto, role: manager, contact_id: $mira, user_name: "Mira Berzina" }
+    clock: 2026-12-15T09:00:00Z
+    steps:
+      - step: A van failure with no issue yet
+        before: |
+          set("inspection", "inspection:van1", #{ vehicle: "vehicle:van", form: "inspection_form:van_walkaround", status: "submitted",
+            inspector: "contact:jacob", started_at: "2026-12-15T08:00:00Z", submitted_at: "2026-12-15T08:03:00Z", failed_count: 1 });
+          set("inspection_answer", "inspection_answer:van1_body", #{ inspection: "inspection:van1", item: "inspection_item:v_body",
+            position: 1, label: "Bodywork", kind: "pass_fail", result: "fail", value_text: "Damaged", remark: "Dent in the rear bumper" });
+        do: |
+          import "inspection" as i;
+          i::failure_status(table("inspection_answer").get("inspection_answer:van1_body"), ())
+        assert:
+          - result == "needs_action"
+      - step: Mira creates an issue from it
+        do: { record: $van1_body, action: create_issue_from_failure }
+        assert:
+          - 'table("issue").get(result.issue).summary == "Bodywork: Damaged — Dent in the rear bumper"'
+          - table("issue").get(result.issue).reported_by == jacob.id
+          - table("issue").get(result.issue).inspection_answer == "inspection_answer:van1_body"
+          - table("inspection_answer").get("inspection_answer:van1_body").issue == result.issue
+        vars:
+          dent: { record: issue, from: result.issue }
+      - step: While the issue is open the failure shows "Open issue"
+        do: |
+          import "inspection" as i;
+          i::failure_status(table("inspection_answer").get("inspection_answer:van1_body"), dent)
+        assert:
+          - result == "open_issue"
+      - step: The technician resolves the issue
+        do: { record: $dent, action: resolve_issue, args: { note: "Bumper replaced" } }
+        assert:
+          - dent.status == "resolved"
+      - step: Now the failure shows "Resolved"
+        do: |
+          import "inspection" as i;
+          i::failure_status(table("inspection_answer").get("inspection_answer:van1_body"), dent)
+        assert:
+          - result == "resolved"
+
+  item-rules:
+    session: { app: fleeto, role: manager, contact_id: $mira, user_name: "Mira Berzina" }
+    steps:
+      - step: The manager adds a brake check at the end of the daily form
+        do: |
+          table("inspection_item").insert(#{ form: "inspection_form:daily", kind: "pass_fail", label: "Brakes" });
+        assert:
+          - table("inspection_item").where("label", "Brakes").first().position == 10
+          - table("inspection_item").where("label", "Brakes").first().required == true
+          - table("inspection_item").where("label", "Brakes").first().pass_label == "Pass"
+          - table("inspection_item").where("label", "Brakes").first().fail_label == "Fail"
+        what_if: [one-choice, fail-choice-not-listed, range-backwards, second-meter, no-label, delete-answered-item]
+
+  one-choice:
+    steps:
+      - step: A dropdown with a single choice
+        do: |
+          table("inspection_item").insert(#{ form: "inspection_form:daily", kind: "dropdown", label: "AdBlue level", choices: "Full" });
+        fails: "AdBlue level needs at least two choices"
+
+  fail-choice-not-listed:
+    steps:
+      - step: A failing choice that isn't in the list
+        do: |
+          table("inspection_item").insert(#{ form: "inspection_form:daily", kind: "dropdown", label: "AdBlue level", choices: "Full\nHalf", fail_choices: "Empty" });
+        fails: "Empty isn't one of AdBlue level's choices"
+
+  range-backwards:
+    steps:
+      - step: The minimum is above the maximum
+        do: |
+          table("inspection_item").insert(#{ form: "inspection_form:daily", kind: "number", label: "Tyre pressure", min: 9.0, max: 7.0 });
+        fails: "The minimum of Tyre pressure must be below its maximum"
+
+  second-meter:
+    steps:
+      - step: A second meter item on the same form
+        do: |
+          table("inspection_item").insert(#{ form: "inspection_form:daily", kind: "meter", label: "Hour meter" });
+        fails: "Daily check already has a meter item"
+
+  no-label:
+    steps:
+      - step: An item without a label
+        do: |
+          table("inspection_item").insert(#{ form: "inspection_form:daily", kind: "text", label: "  " });
+        fails: "Give the item a label"
+
+  delete-answered-item:
+    steps:
+      - step: The switched-off Horn item has answers and can't be deleted
+        do: |
+          table("inspection_item").delete("inspection_item:old");
+        fails: "Horn has answers; switch it off instead"
+
+  copy-form:
+    session: { app: fleeto, role: manager, contact_id: $mira, user_name: "Mira Berzina" }
+    steps:
+      - step: The manager duplicates the daily check
+        do: { record: $daily, action: copy_inspection_form }
+        assert:
+          - table("inspection_form").get(result.form).title == "Daily check (copy)"
+          # active items only
+          - table("inspection_item").where("form", result.form).count() == 8
+          - table("inspection_item").where("form", result.form).where("label", "Fuel level").first().fail_choices == "Low"
+
+  schedule:
+    session: { app: fleeto, role: manager, contact_id: $mira, user_name: "Mira Berzina" }
+    clock: 2026-12-15T09:00:00Z
+    steps:
+      - step: The truck's daily check is due today; a weekly van check starts today
+        do: |
+          table("inspection_schedule").insert(#{ form: "inspection_form:van_walkaround", vehicle: "vehicle:van", every: 1, unit: "weeks" });
+          import "inspection" as i;
+          #{ truck: i::schedule_status(truck_daily, "2026-12-15"),
+             truck_late: i::schedule_status(truck_daily, "2026-12-18"),
+             van: i::schedule_status(table("inspection_schedule").where("vehicle", "vehicle:van").first(), "2026-12-15"),
+             off: i::schedule_status(#{ active: false, next_due_date: "2026-12-01" }, "2026-12-15") }
+        assert:
+          - table("inspection_schedule").where("vehicle", "vehicle:van").first().starts_on.to_string().starts_with("2026-12-15")
+          - table("inspection_schedule").where("vehicle", "vehicle:van").first().next_due_date.to_string().starts_with("2026-12-22")
+          # due by the end of the due day: due soon on it, overdue the day after
+          - result.truck == "due_soon"
+          - result.truck_late == "overdue"
+          - result.van == "ok"
+          - result.off == "inactive"
+        what_if: [duplicate-schedule, schedule-every-zero, schedule-wrong-type]
+
+  duplicate-schedule:
+    steps:
+      - step: A second daily check schedule for the truck
+        do: |
+          table("inspection_schedule").insert(#{ form: "inspection_form:daily", vehicle: "vehicle:truck", every: 2, unit: "days" });
+        fails: "TRUCK-01 already has a Daily check schedule"
+
+  schedule-every-zero:
+    steps:
+      - step: Every 0 days
+        do: |
+          table("inspection_schedule").insert(#{ form: "inspection_form:daily", vehicle: "vehicle:van", every: 0, unit: "days" });
+        fails: "Every must be at least 1"
+
+  schedule-wrong-type:
+    steps:
+      - step: The van walk-around scheduled on the truck
+        do: |
+          table("inspection_schedule").insert(#{ form: "inspection_form:van_walkaround", vehicle: "vehicle:truck", every: 1, unit: "weeks" });
+        fails: "Van walk-around isn't used for Semi Trucks"
+
+  schedule-many:
+    session: { app: fleeto, role: manager, contact_id: $mira, user_name: "Mira Berzina" }
+    clock: 2026-12-15T09:00:00Z
+    steps:
+      - step: The manager puts both vehicles on a weekly daily-check schedule
+        do: { action: schedule_inspections, args: { form: "inspection_form:daily", vehicles: ["vehicle:truck", "vehicle:van"], every: 1, unit: "weeks" } }
+        assert:
+          - result.added == 1
+          - result.changed == 1
+          - truck_daily.unit == "weeks"
+          # still counted from the last inspection on 14 Dec
+          - truck_daily.next_due_date.to_string().starts_with("2026-12-21")
+
+  inspection-notices:
+    session: desktop
+    clock: 2026-12-16T07:00:00Z
+    steps:
+      - step: The morning scan finds the truck's daily check overdue
+        do: { record: $truck_daily, action: notify_inspection_schedule }
+        assert:
+          # Jacob (the truck's driver), the admin and the manager
+          - table("notification").where("inspection_schedule", truck_daily.id).where("kind", "inspection_overdue").count() == 3
+          - table("notification").where("inspection_schedule", truck_daily.id).where("recipient", jacob.id).count() == 1
+          - table("notification").where("inspection_schedule", truck_daily.id).first().title == "Daily check overdue on TRUCK-01 (1 day)"
+      - step: The scan runs again an hour later; nothing new
+        clock: +1h
+        do: { record: $truck_daily, action: notify_inspection_schedule }
+        assert:
+          - table("notification").where("inspection_schedule", truck_daily.id).count() == 3

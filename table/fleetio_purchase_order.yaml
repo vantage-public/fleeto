@@ -1,0 +1,49 @@
+# yaml-language-server: $schema=./table-schema-1.json
+# Read-only, straight from the Fleetio API (import source only): purchase orders with their line
+# items (one extra request per order) as JSON text in `lines_json`. Premium only: on other plans
+# Fleetio answers 403, and this read throws "HTTP 403" (the import says the plan lacks them).
+# Conditions: updated_after. Written from the API schema; untested against real orders (Q-10-5).
+datasource: fleetio
+title: Fleetio purchase order
+columns:
+  id: { type: int, flags: [id] }
+  number: { type: string, flags: [title] }
+  state: { type: string }
+  description: { type: string }
+  vendor_id: { type: int }
+  part_location_id: { type: int }
+  discount_type: { type: string }
+  discount_cents: { type: int }
+  discount_percentage: { type: float }
+  tax_1_type: { type: string }
+  tax_1_percentage: { type: float }
+  tax_1_cents: { type: int }
+  tax_2_cents: { type: int }
+  shipping_cents: { type: int }
+  total_amount_cents: { type: int }
+  purchased_at: { type: string }
+  received_full_at: { type: string }
+  closed_at: { type: string }
+  lines_json: { type: string }
+  created_at: { type: string }
+  updated_at: { type: string }
+  updated_after: { type: string }
+cmd:
+  rhai: |
+    let params = [];
+    for c in conditions {
+      if c.field == "updated_after" && c.value != () { params += [`filter[updated_at][gt]=${c.value}`]; }
+    }
+    let out = run(["list", "purchase_orders"] + params);
+    if out.exit_code != 0 { throw out.stderr; }
+    let rows = [];
+    for r in parse_json(out.stdout) {
+      let digits = r.number.to_string();
+      digits.replace("#", "");
+      digits.replace("PO-", "");
+      let l = run(["list", `purchase_orders/${parse_int(digits)}/purchase_order_line_items`]);
+      if l.exit_code != 0 { throw l.stderr; }
+      r.lines_json = #{ items: parse_json(l.stdout) }.to_json();
+      rows += [r];
+    }
+    rows
