@@ -11,6 +11,8 @@ export interface User {
   role: Role;
   /** The person's contact id ("" when the sign-in has none): "My vehicles". */
   contact?: string;
+  /** chunk 12: limited to a vehicle group (the role rule narrows everything; no group picker). */
+  limited?: boolean;
 }
 
 const TOKEN = "fleeto.token";
@@ -60,12 +62,12 @@ export async function signIn(db: Db, email: string, password: string): Promise<s
   const run = db.run.sign_in.start({ email, password });
   const outcome = await run.done;
   if (!outcome.ok) return outcome.error?.message ?? "Sign-in failed";
-  const r = outcome.value as { token?: string; name?: string; email?: string; role?: Role; contact?: string } | null;
+  const r = outcome.value as { token?: string; name?: string; email?: string; role?: Role; contact?: string; limited?: boolean } | null;
   if (!r?.token) return "Sign-in failed";
   localStorage.setItem(TOKEN, r.token);
   localStorage.setItem(
     USER,
-    JSON.stringify({ name: r.name ?? email, email: r.email ?? email, role: r.role ?? "driver", contact: r.contact ?? "" }),
+    JSON.stringify({ name: r.name ?? email, email: r.email ?? email, role: r.role ?? "driver", contact: r.contact ?? "", limited: r.limited === true }),
   );
   const conn = await db.reconnect();
   await setMediaCookie();
@@ -106,3 +108,5 @@ export const canResolve = (u: User | null) => canManage(u) || u?.role === "techn
 // chunks 06/07: technicians do the work (work orders, service entries, snoozing reminders);
 // drivers see none of it; the office manages reminders, programs and tasks.
 export const canService = canResolve;
+// chunks 12/13: fleet totals and reports are for the office
+export const canSeeReports = canManage;

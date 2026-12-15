@@ -125,3 +125,7 @@ against hand sums for one vehicle.
   subgroups), `vehicle`; with no args (as a `base:` of 12's `group_cost_month`) the last 24
   months. It keeps `vehicle` in its grain so the role rule narrows it for a limited manager.
 - Displayed "Fuel and energy" = `fuel_cost` + `charging_cost`.
+- (chunk 12, 2026-12-15) Its service cost is one `{ LET …; RETURN … }` block and its no-args month
+  list is built from day floors, because `count()` over it exceeded SurrealDB's query nesting
+  limit; 12's `group_cost_month` is written standalone instead of as a `base:` of it. Same
+  numbers. Record id args (`vehicle`, `group`) are compared by their bare key.

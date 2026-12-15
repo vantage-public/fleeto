@@ -29,11 +29,17 @@ surreal:
       if !ok { throw `${k}: "${s}" isn't a date (YYYY-MM-DD)`; }
       s
     };
+    // a record id arg ("vehicle:f123", "vehicle:⟨01a2…⟩" or the bare key) as its bare key
     let rid = |k| {
-      let s = args.get(k) ?? "";
-      for i in 0..s.len() { if !"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_:-".contains(s.sub_string(i, 1)) { throw `${k}: not a record id`; } }
+      let s = (args.get(k) ?? "").to_string();
+      let i = s.index_of(":");
+      if i >= 0 { s = s.sub_string(i + 1); }
+      for c in ["⟨", "⟩", "`"] { s.replace(c, ""); }
+      for i in 0..s.len() { if !"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-".contains(s.sub_string(i, 1)) { throw `${k}: not a record id`; } }
       s
     };
+    // a record link column whose key is `k`
+    let link_is = |col, k| `(${col} != NONE AND ${col} != NULL AND <string> record::id(${col}) = '${k}')`;
     let from = day.call("from");
     let to = day.call("to");
     let month = "time::group(time::now(), 'month')";
@@ -41,13 +47,13 @@ surreal:
     let p_to = if to == "" { month } else { `(d'${to}T00:00:00Z' + 1d)` };
     let group = rid.call("group");
     let vehicle = rid.call("vehicle");
-    let vf = |v, g| `('${vehicle}' = '' OR <string> ${v} = '${vehicle}') AND ('${group}' = '' OR <string> ${g} = '${group}' OR string::starts_with(${g}.path ?? '', ((SELECT VALUE path FROM vehicle_group WHERE <string> id = '${group}')[0] ?? '~') + ' / '))`;
+    let vf = |v, g| `('${vehicle}' = '' OR ${link_is.call(v, vehicle)}) AND ('${group}' = '' OR ${link_is.call(g, group)} OR string::starts_with(${g}.path ?? '', ((SELECT VALUE path FROM vehicle_group WHERE <string> record::id(id) = '${group}')[0] ?? '~') + ' / '))`;
     // ---- this report ----
     let form = rid.call("form");
     let grid = surreal::select()
       .from(surreal::expr(`(SELECT id AS vehicle, name AS vehicle_name, group, group.path ?? group.name AS group_name, ${p_from} AS pf, ${p_to} AS pt FROM vehicle WHERE ${vf.call("id", "group")} AND (archived_at = NONE OR archived_at = NULL))`))
       .field("vehicle").field("vehicle_name").field("group").field("group_name")
-      .expression(surreal::expr(`(SELECT form, failed_count ?? 0 AS failed, IF started_at != NONE AND started_at != NULL THEN time::unix(submitted_at) - time::unix(started_at) END AS secs FROM inspection WHERE vehicle = $parent.vehicle AND status = 'submitted' AND submitted_at >= $parent.pf AND submitted_at < $parent.pt AND ('${form}' = '' OR <string> form = '${form}'))`).alias("s"))
+      .expression(surreal::expr(`(SELECT form, failed_count ?? 0 AS failed, IF started_at != NONE AND started_at != NULL THEN time::unix(submitted_at) - time::unix(started_at) END AS secs FROM inspection WHERE vehicle = $parent.vehicle AND status = 'submitted' AND submitted_at >= $parent.pf AND submitted_at < $parent.pt AND ('${form}' = '' OR ${link_is.call("form", form)}))`).alias("s"))
       .expression(surreal::expr("(SELECT VALUE submitted_at FROM inspection WHERE vehicle = $parent.vehicle AND status = 'submitted' ORDER BY submitted_at DESC LIMIT 1)[0]").alias("last_submitted"));
     surreal::select()
       .from(grid.subquery())

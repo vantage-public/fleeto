@@ -1,0 +1,147 @@
+# Dashboard and report query tables (chunks 12/13): admins and managers read them, a
+# group-limited manager only their groups' rows (the demo manager: Tennessee), technicians and
+# drivers nothing; a limited manager whose groups didn't resolve gets nothing (fail closed).
+# Lists read each table without args: the last complete month (reports), 6 months (costs).
+# Florida (vehicle_group:f3547711) is outside the demo manager's groups.
+app: fleeto
+table: report_operating_cost
+cases:
+  # ---- chunk 12 ----
+  - name: the admin reads vehicles per status, zeros included
+    as: office.admin
+    table: fleet_status_count
+    list: { count: { min: 5 } }
+  - name: the demo manager reads only Tennessee's status counts
+    as: office.manager
+    table: fleet_status_count
+    list: { where: { group: "vehicle_group:f3547711" }, count: 0 }
+  - name: the demo manager's status counts are Tennessee's two groups
+    as: office.manager
+    table: fleet_status_count
+    list: { count: 10 }
+  - name: technicians and drivers read no status counts
+    as: field.*
+    table: fleet_status_count
+    list: { count: 0 }
+  - name: a manager whose groups didn't resolve reads no status counts
+    as: limits.broken_manager
+    table: fleet_status_count
+    list: { count: 0 }
+
+  - name: the admin reads cost per group and month
+    as: office.admin
+    table: group_cost_month
+    list: { count: { min: 6 } }
+  - name: the demo manager reads only Tennessee's costs
+    as: office.manager
+    table: group_cost_month
+    list: { where: { group: "vehicle_group:f3547711" }, count: 0 }
+  - name: the demo manager reads Tennessee's two groups for six months
+    as: office.manager
+    table: group_cost_month
+    list: { count: 12 }
+  - name: technicians and drivers read no costs
+    as: field.*
+    table: group_cost_month
+    list: { count: 0 }
+  - name: a manager whose groups didn't resolve reads no costs
+    as: limits.broken_manager
+    table: group_cost_month
+    list: { count: 0 }
+
+  # ---- chunk 13 ----
+  - name: the admin reads operating costs
+    as: office.admin
+    list: { count: { min: 1 } }
+  - name: the demo manager reads no Florida operating costs
+    as: office.manager
+    list: { where: { group: "vehicle_group:f3547711" }, count: 0 }
+  - name: the demo manager reads at most Tennessee's five vehicles
+    as: office.manager
+    list: { count: { min: 1, max: 5 } }
+  - name: technicians and drivers read no operating costs
+    as: field.*
+    list: { count: 0 }
+  - name: a manager whose groups didn't resolve reads no operating costs
+    as: limits.broken_manager
+    list: { count: 0 }
+  - name: the demo manager reads at most Tennessee's five vehicles' fuel
+    as: office.manager
+    table: report_fuel
+    list: { count: { max: 5 } }
+  - name: technicians and drivers read no fuel report
+    as: field.*
+    table: report_fuel
+    list: { count: 0 }
+  - name: the demo manager reads Tennessee's five vehicles' utilisation
+    as: office.manager
+    table: report_utilisation
+    list: { count: 5 }
+  - name: technicians and drivers read no utilisation
+    as: field.*
+    table: report_utilisation
+    list: { count: 0 }
+  - name: a manager whose groups didn't resolve reads no utilisation
+    as: limits.broken_manager
+    table: report_utilisation
+    list: { count: 0 }
+  - name: the demo manager reads no Florida service history
+    as: office.manager
+    table: report_service_history
+    list: { where: { group: "vehicle_group:f3547711" }, count: 0 }
+  - name: technicians and drivers read no service history report
+    as: field.*
+    table: report_service_history
+    list: { count: 0 }
+  - name: the demo manager reads at most Tennessee's five vehicles' service
+    as: office.manager
+    table: report_service_vehicle
+    list: { count: { max: 5 } }
+  - name: technicians and drivers read no service by vehicle
+    as: field.*
+    table: report_service_vehicle
+    list: { count: 0 }
+  - name: the demo manager reads no Florida reminder compliance
+    as: office.manager
+    table: report_reminder_compliance
+    list: { where: { group: "vehicle_group:f3547711" }, count: 0 }
+  - name: technicians and drivers read no reminder compliance
+    as: field.*
+    table: report_reminder_compliance
+    list: { count: 0 }
+  - name: the demo manager reads no Florida issues summary
+    as: office.manager
+    table: report_issues
+    list: { where: { group: "vehicle_group:f3547711" }, count: 0 }
+  - name: technicians and drivers read no issues summary
+    as: field.*
+    table: report_issues
+    list: { count: 0 }
+  - name: the demo manager reads Tennessee's five vehicles' inspections
+    as: office.manager
+    table: report_inspections
+    list: { count: 5 }
+  - name: technicians and drivers read no inspections report
+    as: field.*
+    table: report_inspections
+    list: { count: 0 }
+  - name: the demo manager reads no Florida inspection failures
+    as: office.manager
+    table: report_inspection_failures
+    list: { where: { group: "vehicle_group:f3547711" }, count: 0 }
+  - name: technicians and drivers read no inspection failures report
+    as: field.*
+    table: report_inspection_failures
+    list: { count: 0 }
+  - name: the demo manager reads no Florida expenses by type
+    as: office.manager
+    table: report_expense_type
+    list: { where: { group: "vehicle_group:f3547711" }, count: 0 }
+  - name: technicians and drivers read no expenses by type
+    as: field.*
+    table: report_expense_type
+    list: { count: 0 }
+  - name: a manager whose groups didn't resolve reads no expenses by type
+    as: limits.broken_manager
+    table: report_expense_type
+    list: { count: 0 }

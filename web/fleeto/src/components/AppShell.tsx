@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, NavLink, useNavigate } from "react-router";
 import { observer, useCollection } from "@vantage-ui/client/react";
-import { Bell, ChevronDown, CircleAlert, ClipboardCheck, Database, FileText, Fuel, Gauge, LogOut, MapPin, Menu, Package, Search, Settings, Store, Truck, Users, Wrench, X } from "lucide-react";
+import { Bell, ChevronDown, CircleAlert, ClipboardCheck, Database, FileText, Fuel, Gauge, LayoutDashboard, LogOut, MapPin, Menu, Package, Search, Settings, Store, Truck, Users, Wrench, X } from "lucide-react";
 import { BellButton, NotificationList } from "./Reminders";
 import { useMyNotifications, useOpenNotification } from "@/pages/Reminders";
 import { cn } from "@/lib/utils";
@@ -38,6 +38,15 @@ interface NavSection {
 const SERVICE_ROLES = ["admin", "manager", "technician"];
 
 export const NAV: NavSection[] = [
+  // chunks 12/13: the role's home, and the reports for the office
+  {
+    label: "Overview",
+    icon: LayoutDashboard,
+    items: [
+      { to: "/", label: "Home" },
+      { to: "/reports", label: "Reports", roles: ["admin", "manager"] },
+    ],
+  },
   {
     label: "Vehicles",
     icon: Truck,
@@ -123,7 +132,10 @@ export const NAV: NavSection[] = [
     label: "Migration",
     icon: Database,
     adminOnly: true,
-    items: [{ to: "/migration", label: "Import from Fleetio" }],
+    items: [
+      { to: "/migration", label: "Import from Fleetio" },
+      { to: "/cutover", label: "Cut-over Check" },
+    ],
   },
 ];
 
@@ -143,7 +155,7 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const user = useUser();
   return (
     <nav className="flex h-full flex-col gap-4 overflow-y-auto bg-sidebar px-3 py-4 text-sidebar-foreground">
-      <Link to="/vehicles" className="px-2 text-white" onClick={onNavigate}>
+      <Link to="/" className="px-2 text-white" onClick={onNavigate}>
         <FleetoMark />
       </Link>
       {NAV.filter((s) => (!s.adminOnly || isAdmin(user)) && s.items.some((i) => (!i.role || i.role === user?.role) && (!i.roles || i.roles.includes(user?.role ?? "")))).map((s) => (
@@ -155,7 +167,7 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
             <NavLink
               key={i.to}
               to={i.to}
-              end={i.to === "/inspections"}
+              end={i.to === "/inspections" || i.to === "/"}
               onClick={onNavigate}
               className={({ isActive }) =>
                 cn(
@@ -392,7 +404,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   }, [children]);
   return (
     <div className="flex h-full">
-      <aside className="hidden w-56 shrink-0 md:block">
+      <aside className="hidden w-56 shrink-0 md:block print:hidden">
         <Sidebar />
       </aside>
       {drawer && (
@@ -404,7 +416,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
       )}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-12 shrink-0 items-center gap-2 border-b border-border bg-card px-3 md:px-4">
+        <header className="flex h-12 shrink-0 items-center gap-2 border-b border-border bg-card px-3 md:px-4 print:hidden">
           <button className="rounded p-1.5 hover:bg-muted md:hidden" aria-label="Menu" onClick={() => setDrawer(!drawer)}>
             {drawer ? <X className="size-4" /> : <Menu className="size-4" />}
           </button>
@@ -414,7 +426,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             <UserMenu />
           </div>
         </header>
-        <main ref={main} className="min-h-0 flex-1 overflow-y-auto">
+        <main ref={main} className="min-h-0 flex-1 overflow-y-auto print:overflow-visible">
           {children}
         </main>
       </div>

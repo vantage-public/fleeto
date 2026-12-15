@@ -33,11 +33,17 @@ surreal:
       if !ok { throw `${k}: "${s}" isn't a date (YYYY-MM-DD)`; }
       s
     };
+    // a record id arg ("vehicle:f123", "vehicle:⟨01a2…⟩" or the bare key) as its bare key
     let rid = |k| {
-      let s = args.get(k) ?? "";
-      for i in 0..s.len() { if !"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_:-".contains(s.sub_string(i, 1)) { throw `${k}: not a record id`; } }
+      let s = (args.get(k) ?? "").to_string();
+      let i = s.index_of(":");
+      if i >= 0 { s = s.sub_string(i + 1); }
+      for c in ["⟨", "⟩", "`"] { s.replace(c, ""); }
+      for i in 0..s.len() { if !"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-".contains(s.sub_string(i, 1)) { throw `${k}: not a record id`; } }
       s
     };
+    // a record link column whose key is `k`
+    let link_is = |col, k| `(${col} != NONE AND ${col} != NULL AND <string> record::id(${col}) = '${k}')`;
     let from = day.call("from");
     let to = day.call("to");
     let month = "time::group(time::now(), 'month')";
@@ -45,13 +51,13 @@ surreal:
     let p_to = if to == "" { month } else { `(d'${to}T00:00:00Z' + 1d)` };
     let group = rid.call("group");
     let vehicle = rid.call("vehicle");
-    let vf = |v, g| `('${vehicle}' = '' OR <string> ${v} = '${vehicle}') AND ('${group}' = '' OR <string> ${g} = '${group}' OR string::starts_with(${g}.path ?? '', ((SELECT VALUE path FROM vehicle_group WHERE <string> id = '${group}')[0] ?? '~') + ' / '))`;
+    let vf = |v, g| `('${vehicle}' = '' OR ${link_is.call(v, vehicle)}) AND ('${group}' = '' OR ${link_is.call(g, group)} OR string::starts_with(${g}.path ?? '', ((SELECT VALUE path FROM vehicle_group WHERE <string> record::id(id) = '${group}')[0] ?? '~') + ' / '))`;
     // ---- this report ----
     let ft = rid.call("fuel_type");
     let grid = surreal::select()
       .from(surreal::expr(`(SELECT id AS vehicle, name AS vehicle_name, group, group.path ?? group.name AS group_name, meter_unit, ${p_from} AS pf, ${p_to} AS pt FROM vehicle WHERE ${vf.call("id", "group")})`))
       .field("vehicle").field("vehicle_name").field("group").field("group_name").field("meter_unit")
-      .expression(surreal::expr(`(SELECT count() AS n, math::sum(volume ?? 0) AS litres, math::sum(total ?? 0) AS cost, math::sum(usage ?? 0) AS usage, math::sum(economy_distance ?? 0) AS ed, math::sum((economy ?? 0) * (economy_distance ?? 0)) AS el, math::sum((cost_per_usage ?? 0) * (economy_distance ?? 0)) AS ec, time::max(date) AS last FROM fuel_entry WHERE vehicle = $parent.vehicle AND date >= $parent.pf AND date < $parent.pt AND ('${ft}' = '' OR <string> fuel_type = '${ft}') GROUP ALL)[0]`).alias("f"));
+      .expression(surreal::expr(`(SELECT count() AS n, math::sum(volume ?? 0) AS litres, math::sum(total ?? 0) AS cost, math::sum(usage ?? 0) AS usage, math::sum(economy_distance ?? 0) AS ed, math::sum((economy ?? 0) * (economy_distance ?? 0)) AS el, math::sum((cost_per_usage ?? 0) * (economy_distance ?? 0)) AS ec, time::max(date) AS last FROM fuel_entry WHERE vehicle = $parent.vehicle AND date >= $parent.pf AND date < $parent.pt AND ('${ft}' = '' OR ${link_is.call("fuel_type", ft)}) GROUP ALL)[0]`).alias("f"));
     surreal::select()
       .from(grid.subquery())
       .expression(surreal::fx("type::record", [surreal::expr("'report_fuel'"), surreal::expr("<string> vehicle")]).alias("id"))
