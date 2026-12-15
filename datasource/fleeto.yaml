@@ -1,0 +1,6 @@
+# yaml-language-server: $schema=./datasource-schema-1.json
+type: surreal-db
+description: Fleeto's own database (SurrealDB, run by composer.yaml on this machine)
+url: cbor://root:root@surrealdb:8000
+namespace: main
+database: main

@@ -1,0 +1,146 @@
+# User access and the four roles
+
+Covers "User access: give a contact a sign-in, revoke it", "Fixed roles" and "Drivers see their
+own assigned vehicles and entries on the web". Studied 2026-12-15: contact edit form, Settings →
+Roles (each default role's permission sheet), Record Sets.
+
+## What the user sees
+- A user in Fleetio is a contact with user access. Contact edit form, "User Access": radio
+  "Enable Access to Fleetio" / "No Access" ("This Contact will not have access to your Fleetio
+  account and will not receive any notifications."). Enabling shows:
+  - Login Information: Email ("An email invitation with instructions to create a password will
+    be sent immediately"), "Delay email invitation…", Message (optional), or Username/Password
+    ("Username must have at least 3 characters"); Language.
+  - User Type & Permissions: "Copy from Existing Contact"; Regular User ("assigned a Role and
+    Record Sets") or Administrator ("can access some Account Settings and can view, edit, and
+    delete all records"); Role * (default Fleet Manager; "Manage Roles"); Record Sets for
+    Vehicles, Contacts, Part Locations, Inspection Forms (each "Full Access" by default).
+- Contacts list columns User Status (No Access, Needs Invite, Invited, Active, Dormant,
+  Deactivated), User Type (Account Owner, Administrator, Regular User), User Role, Login Count.
+- Settings → Roles: four default roles, editable: **Fleet Manager** (Default) "Create, view, and
+  edit records across most Fleetio modules"; **Operator** "Create fuel entries and issues,
+  submit inspections, view service, and more"; **Technician** "Create issues, service entries,
+  and other activities related to maintenance and repairs"; **Viewer** "View-only access across
+  most Fleetio modules". Record Sets: none defined (everyone sees every record).
+
+Permission sheets of the defaults, for the areas of chunks 01–03 (from the role editor):
+
+| module | Fleet Manager | Technician | Operator |
+|---|---|---|---|
+| Vehicles | full (create, edit, financials, archive/delete, assignments) | view, update status | view, update status, manage vehicle assignments |
+| Meter entries | full | create, view | create, view |
+| Contacts | full (basic and personal details) | none | view basic details only (email, group, classifications) |
+| Vendors | full | view, create | view |
+| Places | full | view | view |
+
+Later modules for the record (used by chunks 04–10): Operator creates fuel entries and issues,
+submits inspections, views service entries, work orders and reminders, no parts, no expenses, no
+reports. Technician creates/edits issues, service entries, work orders (with labour), service and
+renewal reminders, parts; views faults and recalls; no fuel, no expenses, no reports. Fleet
+Manager: everything except telematics devices and MCP.
+
+## What the API shows
+- `contacts` carries `user` {id, email, username, time_zone, user_type} and
+  `account_membership_id` for contacts with access. Roles, record sets and the users list are not
+  in the public API (`users` has only `users/me`). Passwords never leave Fleetio, so imported
+  people can't sign in until an admin gives them access in Fleeto.
+
+## Anti-patterns
+- Permissions as a matrix of ~150 checkboxes per role, editable per account: powerful but
+  nobody can tell what a role does without opening it. We ship four fixed roles whose rules are
+  in the data layer (the decision); a role editor is "Around the request".
+- A sign-in setting in the middle of a person's form (above): our sign-in is a separate admin
+  action.
+- "View Contact Personal Details" enforced by the screen: ours removes the columns in the data
+  rule, so the API never sends them.
+
+## What Vantage already does
+- Sign-in: `application.yaml` `session:` with identity `app_user` (01), the `sign_in` /
+  `sign_out` script actions and `session.check_password`; the web signs in through the API's
+  `sign_in`. Nothing to build beyond 01.
+- Admin password reset: `session.set_password` from a desktop row action; it also ends the
+  person's sessions.
+- Sign out everywhere: `session.end_all(id)`.
+- Role in the session: a declared session field the sign-in copies from `app_user.role`.
+- Seeing what a role sees: `session.assume` from the desktop identity menu; `explain_access` and
+  `access_test_run` for checks.
+- Column hiding per role: datasource rule `remove_column`; row and write limits per role: rule
+  `script:` with `before_insert` / `before_update` / `before_delete`.
+
+## Our design
+`app_user` (01) gains:
+
+| column | type | notes |
+|---|---|---|
+| contact | → contact, unique | the person this sign-in belongs to; required except for the first admin created before contacts exist |
+| status | string `active` / `disabled`, default `active` | `disabled` signs the person out (via `valid:`) |
+| role | string `admin` / `manager` / `technician` / `driver` | enum with labels Admin, Fleet manager, Technician, Driver |
+| last_sign_in_at | datetime | stamped by `sign_in` (replaces Fleetio's Login Count) |
+
+`app_user.email` stays unique. Session fields: `user_id`, `user_name`, `role`, `contact_id`.
+`valid:` = `identity.status == "active" && identity.role == session.role` (a role change or a
+disable signs the person out on their next request).
+
+Desktop actions (admin only: `session.is_desktop() || session.role == "admin"`; the identity
+writes run only on the desktop):
+- `grant_user_access` (row action on `contact`; form: role, first password, masked): refuses
+  "Add an email to this contact first" when the contact has no email, "This contact is archived"
+  when archived, "<email> already has a sign-in" when an `app_user` has that email, "This contact
+  already has a sign-in" when linked. Inserts `app_user` {email, name, contact, role, status
+  active} and calls `session.set_password(id, password)` (at least 8 characters: "Use at least 8
+  characters"). The admin passes the password on; no invitation email (notifications are
+  channel-neutral and come in 07; an "invite" can be added then).
+- `revoke_user_access` (row action on `contact` and `app_user`): `status = disabled`,
+  `session.end_all`. Refuses "Keep at least one active admin" for the last active admin, and
+  "You can't revoke your own access".
+- `set_user_role` (row action on `app_user`; form: role): changes `role`; same last-admin check.
+  Sessions end through `valid:`.
+- `reset_password` (row action on `app_user`): `session.set_password`.
+- Desktop pages: Settings → Users (binder over `app_user`: email, name, contact, role, status,
+  last sign-in; actions above). `app_user` is never an API entity.
+
+Roles (datasource rules on `fleeto`, one shared `lib/roles.rhai` with the role matrix so each
+rule script reads one function; the desktop's own session has full access):
+
+| table | admin | manager | technician | driver |
+|---|---|---|---|---|
+| vehicle, vehicle_group, vehicle_status, vehicle_type, fuel_type | all | all (no delete of statuses/types/groups) | read; update `status` only | read; update `status` only |
+| meter_entry | all | all | read, insert | read, insert |
+| contact | all | all | read; personal columns removed | read; personal columns removed |
+| vehicle_assignment | all | all | read | read |
+| vendor | all | all | read, insert | read |
+| place | all | all | read | read |
+| import_run, import_error, migration actions | all | none | none | none |
+
+- "Personal columns" = mobile/home/work/other phone, street_address, street_address_2, city,
+  region, postal_code, country, birth_date, employee_number, job_title, start_date, leave_date,
+  license_number, license_class, license_region, hourly_labor_rate, fleetio_user_type. Keyed in
+  the rule on a column only `contact` has (`license_number`), whose script removes them all, so
+  `vendor.city` stays visible.
+- Fleetio's Technician has no contact access at all; we let technicians read basic contact
+  details because work orders (06) and issues (05) show who did what.
+- Fleetio's Operator may "Manage Vehicle Assignments"; our driver may not (assignments are the
+  manager's task; see questions).
+- Write refusals read "Your role (<role>) can't <add|change|delete> <thing>", e.g. "Your role
+  (driver) can't change vehicles except their status".
+- The web shows only what the role may do (`when:` on buttons) but the rules are the boundary.
+- Drivers' web home is "My vehicles": vehicles with a current assignment to `session.contact_id`
+  (a list filter, not a rule: drivers may read every vehicle, as Fleetio's default "Full Access"
+  record set gives them). Fleetio's Viewer role is not built (question). Record Sets
+  (per-group limits) are "Around the request".
+
+Import: Fleetio users can't be imported (no API, no passwords). The import keeps
+`contact.fleetio_user_type`; the migration screen shows a "Users" row: "N contacts had Fleetio
+access (owner/admin/regular); M have a Fleeto sign-in", with a link to the contacts filtered by
+`fleetio_user_type` set and no `user`. Suggested role: owner/admin → admin, regular → manager.
+
+## Scenario
+`tests/scenarios/contact.yaml`, scenario `user-access`: grant refused without email / for a
+taken email / twice; revoke and last-admin refusals. Fixture `tests/fixtures/people.json` is
+hand-written (vehicles, readings, four contacts, one admin `app_user`, Shell); refreeze it from
+`local` with `test_freeze` once the tables exist. If `session.set_password` can't run in a
+scenario, move the password step of `grant_user_access` into a nested `set_first_password`
+script action and stub it in the scenario. Sign-in itself and what each role reads or
+writes are access checks: `access_test_run` with one test per role row of the table above
+(`tests/access/roles.yaml`, written by the implementer with `vantage-verification`
+references/access-tests.md), plus `explain_access` for the removed contact columns.

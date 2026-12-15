@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Copy the project tree as it stands to .snapshots/<name>/, for stacked commits later.
+# Usage: scripts/snapshot 01-foundation
+set -euo pipefail
+name="${1:?usage: scripts/snapshot <NN-chunk>}"
+cd "$(dirname "$0")/.."
+dest=".snapshots/$name"
+mkdir -p "$dest"
+# rsync: the first matching rule wins, so includes come before the excludes they carve out of.
+rsync -a --delete \
+  --include '/.env.example' --include '/agents/README.md' \
+  --exclude .git --exclude /.snapshots --exclude /data --exclude node_modules --exclude dist \
+  --exclude '.env' --exclude '.env.*' \
+  --exclude /.agents --exclude /.claude --exclude /.mcp.json --exclude /refs --exclude /.playwright-mcp \
+  --exclude .cache --exclude /manifest.yaml --exclude '/*/*-schema-*.json' --exclude '/*/README.md' \
+  --exclude /AGENTS.md --exclude shots \
+  ./ "$dest/"
+echo "snapshot $dest: $(find "$dest" -type f | wc -l | tr -d ' ') files"

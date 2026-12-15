@@ -1,0 +1,147 @@
+#!/usr/bin/env python3
+"""Read-only Fleetio API client for the `fleetio` cmd datasource and the importers.
+
+    fleetio list <path> [key=value ...]   every record, following next_cursor  -> JSON array
+    fleetio get <path>                    one object                            -> JSON object
+    fleetio count <path> [key=value ...]  how many records match                -> {"count": n}
+
+<path> is relative to /api/v1, e.g. `vehicles` or `vehicles/123`. Each key=value is sent as a
+query parameter, e.g. `filter[vehicle_id][eq]=123` or `filter[updated_at][gt]=2026-01-01`.
+`max=N` stops a list after N records.
+
+Credentials come from the project .env (SECRET_FLEETIO_API_KEY, SECRET_FLEETIO_ACCOUNT_TOKEN);
+nothing secret is printed. Requests are spaced out and HTTP 429 waits for Retry-After, so a long
+import slows down instead of failing. JSON on stdout, diagnostics on stderr.
+"""
+import json
+import os
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+BASE = "https://secure.fleetio.com/api/v1/"
+API_VERSION = "2025-05-05"
+PER_PAGE = 100
+MIN_INTERVAL = 0.4  # seconds between requests; Fleetio throttles bursts per account
+MAX_RETRIES = 6
+
+_last_request = 0.0
+
+
+def env_file(name):
+    # cmd children get a cleared environment; read the project .env (cwd = project root)
+    if os.environ.get(name):
+        return os.environ[name]
+    try:
+        with open(".env") as f:
+            for line in f:
+                k, _, v = line.strip().partition("=")
+                if k == name:
+                    return v.strip().strip('"').strip("'")
+    except FileNotFoundError:
+        pass
+    return ""
+
+
+def fail(msg, code=1):
+    print(f"fleetio: {msg}", file=sys.stderr)
+    sys.exit(code)
+
+
+def request(path, params):
+    global _last_request
+    key = env_file("SECRET_FLEETIO_API_KEY")
+    account = env_file("SECRET_FLEETIO_ACCOUNT_TOKEN")
+    if not key or not account:
+        fail("SECRET_FLEETIO_API_KEY / SECRET_FLEETIO_ACCOUNT_TOKEN are not set in .env", 2)
+    url = BASE + path.lstrip("/")
+    if params:
+        url += "?" + urllib.parse.urlencode(params)
+    req = urllib.request.Request(url, headers={
+        "Authorization": f"Token {key}",
+        "Account-Token": account,
+        "X-Api-Version": API_VERSION,
+        "Accept": "application/json",
+        "User-Agent": "fleeto-migration",
+    })
+    for attempt in range(MAX_RETRIES):
+        wait = _last_request + MIN_INTERVAL - time.monotonic()
+        if wait > 0:
+            time.sleep(wait)
+        _last_request = time.monotonic()
+        try:
+            with urllib.request.urlopen(req, timeout=60) as resp:
+                return json.load(resp)
+        except urllib.error.HTTPError as e:
+            if e.code == 429 or e.code >= 500:
+                delay = float(e.headers.get("Retry-After") or 2 ** attempt)
+                print(f"fleetio: HTTP {e.code} on {path}, waiting {delay:.0f}s", file=sys.stderr)
+                time.sleep(delay)
+                continue
+            fail(f"HTTP {e.code} on GET {path}: {e.read()[:300].decode(errors='replace')}")
+        except urllib.error.URLError as e:
+            print(f"fleetio: {e.reason} on {path}, retrying", file=sys.stderr)
+            time.sleep(2 ** attempt)
+    fail(f"gave up on GET {path} after {MAX_RETRIES} attempts")
+
+
+def parse_params(args):
+    params, limit = {}, None
+    for a in args:
+        k, sep, v = a.partition("=")
+        if not sep:
+            fail(f"expected key=value, got {a!r}", 2)
+        if k == "max":
+            limit = int(v)
+        else:
+            params[k] = v
+    return params, limit
+
+
+def list_all(path, params, limit):
+    rows, cursor = [], None
+    while True:
+        page = dict(params, per_page=PER_PAGE)
+        if cursor:
+            page["start_cursor"] = cursor
+        body = request(path, page)
+        if isinstance(body, list):  # endpoints without cursor paging return a bare array
+            rows.extend(body)
+            break
+        rows.extend(body.get("records", []))
+        cursor = body.get("next_cursor")
+        if not cursor or (limit and len(rows) >= limit):
+            break
+    return rows[:limit] if limit else rows
+
+
+def main(argv):
+    if len(argv) < 2:
+        fail(__doc__.strip(), 2)
+    action, path, rest = argv[0], argv[1], argv[2:]
+    params, limit = parse_params(rest)
+    if action == "list":
+        out = list_all(path, params, limit)
+    elif action == "get":
+        out = request(path, params)
+    elif action == "count":
+        # one full page: exact when it is the only page, else Fleetio's estimate
+        # (estimated_remaining_count, which proved to include the page's own records)
+        body = request(path, dict(params, per_page=PER_PAGE))
+        if isinstance(body, list):
+            out = {"count": len(body)}
+        elif not body.get("next_cursor"):
+            out = {"count": len(body.get("records", []))}
+        else:
+            records = len(body.get("records", []))
+            out = {"count": max(records, int(body.get("estimated_remaining_count") or 0)), "estimated": True}
+    else:
+        fail(f"unknown action {action!r}", 2)
+    json.dump(out, sys.stdout)
+    sys.stdout.write("\n")
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])
