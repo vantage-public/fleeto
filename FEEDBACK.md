@@ -396,8 +396,8 @@ for: classify the SurrealDB set error as a refusal, and let rule write checks fo
   by one page, and sends the rows only when the next request arrives, or after 15 s with 50 rows
   (`window range=[250,400] rows=50 ms=15002`). Sorting by any column behaves the same.
 - **Workaround:** the web list asks again every 600 ms, moving the window by one row (4 times).
-  Setting `api: { collection_limit: 150 }` on long entities in `api/fleeto.yaml` may avoid it;
-  not tried, as the API file wasn't ours to change in this pass.
+  Tried later: `api: { collection_limit: 150 }` (and `0`, `1000`) does not avoid it; same cause
+  as the next entry.
 
 ## Far windows come back empty
 - **Wanted:** in a 100,580-row list, End or a jump to the middle loads those 150 rows.
@@ -408,6 +408,32 @@ for: classify the SurrealDB set error as a refusal, and let rule write checks fo
   hundred rows load as you scroll; a jump past them never does.
 - **Workaround:** none in the page. The list stops asking after 4 retries and says "The server
   hasn't sent rows …" instead of loading for ever.
+- **Root cause, found later (second load test, NOTES.md "Far windows"):** vantage-server fills a
+  SurrealDB collection from the top, one page of the open's `limit` per query (`ORDER BY date
+  DESC LIMIT 150 START 300`, `START 450`, …), and a `viewport` past the copied rows waits for
+  that walk. Reproduction with a bare socket: sign in, `open_table {table: "meter_entries", sort:
+  ["date","desc"], limit: 150}`, then `viewport {start: 50000, count: 150}`:
+  `members start=50000 ids=0 total=23250` after 15,004 ms; debug feed `window
+  range=[50000,50150] rows=0 ms=15004`; the query log shows `… LIMIT 150 START 300` up to
+  `START 23100`, one every ~100 ms, and no `START 50000`. A `viewport {start: 2000}` gets 100 of
+  its 150 rows after 15 s although the walk passed row 2,150 within 2 s; the next `viewport`
+  (2001) is answered in 80 ms with all 150. SurrealDB answers `LIMIT 150 START 50000` itself in
+  85 ms (with a `date` index).
+- **Configuration tried, no change:** `api: { collection_limit: 150 | 0 | 1000 }`,
+  `load: instant` and `load: manual` with `collection_limit: 150`, an open without `limit` (the
+  walk steps 500 rows instead), indexes on `date` (the walk doubles to ~1,500 rows/s; asking every
+  3 s, row 50,000 arrives after 78 s).
+- **Side effect:** while one client's walk runs, other queries on the same database slow down
+  (the desktop's vehicle window 9.4 s, service reminders 8.7 s).
+- **Wanted from vantage-server:** a window past the copied rows is read directly (`LIMIT count
+  START start`), as `collection_limit` says ("windows read past it"); a pending window is
+  answered as soon as its rows are in, not after 15 s or on the next request.
+- **Best behaviour for the web list until then:** don't let the scrollbar promise rows the server
+  can't send. Size the scroll area from the rows the server has (the window's `length`, which
+  grows by a page as the user nears the end), show the exact total from `useCount` in the count
+  line ("Showing the newest 600 of 100,580 readings: filter or sort to reach older ones"), make
+  End go to the last loaded row, and offer "Oldest first" (the reverse sort) instead of a jump to
+  the bottom.
 
 ## `run_data_script` "no project is open yet" again
 From about 20:19 to past 21:05 `run_data_script` and `list_models` answered "no project is open
