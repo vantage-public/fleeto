@@ -6,7 +6,11 @@ import type {
   ExpenseEntries,
   FuelEntries,
   ImportAreas,
+  InspectionAnswers,
+  InspectionSchedules,
+  Inspections,
   Issues,
+  Renewals,
   MeterEntries,
   Notifications,
   Schema,
@@ -28,6 +32,8 @@ import type { ContactRow } from "./components/ContactTable";
 import type { AssignmentRow } from "./components/AssignmentTable";
 import type { MeterRow } from "./components/MeterTable";
 import type { AreaRow } from "./components/ImportAreaTable";
+import type { RenewalRow } from "./components/Renewals";
+import type { FailureRow, InspectionRow, ScheduleRow } from "./components/Inspections";
 
 export const useDb = () => useVantage<Schema>();
 
@@ -256,6 +262,73 @@ export function notificationRow(n: Notifications): NotificationRow {
     link: n.link,
     at: n.created_at,
     unread: n.read_at == null,
+  };
+}
+
+// ---------- chunks 08 / 09 ----------
+export function renewalRow(r: Renewals, intervalMonths?: number | null): RenewalRow {
+  return {
+    id: r.id,
+    subject: r.subject_name,
+    subjectId: r.vehicle.id ?? r.contact.id ?? null,
+    type: r["renewal_type.name"],
+    status: r.status,
+    due: r.next_due_date,
+    daysLeft: r.days_left,
+    lastRenewed: r.last_renewed_on,
+    intervalMonths,
+  };
+}
+
+export function inspectionRow(i: Inspections): InspectionRow {
+  return {
+    id: i.id,
+    vehicleId: i.vehicle.id ?? null,
+    vehicleName: i["vehicle.name"],
+    group: i.group_name,
+    form: i["form.title"],
+    inspector: i.inspector_name || null,
+    status: i.status,
+    submittedAt: i.submitted_at,
+    startedAt: i.started_at,
+    durationS: i.duration_s,
+    failed: i.failed_count,
+    failedLabels: i.failed_labels,
+    meter: i.meter,
+  };
+}
+
+export function failureRow(a: InspectionAnswers): FailureRow {
+  return {
+    id: a.id,
+    submittedAt: a.submitted_at,
+    inspectionId: a.inspection.id ?? null,
+    vehicleName: a.vehicle_name,
+    item: a.label,
+    answer: a.kind === "number" || a.kind === "meter" ? (a.value_number == null ? null : String(a.value_number)) : a.value_text,
+    remark: a.remark,
+    form: a.form_title,
+    status: a.failure_status,
+    issueId: a.issue.id ?? null,
+    issueNumber: a.issue_number,
+    ackNote: a.acknowledge_note,
+  };
+}
+
+export function scheduleRow(s: InspectionSchedules): ScheduleRow {
+  return {
+    id: s.id,
+    vehicleId: s.vehicle.id ?? null,
+    vehicleName: s["vehicle.name"],
+    formId: s.form.id ?? null,
+    form: s["form.title"],
+    status: s.status,
+    next: s.next_due_date,
+    daysLeft: s.days_left,
+    last: s.last_inspected_on,
+    lastInspectionId: s.last_inspection.id ?? null,
+    every: s.every,
+    unit: s.unit,
   };
 }
 

@@ -29,3 +29,22 @@ body {
 *:focus-visible {
   @apply outline-2 outline-offset-1 outline-brand;
 }
+
+/* chunk 09: an inspection prints as a report (browser print / save as PDF): no shell, no
+   buttons, the page's own content at full height. */
+@media print {
+  html,
+  body,
+  #root {
+    height: auto;
+    background: white;
+  }
+  aside,
+  header,
+  .print\:hidden {
+    display: none !important;
+  }
+  main {
+    overflow: visible !important;
+  }
+}

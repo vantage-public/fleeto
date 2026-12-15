@@ -201,9 +201,10 @@ entities:
     read_only: true
     params:
       columns: [body, title, kind, author, author_name, issue, vehicle, fuel_entry, charging_entry,
-        expense_entry, contact, vendor, work_order, service_entry, service_reminder, edited_at, source, created_at]
+        expense_entry, contact, vendor, work_order, service_entry, service_reminder, renewal, inspection,
+        edited_at, source, created_at]
       filter: [issue, vehicle, fuel_entry, charging_entry, expense_entry, contact, vendor, work_order,
-        service_entry, service_reminder, kind, author]
+        service_entry, service_reminder, renewal, inspection, kind, author]
       default_sort: { column: created_at, direction: desc }
 
   - name: faults
@@ -372,9 +373,92 @@ entities:
     read_only: true
     params:
       columns: [recipient, recipient_key, kind, title, message, link, vehicle, vehicle.name, issue, work_order,
-        service_reminder, actor, actor_name, created_at, read_at, is_unread, delivered_at, channel]
+        service_reminder, renewal, inspection_schedule, actor, actor_name, created_at, read_at, is_unread, delivered_at, channel]
       filter: [recipient_key, kind, is_unread]
       default_sort: { column: created_at, direction: desc }
+
+  # ---------- chunk 08: renewals ----------
+  # Writes: save_renewal, renew, notify_renewal (office). Drivers read vehicle renewals and their
+  # own contact renewals (the role rule).
+  - name: renewals
+    observe: renewal
+    read_only: true
+    params:
+      columns: [renewal_type, renewal_type.name, applies_to, vehicle, vehicle.name, contact, contact_key,
+        subject_name, next_due_date, due_soon, due_soon_unit, due_soon_date, active, notify, last_renewed_on,
+        status, days_left, notified_status, notified_at, source, fleetio_id, created_at, updated_at]
+      filter: [applies_to, status, renewal_type, vehicle, contact, contact_key, active]
+      default_sort: { column: next_due_date, direction: asc }
+      row_actions: [renew, notify_renewal]
+
+  - name: renewal_types
+    observe: renewal_type
+    read_only: true
+    params:
+      columns: [name, applies_to, interval_months, expense_type, expense_type.name, renewal_count, source]
+      filter: [applies_to]
+      default_sort: name
+    api: { load: instant }
+
+  # ---------- chunk 09: inspections ----------
+  # Writes: start_inspection, save_answer, start_answer_upload / confirm_answer_upload,
+  # submit_inspection, discard_inspection (the inspector's own draft); acknowledge_failure,
+  # create_issue_from_failure (admin, manager, technician); delete_inspection (admin); forms,
+  # items and schedules through save_inspection_form, save_inspection_item,
+  # delete_inspection_item, move_inspection_item, copy_inspection_form, archive / restore and
+  # schedule_inspections (admin, manager). A draft is seen only by its inspector (the role rule).
+  - name: inspections
+    observe: inspection
+    read_only: true
+    params:
+      columns: [title, vehicle, vehicle.name, vehicle.group, group_name, form, form.title, status, inspector,
+        inspector_name, inspector_key, started_at, submitted_at, duration_s, meter, failed_count,
+        failed_labels, has_failures, search_text, latitude, longitude, source, fleetio_id, created_at]
+      filter: [status, vehicle, vehicle.group, form, inspector, inspector_key, has_failures, submitted_at, search_text]
+      default_sort: { column: submitted_at, direction: desc }
+      row_actions: [submit_inspection, discard_inspection, delete_inspection]
+
+  - name: inspection_answers
+    observe: inspection_answer
+    read_only: true
+    params:
+      columns: [inspection, item, position, label, kind, result, value_text, value_number, value_date,
+        file_type, has_file, fleetio_file_url, remark, issue, issue_number, acknowledged_at,
+        acknowledged_by, acknowledge_note, failure_status, vehicle, vehicle_name, form_title,
+        submitted_at, inspection_status, inspector_key, created_at, updated_at]
+      filter: [inspection, result, failure_status, vehicle, label, inspection_status, submitted_at]
+      default_sort: position
+      row_actions: [acknowledge_failure, create_issue_from_failure, start_answer_upload, confirm_answer_upload]
+
+  - name: inspection_forms
+    observe: inspection_form
+    read_only: true
+    params:
+      columns: [title, description, color, creates_issues, vehicle_type, vehicle_type.name, group,
+        group.name, archived_at, item_count, submission_count, schedule_count, source, created_at]
+      filter: [archived_at, vehicle_type, group]
+      default_sort: title
+      row_actions: [copy_inspection_form, archive_inspection_form, restore_inspection_form]
+
+  - name: inspection_items
+    observe: inspection_item
+    read_only: true
+    params:
+      columns: [form, position, kind, label, short_description, instructions, required, pass_label,
+        fail_label, allow_na, min, max, unit, choices, fail_choices, remark_on_fail, remark_on_pass, active]
+      filter: [form, active, kind]
+      default_sort: position
+      row_actions: [move_inspection_item, delete_inspection_item]
+
+  - name: inspection_schedules
+    observe: inspection_schedule
+    read_only: true
+    params:
+      columns: [form, form.title, vehicle, vehicle.name, vehicle.group, every, unit, starts_on, last_inspection,
+        last_inspected_on, next_due_date, due_soon_days, active, notify, status, days_left, source, created_at]
+      filter: [status, form, vehicle, vehicle.group, unit, active]
+      default_sort: { column: next_due_date, direction: asc }
+      row_actions: [notify_inspection_schedule]
 
   - name: import_runs
     observe: import_run
@@ -414,7 +498,13 @@ actions: [sign_in, sign_out, import_all, import_area, check_fleetio, assign_vehi
   save_vendor, save_place, save_fuel_entry, save_charging_entry, save_expense_entry,
   add_recurring_expense, save_issue, add_comment, vehicle_cost_summary,
   save_work_order, save_service_entry, save_service_task, save_reminder, save_service_program,
-  mark_notifications_read]
+  mark_notifications_read,
+  save_renewal, start_inspection, save_answer, schedule_inspections, save_inspection_form, save_inspection_item]
+
+# chunk 09: an answer's photo or drawn signature, read through inspection_answer's rules (a draft's
+# files only by its inspector). Uploads go through start_answer_upload's signed PUT.
+media:
+  /media/inspection-files/: { table: inspection_answer, column: file, content_type: file_type, access: signed_in, cache: 60 }
 
 auth:
   local:

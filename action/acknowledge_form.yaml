@@ -1,0 +1,10 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# The desktop "Acknowledge failure" dialog.
+kind: form
+dialog:
+  title: "Acknowledge failure: ${row.label}"
+  description: The failure stays on record as acknowledged; no issue is opened.
+  confirm_label: Acknowledge
+form:
+  fields:
+    - { name: note, type: string, label: Comments, required: false }

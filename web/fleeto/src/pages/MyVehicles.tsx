@@ -6,6 +6,7 @@ import { useUser } from "@/auth";
 import { useDb, vehicleRow } from "@/data";
 import { Empty, PageHeader } from "@/components/fleet";
 import { VehicleTable } from "@/components/VehicleTable";
+import { DueInspections } from "./Inspections";
 
 export const MyVehicles = observer(() => {
   const db = useDb();
@@ -17,6 +18,8 @@ export const MyVehicles = observer(() => {
   return (
     <div>
       <PageHeader title="My vehicles" />
+      {/* chunk 09: the driver's main task, and what is due today */}
+      {contact && <DueInspections vehicles={rows.map((r) => r.id)} />}
       <div className="border-y border-border bg-card md:mx-6 md:rounded-lg md:border">
         {contact ? (
           <VehicleTable

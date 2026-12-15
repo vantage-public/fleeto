@@ -1,0 +1,90 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# Submits the person's own draft inspection: refuses with the first problem (a required answer
+# missing, a failure without its remark, an odometer below the last reading); records the meter
+# reading; counts the failures; opens one issue per failed item when the form says so (05's
+# issue rule, numbered from 10001); moves the vehicle's schedule for this form. The inspection
+# is read-only afterwards. agents/chunks/09-inspections/notes/inspections.md
+kind: script
+table: inspection
+label: Submit inspection
+icon: Send
+when: 'row.status == "draft"'
+atomic: true
+params:
+  id: { type: string, required: false }
+  latitude: { type: float, required: false }
+  longitude: { type: float, required: false }
+returns:
+  failed: { type: int }
+  issues: { type: int }
+body: |
+  import "inspection" as i;
+  import "issue" as iss;
+  let insp = if is_def_var("row") { row } else { i::find(table("inspection"), args.id) };
+  if insp == () { fail("This is someone else's inspection, or it was discarded"); }
+  let me = if session.contact_id == () || session.contact_id == "" { "" } else { i::bare(session.contact_id) };
+  if !session.is_desktop() && (me == "" || i::bare(insp.inspector) != me) { fail("This is someone else's inspection"); }
+  if insp.status != "draft" { fail("This inspection was already submitted"); }
+  let v = i::find(table("vehicle"), insp.vehicle);
+  let form = i::find(table("inspection_form"), insp.form);
+  let items = table("inspection_item");
+  let answers = table("inspection_answer").where("inspection", insp.id).sort("position", "asc").list();
+  // every problem the phone showed, the first one refuses
+  let rows = [];
+  for a in answers {
+    let item = i::find(items, a.item);
+    if item == () { item = #{ kind: a.kind, label: a.label, required: false }; }
+    let p = i::problem(item, a);
+    if p != "" { fail(p); }
+    rows.push(#{ a: a, item: item });
+  }
+  let unit = if v == () || v.meter_unit == () { "km" } else { v.meter_unit };
+  let readings = table("meter_entry");
+  let meter = ();
+  for r in rows { if r.a.kind == "meter" && r.a.value_number != () { meter = r.a.value_number.to_float(); } }
+  if meter != () {
+    let last = iss::current_meter(readings, insp.vehicle);
+    if last != () && meter < last.to_float() {
+      fail(`Odometer ${i::show(meter)} ${unit} is lower than the last reading, ${i::show(last)} ${unit}`);
+    }
+  }
+  let at = now();
+  let failed = rows.filter(|r| r.a.result == "fail");
+  let labels = failed.map(|r| r.a.label);
+  // the reading
+  if meter != () {
+    readings.insert(#{ vehicle: insp.vehicle, date: today(), value: meter, is_secondary: false, "void": false,
+                       inspection: insp.id, note: `Inspection: ${if form == () { "" } else { form.title }}`, source: "fleeto" });
+  }
+  // the issues
+  let issues = 0;
+  if form != () && form.creates_issues != false && failed.len() > 0 {
+    let who = i::find(table("contact"), insp.inspector);
+    let t = #{ issues: table("issue"), readings: readings, assignees: table("issue_assignee"),
+               labels: table("issue_label"), comments: table("comment"), contacts: table("contact"),
+               vehicles: table("vehicle"), priorities: table("issue_priority"), notifications: table("notification") };
+    for r in failed {
+      let res = iss::save(t, #{
+        vehicle: insp.vehicle.to_string(), origin: "inspection", summary: i::issue_summary(r.a, r.item),
+        description: `Failed on ${form.title}, submitted by ${i::person(who)} on ${at.format("%d %b %Y %H:%M")}.`,
+        reported_by: insp.inspector, reported_at: at.to_string(),
+      }, if insp.inspector == () { () } else { insp.inspector });
+      if res.error != "" { fail(res.error); }
+      table("issue").patch(res.issue, #{ inspection: insp.id, inspection_answer: r.a.id });
+      table("inspection_answer").patch(r.a.id, #{ issue: res.issue });
+      issues += 1;
+    }
+  }
+  // the schedule for this vehicle and form counts from today
+  for s in table("inspection_schedule").where("vehicle", insp.vehicle).where("form", insp.form).list() {
+    table("inspection_schedule").patch(s.id, #{ last_inspection: insp.id, last_inspected_on: today(), notified_status: () });
+  }
+  let p = #{ status: "submitted", submitted_at: at, failed_count: failed.len() };
+  if meter != () { p.meter = meter; }
+  if labels.len() > 0 { p.failed_labels = labels.reduce(|acc, x| if acc == () { x } else { acc + ", " + x }); }
+  if args.latitude != () { p.latitude = args.latitude; }
+  if args.longitude != () { p.longitude = args.longitude; }
+  table("inspection").patch(insp.id, p);
+  // the answers are no longer private to the inspector
+  for r in rows { table("inspection_answer").patch(r.a.id, #{ draft_of: "-" }); }
+  #{ failed: failed.len(), issues: issues }

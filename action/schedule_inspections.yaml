@@ -1,0 +1,55 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# Schedules a form on several vehicles at once (the web's "All vehicles / by type / by group /
+# pick" fills the list): a new schedule per vehicle, or a changed interval on an existing one,
+# still counted from its last inspection. Admin and manager.
+# agents/chunks/09-inspections/notes/inspection-schedules.md
+kind: script
+label: Schedule inspections
+icon: CalendarDays
+atomic: true
+params:
+  form: { type: string, label: Inspection form }
+  vehicles: { type: array, label: Vehicles }
+  every: { type: int, required: false, label: Every }
+  unit: { type: string, required: false, label: Unit }
+  starts_on: { type: string, required: false, label: Starts on }
+  due_soon_days: { type: int, required: false, label: Warn days before }
+  notify: { type: bool, required: false, label: Notifications }
+  active: { type: bool, required: false, label: Active }
+returns:
+  added: { type: int }
+  changed: { type: int }
+body: |
+  import "inspection" as i;
+  if !(session.is_desktop() || ["admin", "manager"].contains(session.role)) {
+    fail(`Your role (${session.role}) can't schedule inspections`);
+  }
+  let f = i::find(table("inspection_form"), args.form);
+  if f == () { fail("Pick an inspection form"); }
+  if args.vehicles == () || args.vehicles.len() == 0 { fail("Pick at least one vehicle"); }
+  let unit = args.unit ?? "days";
+  if !["days", "weeks", "months", "years"].contains(unit) { fail("Pick days, weeks, months or years"); }
+  let every = args.every ?? 1;
+  let sch = table("inspection_schedule");
+  let added = 0;
+  let changed = 0;
+  for vid in args.vehicles {
+    let v = i::find(table("vehicle"), vid);
+    if v == () { fail("A vehicle doesn't exist"); }
+    let have = sch.where("vehicle", v.id).where("form", f.id).first();
+    let p = #{ every: every, unit: unit };
+    if !i::blank(args.starts_on) { p.starts_on = date(args.starts_on).start_of_day(); }
+    if args.due_soon_days != () { p.due_soon_days = args.due_soon_days; }
+    if args.notify != () { p.notify = args.notify; }
+    if args.active != () { p.active = args.active; }
+    if have == () {
+      p.form = f.id;
+      p.vehicle = v.id;
+      sch.insert(p);
+      added += 1;
+    } else {
+      sch.patch(have.id, p);
+      changed += 1;
+    }
+  }
+  #{ added: added, changed: changed }

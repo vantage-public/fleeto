@@ -28,7 +28,14 @@ import { FaultList, RecallList } from "./pages/FaultsRecalls";
 import { WorkOrderEdit, WorkOrderList, WorkOrderPage } from "./pages/WorkOrders";
 import { ServiceEntryEdit, ServiceEntryList, ServiceEntryPage, ServiceTaskList } from "./pages/ServiceHistory";
 import { NotificationsPage, ProgramEdit, ProgramList, ProgramPage, ReminderEdit, ReminderList, ReminderPage } from "./pages/Reminders";
+import { RenewalEdit, RenewalList, RenewalPage } from "./pages/Renewals";
+import { FailureList, FormBuilder, FormList, InspectionHistory, InspectionPage, InspectionRun, ScheduleList, StartInspection } from "./pages/Inspections";
+import { setMediaCookie } from "./auth";
 import "./index.css";
+
+// chunk 09: photos and signatures load through the API's media routes, which read the session
+// from a cookie (an <img> sends no Authorization header).
+void setMediaCookie();
 
 // No URL: the client connects to /v1/ws on the origin that served the page.
 const db = createVantage<Schema>({ schema, token: readToken });
@@ -116,6 +123,23 @@ function App() {
           <Route path="/service-programs/:id" element={<ProgramPage />} />
           <Route path="/service-programs/:id/edit" element={<ProgramEdit />} />
           <Route path="/notifications" element={<NotificationsPage />} />
+          {/* chunk 08 */}
+          <Route path="/vehicle-renewals" element={<RenewalList key="vehicle" kind="vehicle" />} />
+          <Route path="/vehicle-renewals/new" element={<RenewalEdit kind="vehicle" />} />
+          <Route path="/vehicle-renewals/:id/edit" element={<RenewalEdit kind="vehicle" />} />
+          <Route path="/contact-renewals" element={<RenewalList key="contact" kind="contact" />} />
+          <Route path="/contact-renewals/new" element={<RenewalEdit kind="contact" />} />
+          <Route path="/contact-renewals/:id/edit" element={<RenewalEdit kind="contact" />} />
+          <Route path="/renewals/:id" element={<RenewalPage />} />
+          {/* chunk 09 */}
+          <Route path="/inspections" element={<InspectionHistory />} />
+          <Route path="/inspections/start" element={<StartInspection />} />
+          <Route path="/inspections/failures" element={<FailureList />} />
+          <Route path="/inspections/schedules" element={<ScheduleList />} />
+          <Route path="/inspections/:id" element={<InspectionPage />} />
+          <Route path="/inspections/:id/run" element={<InspectionRun />} />
+          <Route path="/inspection-forms" element={<FormList />} />
+          <Route path="/inspection-forms/:id" element={<FormBuilder />} />
           <Route path="/recalls" element={<RecallList />} />
           <Route path="/settings/groups" element={<SettingsList kind="groups" />} />
           <Route path="/settings/statuses" element={<SettingsList kind="statuses" />} />

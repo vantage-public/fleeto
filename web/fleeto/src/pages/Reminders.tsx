@@ -681,6 +681,8 @@ export function useOpenNotification() {
   return (r: NotificationRow) => {
     if (r.unread) void db.run.mark_notifications_read.start({ ids: [r.id] }).done;
     if (r.link) {
+      // a link with a query (chunk 09's "start this inspection") is a path as it is
+      if (r.link.includes("?")) return navigate(r.link);
       const m = r.link.match(/^\/([^/]+)\/(.+)$/);
       navigate(m ? `/${m[1]}/${encodeURIComponent(m[2]!)}` : r.link);
     }

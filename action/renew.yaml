@@ -1,0 +1,57 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# Renews a vehicle or contact renewal (Fleetio has no Renew: it edits the due date): the next due
+# date moves on, the renewal date is kept, the notices start over, a timeline event records it,
+# and a cost (vehicle renewals) is booked as an expense of the type's expense type. The web
+# dialog suggests the next due date from the type's interval. Admin and manager.
+# agents/chunks/08-renewals/notes/renewals.md
+kind: script
+table: renewal
+label: Renew
+icon: RefreshCw
+when: 'row.active != false'
+atomic: true
+params:
+  # the renewal, when a desktop body passes it in args after its form
+  id: { type: string, required: false }
+  renewed_on: { type: string, required: false, label: Renewed on }
+  next_due_date: { type: string, required: false, label: Next due date }
+  cost: { type: float, required: false, label: Cost (EUR) }
+  vendor: { type: string, required: false, label: Vendor }
+  note: { type: string, required: false, label: Note }
+returns:
+  next_due_date: { type: string }
+  expense: { type: string, required: false }
+body: |
+  import "renewal" as rn;
+  if !(session.is_desktop() || ["admin", "manager"].contains(session.role)) {
+    fail(`Your role (${session.role}) can't change renewals`);
+  }
+  let r = if is_def_var("row") { row } else { rn::find(table("renewal"), args.id) };
+  if r == () { fail("That renewal doesn't exist"); }
+  if r.active == false { fail("This renewal is switched off"); }
+  if rn::blank(args.next_due_date) { fail("Pick the next due date"); }
+  let on = if rn::blank(args.renewed_on) { today() } else { date(args.renewed_on).start_of_day() };
+  let next = date(args.next_due_date).start_of_day();
+  if next <= on { fail("The next due date must be after the renewal date"); }
+  let ty = rn::find(table("renewal_type"), r.renewal_type);
+  let tname = if ty == () { "Renewal" } else { ty.name };
+  let cost = args.cost;
+  let costed = cost != () && cost.to_float() != 0.0;
+  if costed {
+    if r.vehicle == () || r.vehicle == "" { fail("Costs are booked for vehicle renewals only"); }
+    if ty == () || ty.expense_type == () || ty.expense_type == "" { fail(`Set an expense type on ${tname} to book its cost`); }
+  }
+  let actor = if session.contact_id == () || session.contact_id == "" { () } else { session.contact_id };
+  let body = `renewed on ${rn::day(on)}; next due ${rn::day(next)}, was ${rn::day(r.next_due_date)}`;
+  if !rn::blank(args.note) { body += `. ${args.note}`; }
+  let expense = ();
+  table("renewal").patch(r.id, #{ next_due_date: next, last_renewed_on: on, notified_status: (), notified_at: () });
+  let ev = #{ kind: "event", body: body, renewal: r.id };
+  if actor != () { ev.author = actor; }
+  table("comment").insert(ev);
+  if costed {
+    let e = #{ vehicle: r.vehicle, expense_type: ty.expense_type, amount: cost.to_float(), date: on, notes: `${tname} renewal` };
+    if !rn::blank(args.vendor) { e.vendor = args.vendor; }
+    expense = table("expense_entry").insert(e).to_string();
+  }
+  #{ next_due_date: next.to_date_string(), expense: expense }

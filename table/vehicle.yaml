@@ -101,6 +101,10 @@ references:
   work_orders: { table: work_order, kind: has_many, foreign_key: vehicle }
   service_entries: { table: service_entry, kind: has_many, foreign_key: vehicle }
   service_reminders: { table: service_reminder, kind: has_many, foreign_key: vehicle }
+  # chunks 08/09
+  renewals: { table: renewal, kind: has_many, foreign_key: vehicle }
+  inspections: { table: inspection, kind: has_many, foreign_key: vehicle }
+  inspection_schedules: { table: inspection_schedule, kind: has_many, foreign_key: vehicle }
 hook:
   normalise: |
     import "stamp" as s;

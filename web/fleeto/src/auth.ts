@@ -68,13 +68,26 @@ export async function signIn(db: Db, email: string, password: string): Promise<s
     JSON.stringify({ name: r.name ?? email, email: r.email ?? email, role: r.role ?? "driver", contact: r.contact ?? "" }),
   );
   const conn = await db.reconnect();
+  await setMediaCookie();
   emit();
   return conn.halted ? (conn.error ?? "Sign-in refused") : null;
+}
+
+/** chunk 09: the session cookie media routes read (photos, signatures); same origin, HttpOnly. */
+export async function setMediaCookie(): Promise<void> {
+  const token = readToken();
+  if (!token) return;
+  try {
+    await fetch("/v1/session/cookie", { method: "POST", headers: { Authorization: `Bearer ${token}` }, credentials: "include" });
+  } catch {
+    // images then show as missing; nothing else depends on it
+  }
 }
 
 export async function signOut(db: Db) {
   try {
     await db.run.sign_out.start({}).done;
+    await fetch("/v1/session/cookie", { method: "DELETE", credentials: "include" }).catch(() => undefined);
   } finally {
     clearSession();
     await db.reconnect();

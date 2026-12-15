@@ -1,0 +1,28 @@
+# yaml-language-server: $schema=./page-schema-1.json
+# Inspection Schedules (admin): which vehicle is inspected with which form, how often, and when
+# it is next due (the hook counts from the last inspection). agents/chunks/09-inspections/notes/inspection-schedules.md
+title: Inspection Schedules
+body:
+  - kind: binder
+    name: inspection_schedules
+    observe: inspection_schedule
+    params:
+      default_sort: { column: next_due_date, direction: asc }
+      filter: [status, form, vehicle, unit, active]
+      columns:
+        vehicle.name: { label: Vehicle, pin: true }
+        form.title: { label: Inspection form }
+        status:
+          label: Status
+          labels: { overdue: Overdue, due_soon: Due soon, ok: Upcoming, inactive: Inactive }
+          color: { danger: [overdue], warning: [due_soon], success: [ok], muted: [inactive] }
+        next_due_date: { label: Next due }
+        days_left: { label: Days left }
+        last_inspected_on: { label: Last inspected }
+        every: { label: Every }
+        unit: { label: "", labels: { days: day(s), weeks: week(s), months: month(s), years: year(s) } }
+        notify: { label: Notifications }
+      toolbar:
+        - import_inspection_schedules
+      row_actions:
+        - notify_inspection_schedule

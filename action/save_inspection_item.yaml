@@ -1,0 +1,57 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# Adds an item to a form (it goes last) or changes one (the web builder's item cards). The item's
+# hook checks labels, choices, ranges and the one meter item. Admin and manager.
+# agents/chunks/09-inspections/notes/inspection-forms.md
+kind: script
+label: Save inspection item
+icon: ListChecks
+params:
+  id: { type: string, required: false }
+  form: { type: string, required: false, label: Form }
+  kind: { type: string, required: false, label: Kind }
+  label: { type: string, required: false, label: Label }
+  short_description: { type: string, required: false, label: Short description }
+  instructions: { type: string, required: false, label: Instructions }
+  required: { type: bool, required: false, label: Required }
+  pass_label: { type: string, required: false, label: Pass label }
+  fail_label: { type: string, required: false, label: Fail label }
+  allow_na: { type: bool, required: false, label: Allow N/A }
+  min: { type: float, required: false, label: Passing minimum }
+  max: { type: float, required: false, label: Passing maximum }
+  unit: { type: string, required: false, label: Unit }
+  choices: { type: string, required: false, label: Choices }
+  fail_choices: { type: string, required: false, label: Failing choices }
+  remark_on_fail: { type: bool, required: false, label: Remark needed on fail }
+  remark_on_pass: { type: bool, required: false, label: Remark needed on pass }
+  active: { type: bool, required: false, label: Active }
+returns:
+  item: { type: string }
+body: |
+  import "inspection" as i;
+  if !(session.is_desktop() || ["admin", "manager"].contains(session.role)) {
+    fail(`Your role (${session.role}) can't change inspection forms`);
+  }
+  let items = table("inspection_item");
+  let editing = !i::blank(args.id);
+  let old = if editing { i::find(items, args.id) } else { () };
+  if editing && old == () { fail("That item doesn't exist"); }
+  if !editing && i::blank(args.form) { fail("Pick a form"); }
+  let kinds = ["pass_fail", "meter", "number", "dropdown", "text", "date", "photo", "signature", "section"];
+  if args.kind != () && !kinds.contains(args.kind) { fail("Pick an item kind"); }
+  if editing && args.kind != () && args.kind != old.kind && table("inspection_answer").where("item", old.id).count() > 0 {
+    fail(`${old.label} has answers; its kind can't change`);
+  }
+  let row = #{};
+  for k in ["form", "kind", "label", "short_description", "instructions", "required", "pass_label", "fail_label",
+            "allow_na", "min", "max", "unit", "choices", "fail_choices", "remark_on_fail", "remark_on_pass", "active"] {
+    if !args.contains(k) { continue; }
+    if editing && k == "form" { continue; }
+    row[k] = if i::blank(args[k]) { () } else { args[k] };
+  }
+  let id = if editing { items.patch(old.id, row); old.id } else {
+    if row.label == () { row.label = "New item"; }
+    let clean = #{};
+    for k in row.keys() { if row[k] != () { clean[k] = row[k]; } }
+    items.insert(clean)
+  };
+  #{ item: id.to_string() }

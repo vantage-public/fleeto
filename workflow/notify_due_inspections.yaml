@@ -1,0 +1,13 @@
+# yaml-language-server: $schema=./workflow-schema-1.json
+# The inspection scan: every active schedule that is due or overdue and wasn't announced for that
+# status in the last 7 days gets notify_inspection_schedule. On the server run it once a day at
+# 07:00 with the reminder scans:
+#   vantage-server run-workflow notify_due_inspections --once
+# agents/chunks/09-inspections/notes/inspection-schedules.md
+source: inspection_schedule
+where: 'table.where("needs_notification", true)'
+action: notify_inspection_schedule
+run_as: { login: worker@fleeto.local }
+order_by: next_due_date
+poll: 1h
+start: auto

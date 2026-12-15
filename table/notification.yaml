@@ -17,7 +17,8 @@ columns:
   kind:
     type: string
     flags: [mandatory]
-    enum: [reminder_due_soon, reminder_overdue, issue_assigned, issue_resolved, issue_closed, work_order_assigned]
+    enum: [reminder_due_soon, reminder_overdue, issue_assigned, issue_resolved, issue_closed, work_order_assigned,
+           renewal_due_soon, renewal_overdue, inspection_due_soon, inspection_overdue]
   title: { type: string, flags: [mandatory, title] }
   message: { type: string }
   link: { type: string }
@@ -26,6 +27,8 @@ columns:
   issue: { type: string, references: { table: issue, kind: has_one, name: issue } }
   work_order: { type: string, label: Work order, references: { table: work_order, kind: has_one, name: work_order } }
   service_reminder: { type: string, label: Service reminder, references: { table: service_reminder, kind: has_one, name: service_reminder } }
+  renewal: { type: string, references: { table: renewal, kind: has_one, name: renewal } }
+  inspection_schedule: { type: string, label: Inspection schedule, references: { table: inspection_schedule, kind: has_one, name: inspection_schedule } }
   actor: { type: string, label: By, references: { table: contact, kind: has_one, name: actor } }
   actor_name:
     type: string
@@ -76,6 +79,8 @@ invariants:
       - { type: action, name: complete_work_order }
       - { type: action, name: save_service_entry }
       - { type: action, name: notify_reminder }
+      - { type: action, name: notify_renewal }
+      - { type: action, name: notify_inspection_schedule }
 hook:
   normalise: |
     if record.created_at == () { record.created_at = now(); }

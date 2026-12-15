@@ -11,6 +11,7 @@ import { GalleryPeople } from "./GalleryPeople";
 import { GalleryVendors } from "./GalleryVendors";
 import { GalleryFuelIssues } from "./GalleryFuelIssues";
 import { GalleryService } from "./GalleryService";
+import { GalleryRenewalsInspections } from "./GalleryRenewalsInspections";
 
 const STATUSES = [
   ["Active", "green"],
@@ -173,6 +174,7 @@ export function Gallery() {
       <GalleryVendors />
       <GalleryFuelIssues />
       <GalleryService />
+      <GalleryRenewalsInspections />
 
     </div>
   );

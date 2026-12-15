@@ -1,0 +1,37 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# Moves a form item one place up or down (swaps positions with its neighbour). Admin and manager.
+kind: script
+table: inspection_item
+label: Move
+icon: ArrowUp
+atomic: true
+params:
+  id: { type: string, required: false }
+  direction: { type: string, label: Direction (up or down) }
+returns:
+  position: { type: int }
+body: |
+  import "inspection" as i;
+  if !(session.is_desktop() || ["admin", "manager"].contains(session.role)) {
+    fail(`Your role (${session.role}) can't change inspection forms`);
+  }
+  let it = if is_def_var("row") { row } else { i::find(table("inspection_item"), args.id) };
+  if it == () { fail("That item doesn't exist"); }
+  let up = args.direction == "up";
+  let all = table("inspection_item").where("form", it.form).sort("position", "asc").list();
+  let idx = -1;
+  for k in 0..all.len() { if i::bare(all[k].id) == i::bare(it.id) { idx = k; } }
+  let other = if up { idx - 1 } else { idx + 1 };
+  if idx < 0 || other < 0 || other >= all.len() { return #{ position: it.position }; }
+  let n = all[other];
+  // positions may have gaps or repeats: renumber the form in order, with the two swapped
+  let order = all.map(|x| x.id);
+  let tmp = order[idx]; order[idx] = order[other]; order[other] = tmp;
+  let pos = 1;
+  let mine = it.position;
+  for id in order {
+    table("inspection_item").patch(id, #{ position: pos });
+    if i::bare(id) == i::bare(it.id) { mine = pos; }
+    pos += 1;
+  }
+  #{ position: mine }

@@ -1,0 +1,27 @@
+# yaml-language-server: $schema=./table-schema-1.json
+# Read-only, straight from the Fleetio API (import source only). A cursor endpoint: it filters
+# with filter[...]. Conditions: contact_id, updated_after.
+datasource: fleetio
+title: Fleetio contact renewal
+columns:
+  id: { type: int, flags: [id] }
+  contact_id: { type: int }
+  contact_renewal_type_id: { type: int }
+  active: { type: bool }
+  next_due_at: { type: string, flags: [title] }
+  due_soon_time_threshold_interval: { type: int }
+  due_soon_time_threshold_frequency: { type: string }
+  contact_renewal_reminder_status: { type: string }
+  created_at: { type: string }
+  updated_at: { type: string }
+  updated_after: { type: string }
+cmd:
+  rhai: |
+    let params = [];
+    for c in conditions {
+      if c.field == "contact_id" { params += [`filter[contact_id][eq]=${parse_int(c.value.to_string())}`]; }
+      if c.field == "updated_after" && c.value != () { params += [`filter[updated_at][gt]=${c.value}`]; }
+    }
+    let out = run(["list", "contact_renewal_reminders"] + params);
+    if out.exit_code != 0 { throw out.stderr; }
+    parse_json(out.stdout)

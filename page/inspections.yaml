@@ -1,0 +1,36 @@
+# yaml-language-server: $schema=./page-schema-1.json
+# Inspection History (admin): every submission and draft, with its answers. Read-only here:
+# inspections are written through start / save answer / submit (the web app); Delete removes one
+# with its answers and meter reading. agents/chunks/09-inspections/notes/inspections.md
+title: Inspection History
+body:
+  - kind: binder
+    name: inspections
+    observe: inspection
+    params:
+      allow_add: false
+      allow_edit: false
+      allow_delete: false
+      default_sort: { column: submitted_at, direction: desc }
+      filter: [status, vehicle, form, inspector, has_failures, source, ">=submitted_at"]
+      columns:
+        vehicle.name: { label: Vehicle, pin: true }
+        group_name: { label: Group }
+        submitted_at: { label: Submitted }
+        duration_s: { label: Duration (s) }
+        form.title: { label: Inspection form }
+        inspector_name: { label: Inspector }
+        status: { label: Status, labels: { draft: Draft, submitted: Submitted }, color: { warning: [draft], success: [submitted] } }
+        meter: { label: Meter }
+        failed_count: { label: Failed }
+        failed_labels: { label: Failed items, width: 240 }
+      toolbar:
+        - import_inspections
+      row_actions:
+        - label: Delete
+          icon: Trash2
+          action: |
+            if actions.confirm_delete(row) {
+              actions.delete_inspection(#{ id: row.id });
+              toast("Inspection deleted");
+            }

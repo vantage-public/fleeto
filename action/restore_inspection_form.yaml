@@ -1,0 +1,20 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# Brings an archived form back. Admin and manager.
+kind: script
+table: inspection_form
+label: Restore
+icon: RotateCcw
+when: 'row.archived_at != ()'
+params:
+  id: { type: string, required: false }
+returns:
+  form: { type: string }
+body: |
+  import "inspection" as i;
+  if !(session.is_desktop() || ["admin", "manager"].contains(session.role)) {
+    fail(`Your role (${session.role}) can't change inspection forms`);
+  }
+  let f = if is_def_var("row") { row } else { i::find(table("inspection_form"), args.id) };
+  if f == () { fail("That form doesn't exist"); }
+  table("inspection_form").patch(f.id, #{ archived_at: () });
+  #{ form: f.id.to_string() }
