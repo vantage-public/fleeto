@@ -1,0 +1,38 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# Makes an issue from a fault: "[Fault] <name>", the code and description, High priority when the
+# fault is critical; the fault is linked and pending. Admin, manager and technician.
+kind: script
+table: fault
+label: Create issue
+icon: Plus
+when: 'row.issue == ()'
+atomic: true
+params:
+  id: { type: string, required: false }
+returns:
+  issue: { type: string }
+  number: { type: int }
+body: |
+  import "issue" as i;
+  if !(session.is_desktop() || ["admin", "manager", "technician"].contains(session.role)) {
+    fail(`Your role (${session.role}) can't create issues from faults`);
+  }
+  let fault = if is_def_var("row") { row } else { table("fault").get(args.id) };
+  if fault == () { fail("That fault doesn't exist"); }
+  if fault.issue != () {
+    let linked = table("issue").get(fault.issue.to_string());
+    fail(`Fault ${fault.code} already belongs to issue #${if linked == () { "?" } else { linked.number }}`);
+  }
+  let high = table("issue_priority").where("name", "High").first();
+  let t = #{ issues: table("issue"), readings: table("meter_entry"), assignees: table("issue_assignee"),
+             labels: table("issue_label"), comments: table("comment"), contacts: table("contact"),
+             vehicles: table("vehicle"), priorities: table("issue_priority"), notifications: table("notification") };
+  let r = i::save(t, #{
+    vehicle: fault.vehicle.to_string(), origin: "fault",
+    summary: `[Fault] ${fault.name ?? fault.code}`,
+    description: `${fault.code}: ${fault.description ?? ""}`,
+    priority: if fault.is_critical == true && high != () { high.id } else { () },
+  }, i::actor(session));
+  if r.error != "" { fail(r.error); }
+  table("fault").patch(fault.id, #{ issue: r.issue, status: "pending" });
+  #{ issue: r.issue, number: r.number }

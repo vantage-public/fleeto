@@ -1,0 +1,128 @@
+# yaml-language-server: $schema=./table-schema-1.json
+# A work order: service tasks (lines) with labour and parts (items), linked issues, one discount
+# and one tax. Labour and parts subtotals are roll-ups; subtotal, discount, tax and total are
+# expressions with the one formula of lib/service.rhai totals(). Written only through
+# save_work_order, set_work_order_status, complete_work_order and delete_work_order; a completed
+# work order is read-only (correct its service entry instead).
+# agents/chunks/06-service/notes/work-orders.md, work-order-completion.md
+datasource: fleeto
+title: Work order
+columns:
+  id: { type: string, flags: [id] }
+  number: { type: int, label: Number, flags: [mandatory] }
+  title:
+    type: string
+    label: Work order
+    flags: [title]
+    expr: 'surreal::expr("string::concat(''#'', <string> number, '' '', vehicle.name ?? '''')")'
+  vehicle: { type: string, flags: [mandatory], references: { table: vehicle, kind: has_one, name: vehicle } }
+  vehicle.name: { type: string, label: Vehicle }
+  vehicle.meter_unit: { type: string, label: Unit }
+  vehicle.group: { type: string, label: Group id }
+  status: { type: string, flags: [mandatory], references: { table: work_order_status, kind: has_one, name: status } }
+  status.name: { type: string, label: Status }
+  status.color: { type: string, label: Status colour }
+  status.position: { type: int, label: Status order }
+  is_completed:
+    type: bool
+    label: Completed
+    expr: 'surreal::expr("status.is_completed = true")'
+  repair_priority: { type: string, label: Repair priority, enum: [scheduled, non_scheduled, emergency] }
+  issued_at: { type: timestamp, label: Issued, flags: [mandatory], time_precision: minutes }
+  issued_by: { type: string, label: Issued by, references: { table: contact, kind: has_one, name: issued_by } }
+  issued_by_name:
+    type: string
+    label: Issued by
+    expr: 'surreal::expr("array::join(array::filter([issued_by.first_name, issued_by.last_name], |$v| $v != NONE AND $v != NULL), '' '')")'
+  assigned_to: { type: string, label: Assigned to, references: { table: contact, kind: has_one, name: assigned_to } }
+  assigned_to_name:
+    type: string
+    label: Assigned to
+    expr: 'surreal::expr("array::join(array::filter([assigned_to.first_name, assigned_to.last_name], |$v| $v != NONE AND $v != NULL), '' '')")'
+  vendor: { type: string, references: { table: vendor, kind: has_one, name: vendor } }
+  vendor.name: { type: string, label: Vendor }
+  scheduled_start_at: { type: timestamp, label: Scheduled start, time_precision: minutes }
+  started_at: { type: timestamp, label: Actual start, time_precision: minutes }
+  expected_completion_at: { type: timestamp, label: Expected completion, time_precision: minutes }
+  completed_at: { type: timestamp, label: Completed, time_precision: minutes }
+  start_meter: { type: float, label: Start odometer }
+  completion_meter: { type: float, label: Completion odometer }
+  invoice_number: { type: string, label: Invoice number, flags: [searchable] }
+  po_number: { type: string, label: PO number }
+  description: { type: string }
+  discount_type: { type: string, label: Discount as, enum: [percent, fixed], default: percent }
+  discount_value: { type: float, label: Discount, default: 0 }
+  tax_type: { type: string, label: Tax as, enum: [percent, fixed], default: percent }
+  tax_value: { type: float, label: Tax, default: 0 }
+  labor_subtotal: { type: float, label: Labour, unit: { currency: "€" }, rollup: { relation: items, op: sum, column: amount, where: { kind: labor } } }
+  parts_subtotal: { type: float, label: Parts, unit: { currency: "€" }, rollup: { relation: items, op: sum, column: amount, where: { kind: part } } }
+  subtotal:
+    type: float
+    label: Subtotal
+    unit: { currency: "€" }
+    expr: 'surreal::expr("math::sum((SELECT VALUE amount FROM work_order_item WHERE work_order = $parent.id))")'
+  discount_amount:
+    type: float
+    label: Discount amount
+    unit: { currency: "€" }
+    expr: |
+      {
+        let s = "math::sum((SELECT VALUE amount FROM work_order_item WHERE work_order = $parent.id))";
+        surreal::expr(`IF discount_type = 'fixed' THEN discount_value ?? 0 ELSE math::round(${s} * (discount_value ?? 0)) / 100 END`)
+      }
+  tax_amount:
+    type: float
+    label: Tax amount
+    unit: { currency: "€" }
+    expr: |
+      {
+        let s = "math::sum((SELECT VALUE amount FROM work_order_item WHERE work_order = $parent.id))";
+        let d = `(IF discount_type = 'fixed' THEN discount_value ?? 0 ELSE math::round(${s} * (discount_value ?? 0)) / 100 END)`;
+        surreal::expr(`IF tax_type = 'fixed' THEN tax_value ?? 0 ELSE math::round((${s} - ${d}) * (tax_value ?? 0)) / 100 END`)
+      }
+  total:
+    type: float
+    label: Total
+    unit: { currency: "€" }
+    expr: |
+      {
+        let s = "math::sum((SELECT VALUE amount FROM work_order_item WHERE work_order = $parent.id))";
+        let d = `(IF discount_type = 'fixed' THEN discount_value ?? 0 ELSE math::round(${s} * (discount_value ?? 0)) / 100 END)`;
+        let x = `(IF tax_type = 'fixed' THEN tax_value ?? 0 ELSE math::round((${s} - ${d}) * (tax_value ?? 0)) / 100 END)`;
+        surreal::expr(`${s} - ${d} + ${x}`)
+      }
+  service_entry: { type: string, label: Service entry, references: { table: service_entry, kind: has_one, name: service_entry } }
+  task_names:
+    type: string
+    label: Service tasks
+    expr: 'surreal::expr("array::join((SELECT VALUE service_task.name FROM work_order_line WHERE work_order = $parent.id), '', '')")'
+  search_text:
+    type: string
+    label: Number, vehicle or invoice
+    expr: 'surreal::expr("string::lowercase(string::concat(''#'', <string> number, '' '', vehicle.name ?? '''', '' '', invoice_number ?? ''''))")'
+  source: { type: string, enum: [fleeto, fleetio], default: fleeto }
+  fleetio_id: { type: int, label: Fleetio ID }
+  fleetio_synced_at: { type: timestamp, label: Synced from Fleetio, time_precision: minutes }
+  created_at: { type: timestamp, label: Created, time_precision: minutes }
+  updated_at: { type: timestamp, label: Updated, time_precision: minutes }
+references:
+  lines: { table: work_order_line, kind: has_many, foreign_key: work_order }
+  items: { table: work_order_item, kind: has_many, foreign_key: work_order }
+  issues: { table: work_order_issue, kind: has_many, foreign_key: work_order }
+  comments: { table: comment, kind: has_many, foreign_key: work_order }
+hook:
+  normalise: |
+    import "stamp" as s;
+    if record.discount_type == () { record.discount_type = "percent"; }
+    if record.tax_type == () { record.tax_type = "percent"; }
+    s::stamp(record, op, now())
+  validate: |
+    import "service" as sv;
+    let p = sv::money_problem(record);
+    if p != "" { throw p; }
+    if record.start_meter != () && record.started_at == () && record.source != "fleetio" { throw "Enter the actual start date for the start odometer"; }
+    if op != "insert" && sv::is_completed(#{ statuses: table("work_order_status") }, stored) {
+      let reimport = record.source == "fleetio" && record.fleetio_synced_at != stored.fleetio_synced_at;
+      let reopened = record.service_entry == () && stored.service_entry != ();
+      if !reimport && !reopened { throw `Work order #${stored.number} is completed. Change its service entry instead.`; }
+    }

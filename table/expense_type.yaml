@@ -1,0 +1,23 @@
+# yaml-language-server: $schema=./table-schema-1.json
+# Settings > Expense Types: a plain list of names (Insurance, Tolls, …).
+datasource: fleeto
+title: Expense type
+columns:
+  id: { type: string, flags: [id] }
+  name: { type: string, flags: [mandatory, title, searchable] }
+  source: { type: string, enum: [fleeto, fleetio], default: fleeto }
+  fleetio_id: { type: int, label: Fleetio ID }
+  fleetio_synced_at: { type: timestamp, label: Synced from Fleetio, time_precision: minutes }
+  created_at: { type: timestamp, label: Created, time_precision: minutes }
+  updated_at: { type: timestamp, label: Updated, time_precision: minutes }
+references:
+  expense_entries: { table: expense_entry, kind: has_many, foreign_key: expense_type }
+hook:
+  normalise: |
+    import "stamp" as s;
+    s::stamp(record, op, now())
+  validate: |
+    if record.name == () || record.name.to_string().len() == 0 { throw "Enter a name"; }
+  before_delete: |
+    let n = table("expense_entry").where("expense_type", id).count();
+    if n > 0 { throw `${row.name} is used by ${n} expense entries`; }

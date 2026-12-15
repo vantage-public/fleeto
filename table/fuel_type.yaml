@@ -18,3 +18,5 @@ hook:
     s::stamp(record, op, now())
   before_delete: |
     if table("vehicle").where("fuel_type", id).count() > 0 { throw `Vehicles still use the fuel type "${row.name}"` }
+    let n = table("fuel_entry").where("fuel_type", id).count();
+    if n > 0 { throw `${row.name} is used by ${n} fuel entries` }

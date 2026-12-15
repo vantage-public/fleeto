@@ -1,0 +1,17 @@
+# yaml-language-server: $schema=./page-schema-1.json
+# Settings > VMRS Codes: reasons for repair and system / assembly / component codes, one list.
+title: VMRS Codes
+body:
+  - kind: binder
+    name: vmrs_codes
+    observe: vmrs_code
+    params:
+      default_sort: { column: code, direction: asc }
+      filter: [kind, repair_type]
+      columns:
+        kind:
+          label: Kind
+          labels: { reason: Reason for repair, system: System / assembly / component }
+        code: { label: Code, width: 120 }
+        name: { label: Name, width: 360 }
+        repair_type: { label: Repair type }

@@ -1,0 +1,185 @@
+# Service reminders and programs (agents/chunks/07-reminders/notes/service-reminders.md,
+# service-programs.md). The due points are stored by the reminder's hook (lib/reminder.rhai
+# schedule()); the status is an `expr:` in the database, so the `status` scenario calls the
+# same lib/reminder.rhai status(r, meter) the actions use. The reset by a completion is in
+# work_order.yaml. Dates are compared through to_string() so a date or timestamp value matches.
+fixtures: service
+vars:
+  truck: { record: vehicle, id: "vehicle:truck" }
+  van: { record: vehicle, id: "vehicle:van" }
+  brakes_task: { record: service_task, id: "service_task:brakes" }
+  def: { record: service_reminder, id: "service_reminder:def" }
+  oil: { record: service_reminder, id: "service_reminder:oil" }
+  tyres: { record: service_reminder, id: "service_reminder:tyres" }
+  vanoil: { record: service_reminder, id: "service_reminder:vanoil" }
+  mira: { record: contact, id: "contact:mira" }
+  alice: { record: contact, id: "contact:alice" }
+  brake_reminders: { vista: service_reminder, where: { service_task: $brakes_task } }
+
+scenarios:
+  schedule:
+    session: { app: fleeto, role: manager, contact_id: $mira, user_name: "Mira Berzina" }
+    clock: 2026-12-15T09:00:00Z
+    steps:
+      - step: The manager adds a brake inspection every 3 months or 10,000 km on the truck
+        do: |
+          table("service_reminder").insert(#{ vehicle: "vehicle:truck", service_task: "service_task:brakes",
+            time_interval: 3, time_unit: "months", time_due_soon: 2, time_due_soon_unit: "weeks",
+            meter_interval: 10000.0, meter_due_soon: 500.0 });
+        assert:
+          # no completion yet: it counts from today and the truck's current meter
+          - brake_reminders.first().base_date.to_string().starts_with("2026-12-15")
+          - brake_reminders.first().base_meter == 50000.0
+          - brake_reminders.first().next_due_date.to_string().starts_with("2027-03-15")
+          - brake_reminders.first().due_soon_date.to_string().starts_with("2027-03-01")
+          - brake_reminders.first().next_due_meter == 60000.0
+          - brake_reminders.first().due_soon_meter == 59500.0
+          - brake_reminders.first().active == true
+        what_if: [no-interval, duplicate-reminder, threshold-too-long]
+
+      - step: The manager sets the next due date by hand to 5 January
+        do: |
+          let r = brake_reminders.first();
+          table("service_reminder").patch(r.id, #{ next_due_date_override: "2027-01-05" });
+        assert:
+          - brake_reminders.first().next_due_date.to_string().starts_with("2027-01-05")
+          - brake_reminders.first().due_soon_date.to_string().starts_with("2026-12-22")
+          # the meter side still follows the interval
+          - brake_reminders.first().next_due_meter == 60000.0
+
+  no-interval:
+    steps:
+      - step: The manager saves a reminder with no interval at all
+        do: |
+          table("service_reminder").insert(#{ vehicle: "vehicle:truck", service_task: "service_task:brakes" });
+        fails: "Set a time interval, a meter interval, or both"
+
+  duplicate-reminder:
+    steps:
+      - step: The manager adds a second tyre rotation reminder to the truck
+        do: |
+          table("service_reminder").insert(#{ vehicle: "vehicle:truck", service_task: "service_task:tyres", meter_interval: 20000.0 });
+        fails: "TRUCK-01 already has a reminder for Tire Rotation"
+
+  threshold-too-long:
+    steps:
+      - step: The due-soon warning is longer than the interval
+        do: |
+          table("service_reminder").insert(#{ vehicle: "vehicle:truck", service_task: "service_task:brakes",
+            time_interval: 1, time_unit: "weeks", time_due_soon: 2, time_due_soon_unit: "weeks" });
+        fails: "The due-soon threshold must be shorter than the interval"
+
+  month-end:
+    session: { app: fleeto, role: manager, contact_id: $mira, user_name: "Mira Berzina" }
+    clock: 2026-12-15T09:00:00Z
+    steps:
+      - step: A monthly check counted from 31 January falls due on the last day of February
+        do: |
+          table("service_reminder").insert(#{ vehicle: "vehicle:van", service_task: "service_task:brakes",
+            time_interval: 1, time_unit: "months", base_date: "2027-01-31" });
+        assert:
+          - brake_reminders.first().next_due_date.to_string().starts_with("2027-02-28")
+          # no threshold: due soon only on the due date itself
+          - brake_reminders.first().due_soon_date.to_string().starts_with("2027-02-28")
+
+  status:
+    session: desktop
+    clock: 2026-12-15T09:00:00Z
+    steps:
+      - step: The truck is at 50,000 km on 15 December
+        do: |
+          import "reminder" as r;
+          #{
+            def: r::status(def, 50000.0),
+            oil: r::status(oil, 50000.0),
+            tyres: r::status(tyres, 50000.0),
+            vanoil: r::status(vanoil, 20000.0)
+          }
+        assert:
+          # due soon from 10 Dec (2 weeks before 24 Dec), meter still far
+          - result.def == "due_soon"
+          - result.oil == "ok"
+          # meter-only: due at 50,000 km, and the truck is there
+          - result.tyres == "overdue"
+          # overdue since 1 Nov, but snoozed until 20 Dec
+          - result.vanoil == "snoozed"
+      - step: Six days later the snooze has run out
+        clock: +6d
+        do: |
+          import "reminder" as r;
+          #{ vanoil: r::status(vanoil, 20000.0), inactive: r::status(#{ active: false, next_due_meter: 1.0 }, 20000.0) }
+        assert:
+          - result.vanoil == "overdue"
+          - result.inactive == "inactive"
+
+  snooze:
+    session: { app: fleeto, role: technician, contact_id: $alice, user_name: "Alice Rolfson" }
+    clock: 2026-12-15T13:38:00Z
+    steps:
+      - step: Alice snoozes the DEF reminder; it suggests a week
+        do: { record: $def, action: snooze_reminder }
+        assert:
+          - def.snooze_until.to_string().starts_with("2026-12-22")
+          - table("comment").where("service_reminder", def.id).where("kind", "event").count() == 1
+        what_if: [snooze-in-the-past]
+      - step: She changes her mind and wakes it up
+        do: { record: $def, action: unsnooze_reminder }
+        assert:
+          - def.snooze_until == ()
+
+  snooze-in-the-past:
+    steps:
+      - step: Alice picks yesterday
+        do: { record: $def, action: snooze_reminder, args: { until: "2026-12-14T09:00:00Z" } }
+        fails: "Pick a time in the future"
+
+  program:
+    session: { app: fleeto, role: manager, contact_id: $mira, user_name: "Mira Berzina" }
+    clock: 2026-12-15T09:00:00Z
+    steps:
+      - step: The manager puts the truck and the van on one light-service program
+        do:
+          action: save_service_program
+          args:
+            name: "Light service"
+            meter_unit: km
+            tasks:
+              - { service_task: "service_task:oil", time_interval: 6, time_unit: "months", time_due_soon: 2, time_due_soon_unit: "weeks", meter_interval: 15000.0, meter_due_soon: 1000.0 }
+              - { service_task: "service_task:brakes", time_interval: 12, time_unit: "months", time_due_soon: 2, time_due_soon_unit: "weeks" }
+            vehicles: ["vehicle:truck", "vehicle:van"]
+        assert:
+          # brakes is new on both; both oil reminders already existed and are taken over
+          - result.added == 2
+          - result.changed == 2
+          - result.switched_off == 0
+          - oil.program == result.program
+          - oil.time_interval == 6
+          # its history is kept: still counted from the 17 Oct oil change
+          - oil.base_date.to_string().starts_with("2026-10-17")
+          - oil.next_due_date.to_string().starts_with("2027-04-17")
+          - brake_reminders.count() == 2
+        vars:
+          light: { record: service_program, from: result.program }
+      - step: The van leaves the program
+        do: |
+          actions.save_service_program(#{ id: light.id, name: "Light service", meter_unit: "km",
+            tasks: [ #{ service_task: "service_task:oil", time_interval: 6, time_unit: "months", time_due_soon: 2, time_due_soon_unit: "weeks", meter_interval: 15000.0, meter_due_soon: 1000.0 },
+                     #{ service_task: "service_task:brakes", time_interval: 12, time_unit: "months", time_due_soon: 2, time_due_soon_unit: "weeks" } ],
+            vehicles: ["vehicle:truck"] })
+        assert:
+          - result.switched_off == 2
+          - vanoil.active == false
+          - oil.active == true
+        what_if: [second-program-same-task]
+
+  second-program-same-task:
+    steps:
+      - step: Another program also gives the truck its oil change
+        do:
+          action: save_service_program
+          args:
+            name: "Heavy service"
+            meter_unit: km
+            tasks: [ { service_task: "service_task:oil", time_interval: 3, time_unit: "months" } ]
+            vehicles: ["vehicle:truck"]
+        fails: "TRUCK-01 gets Engine Oil & Filter Replacement from program Light service already"

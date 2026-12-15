@@ -1,0 +1,30 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# Snoozes a service reminder until a time (default a week from now): it shows as Snoozed and
+# sends no notices until then. Admin, manager and technician.
+# agents/chunks/07-reminders/notes/service-reminders.md
+kind: script
+table: service_reminder
+label: Snooze
+icon: AlarmClock
+when: 'row.active != false'
+# atomic: the snooze and its timeline event
+atomic: true
+params:
+  id: { type: string, required: false }
+  until: { type: string, required: false, label: Snooze until }
+returns:
+  snooze_until: { type: string }
+body: |
+  import "service" as sv;
+  if !(session.is_desktop() || ["admin", "manager", "technician"].contains(session.role)) {
+    fail(`Your role (${session.role}) can't snooze reminders`);
+  }
+  let r = if is_def_var("row") { row } else { sv::find(table("service_reminder"), args.id) };
+  if r == () { fail("That reminder doesn't exist"); }
+  let asked = args["until"];
+  let till = if sv::blank(asked) { now().add_days(7) } else { date(sv::ts(asked)) };
+  if till <= now() { fail("Pick a time in the future"); }
+  let actor = if session.contact_id == () || session.contact_id == "" { () } else { session.contact_id };
+  table("service_reminder").patch(r.id, #{ snooze_until: till });
+  table("comment").insert(sv::event("service_reminder", r.id, `snoozed this reminder until ${till.format("%d %b %Y")}`, actor));
+  #{ snooze_until: till.to_string() }

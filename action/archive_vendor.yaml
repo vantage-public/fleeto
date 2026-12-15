@@ -1,0 +1,14 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# Archives a vendor: it stays in history but can't be picked on new entries.
+kind: script
+table: vendor
+label: Archive
+icon: Archive
+when: 'row.archived_at == ()'
+body: |
+  if !(session.is_desktop() || session.role == "admin" || session.role == "manager") {
+    fail("Only an admin or a fleet manager can archive vendors");
+  }
+  if row.archived_at != () { fail("This vendor is already archived"); }
+  table("vendor").patch(row.id, #{ archived_at: now() });
+  #{ archived: row.id.to_string() }

@@ -1,0 +1,143 @@
+import { StrictMode, type ReactNode } from "react";
+import { createRoot } from "react-dom/client";
+import { BrowserRouter, Navigate, Route, Routes } from "react-router";
+import { createVantage } from "@vantage-ui/client";
+import { VantageProvider, useConnection, useVantage } from "@vantage-ui/client/react";
+import { schema, type Schema } from "./vantage.gen";
+import { clearSession, readToken, useUser } from "./auth";
+import { AppShell } from "./components/AppShell";
+import { Loading } from "./components/fleet";
+import { SignIn } from "./pages/SignIn";
+import { VehicleList } from "./pages/VehicleList";
+import { VehicleProfile } from "./pages/VehicleProfile";
+import { MeterHistory } from "./pages/MeterHistory";
+import { SettingsList } from "./pages/SettingsList";
+import { Migration } from "./pages/Migration";
+import { Gallery } from "./pages/Gallery";
+import { ContactList } from "./pages/ContactList";
+import { ContactProfile } from "./pages/ContactProfile";
+import { ContactEdit } from "./pages/ContactEdit";
+import { VehicleAssignments } from "./pages/VehicleAssignments";
+import { MyVehicles } from "./pages/MyVehicles";
+import { VendorEdit, VendorList, VendorProfile } from "./pages/Vendors";
+import { PlaceEdit, PlaceList, PlaceProfile } from "./pages/Places";
+import { FuelEntryEdit, FuelEntryPage, FuelList } from "./pages/Fuel";
+import { ExpenseEdit, ExpenseList } from "./pages/Expenses";
+import { IssueEdit, IssueList, IssuePage } from "./pages/Issues";
+import { FaultList, RecallList } from "./pages/FaultsRecalls";
+import { WorkOrderEdit, WorkOrderList, WorkOrderPage } from "./pages/WorkOrders";
+import { ServiceEntryEdit, ServiceEntryList, ServiceEntryPage, ServiceTaskList } from "./pages/ServiceHistory";
+import { NotificationsPage, ProgramEdit, ProgramList, ProgramPage, ReminderEdit, ReminderList, ReminderPage } from "./pages/Reminders";
+import "./index.css";
+
+// No URL: the client connects to /v1/ws on the origin that served the page.
+const db = createVantage<Schema>({ schema, token: readToken });
+
+// Signed out (no token, or the server refused it: expired or signed out elsewhere): the sign-in
+// screen. Signed in: the app.
+function Gate({ children }: { children: ReactNode }) {
+  const { status, error, principal } = useConnection();
+  const user = useUser();
+  const vantage = useVantage<Schema>();
+  if (status === "protocol_mismatch") return <p role="alert" className="p-6">This page is out of date. Reload it. ({error})</p>;
+  if (status === "refused") {
+    // A stored token the server no longer knows: forget it and connect anonymously.
+    queueMicrotask(() => {
+      clearSession();
+      void vantage.reconnect();
+    });
+    return <Loading label="Signing in again…" />;
+  }
+  if (!user || !readToken() || principal === "anonymous") return <SignIn />;
+  return <>{children}</>;
+}
+
+// chunk 02: a driver's home is "My vehicles"; everyone else starts on the vehicle list. Read
+// when the route renders (after sign-in), not when the app first mounted.
+function Home() {
+  const home = useUser()?.role === "driver" ? "/my-vehicles" : "/vehicles";
+  return <Navigate to={home} replace />;
+}
+
+function App() {
+  return (
+    <Gate>
+      <AppShell>
+        <Routes>
+          <Route path="/" element={<Home />} />
+          <Route path="/my-vehicles" element={<MyVehicles />} />
+          <Route path="/vehicle-assignments" element={<VehicleAssignments />} />
+          <Route path="/contacts" element={<ContactList />} />
+          <Route path="/contacts/new" element={<ContactEdit />} />
+          <Route path="/contacts/:id" element={<ContactProfile />} />
+          <Route path="/contacts/:id/edit" element={<ContactEdit />} />
+          <Route path="/vendors" element={<VendorList />} />
+          <Route path="/vendors/new" element={<VendorEdit />} />
+          <Route path="/vendors/:id" element={<VendorProfile />} />
+          <Route path="/vendors/:id/edit" element={<VendorEdit />} />
+          <Route path="/places" element={<PlaceList />} />
+          <Route path="/places/new" element={<PlaceEdit />} />
+          <Route path="/places/:id" element={<PlaceProfile />} />
+          <Route path="/places/:id/edit" element={<PlaceEdit />} />
+          <Route path="/vehicles" element={<VehicleList />} />
+          <Route path="/vehicles/:id" element={<VehicleProfile />} />
+          <Route path="/meter-history" element={<MeterHistory />} />
+          {/* chunk 04 */}
+          <Route path="/fuel" element={<FuelList />} />
+          <Route path="/fuel/new" element={<FuelEntryEdit />} />
+          <Route path="/fuel/:id" element={<FuelEntryPage />} />
+          <Route path="/fuel/:id/edit" element={<FuelEntryEdit />} />
+          <Route path="/expenses" element={<ExpenseList />} />
+          <Route path="/expenses/new" element={<ExpenseEdit />} />
+          <Route path="/expenses/:id/edit" element={<ExpenseEdit />} />
+          {/* chunk 05 */}
+          <Route path="/issues" element={<IssueList />} />
+          <Route path="/issues/new" element={<IssueEdit />} />
+          <Route path="/issues/:id" element={<IssuePage />} />
+          <Route path="/issues/:id/edit" element={<IssueEdit />} />
+          <Route path="/faults" element={<FaultList />} />
+          {/* chunks 06 / 07 */}
+          <Route path="/work-orders" element={<WorkOrderList />} />
+          <Route path="/my-work-orders" element={<WorkOrderList mine />} />
+          <Route path="/work-orders/new" element={<WorkOrderEdit />} />
+          <Route path="/work-orders/:id" element={<WorkOrderPage />} />
+          <Route path="/work-orders/:id/edit" element={<WorkOrderEdit />} />
+          <Route path="/service-history" element={<ServiceEntryList />} />
+          <Route path="/service-history/new" element={<ServiceEntryEdit />} />
+          <Route path="/service-history/:id" element={<ServiceEntryPage />} />
+          <Route path="/service-history/:id/edit" element={<ServiceEntryEdit />} />
+          <Route path="/service-tasks" element={<ServiceTaskList />} />
+          <Route path="/service-reminders" element={<ReminderList />} />
+          <Route path="/service-reminders/new" element={<ReminderEdit />} />
+          <Route path="/service-reminders/:id" element={<ReminderPage />} />
+          <Route path="/service-reminders/:id/edit" element={<ReminderEdit />} />
+          <Route path="/service-programs" element={<ProgramList />} />
+          <Route path="/service-programs/new" element={<ProgramEdit />} />
+          <Route path="/service-programs/:id" element={<ProgramPage />} />
+          <Route path="/service-programs/:id/edit" element={<ProgramEdit />} />
+          <Route path="/notifications" element={<NotificationsPage />} />
+          <Route path="/recalls" element={<RecallList />} />
+          <Route path="/settings/groups" element={<SettingsList kind="groups" />} />
+          <Route path="/settings/statuses" element={<SettingsList kind="statuses" />} />
+          <Route path="/settings/types" element={<SettingsList kind="types" />} />
+          <Route path="/settings/fuel-types" element={<SettingsList kind="fuel-types" />} />
+          <Route path="/migration" element={<Migration />} />
+          <Route path="*" element={<Home />} />
+        </Routes>
+      </AppShell>
+    </Gate>
+  );
+}
+
+createRoot(document.getElementById("root")!).render(
+  <StrictMode>
+    <VantageProvider db={db} fallback={<Loading label="Connecting…" />}>
+      <BrowserRouter>
+        <Routes>
+          <Route path="/gallery" element={<Gallery />} />
+          <Route path="*" element={<App />} />
+        </Routes>
+      </BrowserRouter>
+    </VantageProvider>
+  </StrictMode>,
+);

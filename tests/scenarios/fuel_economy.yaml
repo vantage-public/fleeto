@@ -1,0 +1,201 @@
+# Fuel economy and cost per km across full, partial and reset fill-ups
+# (agents/chunks/04-fuel-expenses/notes/fuel-entries.md). save_fuel_entry writes the entry and
+# its meter reading, then recalc_fuel_economy recomputes the vehicle's usage, economy
+# (L/100 km, L/h for hour meters) and cost per km. Values checked against Fleetio's own test
+# rows T1-T5 (same rule, metric).
+fixtures: fuel-van
+vars:
+  van: { record: vehicle, id: "vehicle:van" }
+  digger: { record: vehicle, id: "vehicle:digger" }
+  van_fuel: { vista: fuel_entry, where: { vehicle: $van } }
+  van_readings: { vista: meter_entry, where: { vehicle: $van } }
+  dig_fuel: { vista: fuel_entry, where: { vehicle: $digger } }
+
+scenarios:
+  van-fills:
+    clock: 2026-12-01T09:00:00Z
+    steps:
+      - step: The driver fills the tank and types the receipt total, not the price
+        do:
+          action: save_fuel_entry
+          args: { vehicle: "vehicle:van", date: "2026-11-08T08:00:00Z", meter: 10500.0, volume: 40.0, total: 64.0, vendor: "vendor:shell", reference: "R1" }
+        assert:
+          - result.fuel_entry != ()
+          - van_fuel.where("reference", "R1").first().price_per_litre == 1.6
+          - van_fuel.where("reference", "R1").first().usage == 500.0
+          - (van_fuel.where("reference", "R1").first().economy - 8.0).abs() < 0.001
+          - (van_fuel.where("reference", "R1").first().cost_per_usage - 0.128).abs() < 0.0001
+          # chunk 13: the chain distance economy was computed over
+          - van_fuel.where("reference", "R1").first().economy_distance == 500.0
+          - van_readings.count() == 2
+          - van_readings.where("value", 10500.0).first().fuel_entry == result.fuel_entry
+          - van_readings.where("value", 10500.0).first().date == "2026-11-08"
+        what_if: [lower-meter, price-and-total-disagree, no-volume, long-gap]
+
+      - step: A week later the driver only tops up (partial fill-up)
+        do:
+          action: save_fuel_entry
+          args: { vehicle: "vehicle:van", date: "2026-11-15T08:00:00Z", meter: 10800.0, volume: 15.0, price_per_litre: 1.6, is_partial: true, reference: "R2" }
+        assert:
+          - van_fuel.where("reference", "R2").first().total == 24.0
+          - van_fuel.where("reference", "R2").first().usage == 300.0
+          - van_fuel.where("reference", "R2").first().economy == ()
+          - van_fuel.where("reference", "R2").first().cost_per_usage == ()
+          - van_fuel.where("reference", "R2").first().economy_note == "Partial fill-up"
+          - van_fuel.where("reference", "R2").first().economy_distance == ()
+        vars:
+          r2: { record: fuel_entry, from: result.fuel_entry }
+
+      - step: The next full tank counts the partial litres and cost over both legs
+        do:
+          action: save_fuel_entry
+          args: { vehicle: "vehicle:van", date: "2026-11-22T08:00:00Z", meter: 11000.0, volume: 25.0, total: 40.0, reference: "R3" }
+        assert:
+          - van_fuel.where("reference", "R3").first().usage == 200.0
+          # (15 + 25) L over 11000 - 10500 = 500 km
+          - (van_fuel.where("reference", "R3").first().economy - 8.0).abs() < 0.001
+          # (24 + 40) EUR over 500 km
+          - (van_fuel.where("reference", "R3").first().cost_per_usage - 0.128).abs() < 0.0001
+          - van_fuel.where("reference", "R3").first().economy_distance == 500.0
+
+      - step: The driver missed a receipt and ticks Reset usage
+        do:
+          action: save_fuel_entry
+          args: { vehicle: "vehicle:van", date: "2026-11-29T08:00:00Z", meter: 11600.0, volume: 30.0, total: 48.0, is_reset: true, reference: "R4" }
+        assert:
+          - van_fuel.where("reference", "R4").first().usage == ()
+          - van_fuel.where("reference", "R4").first().economy == ()
+          - van_fuel.where("reference", "R4").first().economy_note == "Usage reset"
+          - van_fuel.where("reference", "R4").first().economy_distance == ()
+        what_if: [edit-partial, delete-partial, void-meter]
+
+      - step: The full tank after the reset measures from the reset entry only
+        do:
+          action: save_fuel_entry
+          args: { vehicle: "vehicle:van", date: "2026-12-01T08:00:00Z", meter: 12000.0, volume: 32.0, total: 51.2, is_personal: true, reference: "R5" }
+        assert:
+          - van_fuel.where("reference", "R5").first().usage == 400.0
+          - (van_fuel.where("reference", "R5").first().economy - 8.0).abs() < 0.001
+          - (van_fuel.where("reference", "R5").first().cost_per_usage - 0.128).abs() < 0.0001
+          - van_fuel.count() == 6
+          - van_fuel.where("reference", "R5").first().economy_distance == 400.0
+
+  lower-meter:
+    steps:
+      - step: The driver types an odometer lower than the last fill-up
+        do:
+          action: save_fuel_entry
+          args: { vehicle: "vehicle:van", date: "2026-11-08T08:00:00Z", meter: 9500.0, volume: 40.0, total: 64.0, reference: "R1" }
+        fails: "is lower than 10000"
+
+  price-and-total-disagree:
+    steps:
+      - step: Litres times price doesn't give the total typed
+        do:
+          action: save_fuel_entry
+          args: { vehicle: "vehicle:van", date: "2026-11-08T08:00:00Z", meter: 10500.0, volume: 40.0, price_per_litre: 1.6, total: 70.0, reference: "R1" }
+        fails: "doesn't match the total"
+
+  no-volume:
+    steps:
+      - step: The driver saves without litres
+        do:
+          action: save_fuel_entry
+          args: { vehicle: "vehicle:van", date: "2026-11-08T08:00:00Z", meter: 10500.0, volume: 0.0, total: 64.0, reference: "R1" }
+        fails: "Enter the litres"
+
+  long-gap:
+    steps:
+      - step: The first fill-up recorded after 3,000 km gets no economy
+        do:
+          action: save_fuel_entry
+          args: { vehicle: "vehicle:van", date: "2026-11-08T08:00:00Z", meter: 13000.0, volume: 40.0, total: 64.0, reference: "R1" }
+        assert:
+          - van_fuel.where("reference", "R1").first().usage == 3000.0
+          - van_fuel.where("reference", "R1").first().economy == ()
+          - van_fuel.where("reference", "R1").first().economy_note == "More than 2,000 km since the last full tank"
+
+  edit-partial:
+    steps:
+      - step: The manager corrects the partial fill-up from 15 to 10 litres
+        do: |
+          actions.save_fuel_entry(#{ id: r2.id, vehicle: "vehicle:van", date: "2026-11-15T08:00:00Z", meter: 10800.0, volume: 10.0, price_per_litre: 1.6, total: (), is_partial: true, reference: "R2" })
+        assert:
+          - van_fuel.where("reference", "R2").first().total == 16.0
+          # (10 + 25) L over 500 km; (16 + 40) EUR over 500 km
+          - (van_fuel.where("reference", "R3").first().economy - 7.0).abs() < 0.001
+          - (van_fuel.where("reference", "R3").first().cost_per_usage - 0.112).abs() < 0.0001
+          - van_fuel.where("reference", "R3").first().economy_distance == 500.0
+          - van_readings.count() == 4
+
+  delete-partial:
+    steps:
+      - step: The manager deletes the partial fill-up
+        do: |
+          actions.delete_fuel_entry(r2)
+        assert:
+          - van_fuel.where("reference", "R2").count() == 0
+          - van_readings.where("value", 10800.0).count() == 0
+          - van_fuel.where("reference", "R3").first().usage == 500.0
+          # 25 L and 40 EUR over 500 km
+          - (van_fuel.where("reference", "R3").first().economy - 5.0).abs() < 0.001
+          - (van_fuel.where("reference", "R3").first().cost_per_usage - 0.08).abs() < 0.0001
+          - van_fuel.where("reference", "R3").first().economy_distance == 500.0
+
+  void-meter:
+    steps:
+      - step: A fill-up with an odometer the driver marks as wrong
+        do:
+          action: save_fuel_entry
+          args: { vehicle: "vehicle:van", date: "2026-11-29T08:00:00Z", meter: 9000.0, meter_void: true, volume: 20.0, total: 32.0, reference: "R4" }
+        assert:
+          - van_fuel.where("reference", "R4").first().usage == ()
+          - van_fuel.where("reference", "R4").first().economy == ()
+          - van_fuel.where("reference", "R4").first().economy_note == "Meter void"
+          - van_readings.where("value", 9000.0).first()["void"] == true
+      - step: The next full tank adds the void entry's litres and measures from the last good full tank
+        do:
+          action: save_fuel_entry
+          args: { vehicle: "vehicle:van", date: "2026-12-01T08:00:00Z", meter: 11400.0, volume: 10.0, total: 16.0, reference: "R5" }
+        assert:
+          # (20 + 10) L over 11400 - 11000 = 400 km
+          - (van_fuel.where("reference", "R5").first().economy - 7.5).abs() < 0.001
+          - (van_fuel.where("reference", "R5").first().cost_per_usage - 0.12).abs() < 0.0001
+          - van_fuel.where("reference", "R5").first().economy_distance == 400.0
+
+  ev-charges:
+    clock: 2026-12-01T09:00:00Z
+    steps:
+      - step: The driver charges an EV after 250 km, with a session fee
+        do:
+          action: save_charging_entry
+          args: { vehicle: "vehicle:ev", started_at: "2026-11-05T18:00:00Z", ended_at: "2026-11-05T20:00:00Z", meter: 5250.0, energy_kwh: 45.0, price_per_kwh: 0.4, fees: 1.5, reference: "C1" }
+        assert:
+          - table("charging_entry").where("reference", "C1").first().energy_cost == 18.0
+          - table("charging_entry").where("reference", "C1").first().total == 19.5
+          - table("charging_entry").where("reference", "C1").first().usage == 250.0
+          # 45 kWh over 250 km; 19.50 EUR over 250 km
+          - (table("charging_entry").where("reference", "C1").first().economy - 18.0).abs() < 0.001
+          - (table("charging_entry").where("reference", "C1").first().cost_per_usage - 0.078).abs() < 0.0001
+          - table("meter_entry").where("vehicle", "vehicle:ev").count() == 2
+        what_if: [charge-ends-before-start]
+
+  charge-ends-before-start:
+    steps:
+      - step: The end time is before the start time
+        do:
+          action: save_charging_entry
+          args: { vehicle: "vehicle:ev", started_at: "2026-11-05T18:00:00Z", ended_at: "2026-11-05T17:00:00Z", meter: 5250.0, energy_kwh: 45.0, price_per_kwh: 0.4, reference: "C1" }
+        fails: "can't end before it starts"
+
+  digger-hours:
+    clock: 2026-12-01T09:00:00Z
+    steps:
+      - step: An hour-meter machine gets litres per hour and cost per hour
+        do:
+          action: save_fuel_entry
+          args: { vehicle: "vehicle:digger", date: "2026-11-08T08:00:00Z", meter: 1210.0, volume: 60.0, total: 90.0, reference: "D1" }
+        assert:
+          - dig_fuel.where("reference", "D1").first().usage == 10.0
+          - (dig_fuel.where("reference", "D1").first().economy - 6.0).abs() < 0.001
+          - (dig_fuel.where("reference", "D1").first().cost_per_usage - 9.0).abs() < 0.0001

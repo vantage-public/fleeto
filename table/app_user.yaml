@@ -1,7 +1,9 @@
 # yaml-language-server: $schema=./table-schema-1.json
-# People who sign in. The role is one of Vantage's native session roles (copied into the
-# session at sign-in); what each role may do is declared in the app (rules come in chunk 02).
-datasource: fleeto
+# People who sign in. User admin is plain desktop editing of this table: role, status
+# (disabled signs the person out), an optional group that limits a manager to that group's
+# vehicles, and the "Set password" row action. The role is one of Vantage's native session
+# roles, copied into the session at sign-in; what each role may do is in datasource/fleeto.yaml.
+datasource: auth
 title: User
 columns:
   id: { type: string, flags: [id] }
@@ -9,11 +11,20 @@ columns:
   name: { type: string, flags: [searchable] }
   password_hash: { type: string, flags: [hidden] }
   role: { type: string, flags: [mandatory], enum: [admin, manager, technician, driver], default: driver }
+  status: { type: string, enum: [active, disabled], default: active }
+  contact: { type: string, label: Contact, references: { table: contact, kind: has_one, name: contact } }
+  group: { type: string, label: Limited to group, references: { table: vehicle_group, kind: has_one, name: group } }
+  last_sign_in_at: { type: timestamp, label: Last sign-in, time_precision: minutes }
   created_at: { type: timestamp, label: Created, time_precision: minutes }
   updated_at: { type: timestamp, label: Updated, time_precision: minutes }
 hook:
   normalise: |
     if record.email != () { record.email.trim(); record.email.make_lower(); }
+    if record.status == () || record.status == "" { record.status = "active"; }
     if op == "insert" && record.created_at == () { record.created_at = now(); }
     record.updated_at = now();
     record
+  validate: |
+    import "people" as p;
+    let problem = p::user_problem(table("app_user"), record, if op == "insert" { () } else { stored });
+    if problem != "" { throw problem; }

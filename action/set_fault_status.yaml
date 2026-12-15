@@ -1,0 +1,27 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# Ignores a fault, or opens an ignored or resolved one again. A fault that belongs to an open
+# issue moves with that issue instead. Admin, manager and technician.
+kind: script
+table: fault
+label: Change fault status
+icon: Flag
+params:
+  id: { type: string, required: false }
+  status: { type: string, label: Status }
+returns:
+  status: { type: string }
+body: |
+  if !(session.is_desktop() || ["admin", "manager", "technician"].contains(session.role)) {
+    fail(`Your role (${session.role}) can't change faults`);
+  }
+  let fault = if is_def_var("row") { row } else { table("fault").get(args.id) };
+  if fault == () { fail("That fault doesn't exist"); }
+  if !["open", "ignored"].contains(args.status) { fail("A fault can be set to open or ignored"); }
+  if fault.issue != () {
+    let issue = table("issue").get(fault.issue.to_string());
+    if issue != () && issue.status == "open" {
+      fail(`Fault ${fault.code} belongs to issue #${issue.number}; resolve or close the issue`);
+    }
+  }
+  table("fault").patch(fault.id, #{ status: args.status });
+  #{ status: args.status }

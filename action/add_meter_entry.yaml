@@ -1,0 +1,34 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# Records a meter reading on a vehicle (web "Add meter entry", desktop row action). The
+# meter_entry hook refuses a reading that goes backwards unless it is marked void; the body
+# checks first so the person gets the reason in plain words.
+kind: script
+table: vehicle
+label: Add meter entry
+icon: Gauge
+params:
+  date: { type: date, label: Date }
+  value: { type: float, label: Reading }
+  is_secondary: { type: bool, required: false, label: Secondary meter }
+  void: { type: bool, required: false, label: Void }
+  note: { type: string, required: false, label: Note }
+body: |
+  import "meter" as m;
+  if args.value == () { fail("Enter the reading"); }
+  if args.value.to_float() < 0.0 { fail("A reading can't be negative"); }
+  let entry = #{
+    vehicle: row.id,
+    date: if args.date == () { now().format("%Y-%m-%d") } else { args.date },
+    value: args.value.to_float(),
+    is_secondary: args.is_secondary == true,
+    note: args.note,
+    source: "fleeto",
+  };
+  entry["void"] = args["void"] == true;
+  let problem = m::reading_problem(table("meter_entry"), entry, ());
+  if problem != "" { fail(problem); }
+  let id = table("meter_entry").insert(entry);
+  // The vehicle's current meter is computed from its readings; touching the vehicle sends the
+  // new value to every open list and profile.
+  table("vehicle").patch(row.id, #{ updated_at: now() });
+  #{ id: id }

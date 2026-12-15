@@ -1,0 +1,17 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# The desktop "Add / Edit issue" dialog; its values go to save_issue.
+kind: form
+dialog:
+  title: Issue
+  description: The issue's odometer is recorded as a meter reading. Assign people on the web, or in the Assignees tab.
+  confirm_label: Save issue
+form:
+  table: issue
+  fields:
+    - { name: vehicle, widget: dropdown, references: vehicle }
+    - { name: priority, widget: dropdown, references: issue_priority, required: false }
+    - { name: summary, type: string }
+    - { name: description, type: string, multiline: true, required: false }
+    - { name: meter, type: float, label: Odometer, required: false }
+    - { name: due_date, type: date, label: Due date, required: false }
+    - { name: due_meter, type: float, label: Overdue above this meter, required: false }

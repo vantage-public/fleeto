@@ -6,7 +6,7 @@ body:
     observe: vehicle
     params:
       default_sort: { column: name, direction: asc }
-      filter: [status, vehicle_type, group, ownership, fuel_type, "~make", "~model", ">=year"]
+      filter: [status, vehicle_type, group, ownership, fuel_type, is_assigned, "~make", "~model", ">=year"]
       columns:
         name: { label: Vehicle, pin: true, width: 140 }
         year: { label: Year, width: 60 }
@@ -24,6 +24,7 @@ body:
             muted: [Sold]
         vehicle_type.name: { label: Type }
         group.path: { label: Group }
+        current_operator_name: { label: Operator }
         current_meter: { label: Meter }
         meter_unit: { label: Unit, width: 50 }
         current_meter_date: { label: Meter date }
@@ -32,6 +33,14 @@ body:
         - import_vehicles
       row_actions:
         - pull_vehicle
+        - recalc_fuel_economy
+        - label: Assign vehicle
+          icon: UserPlus
+          when: 'row.archived_at == ()'
+          action: |
+            let f = actions.assignment_form(#{ vehicle: row.id });
+            actions.assign_vehicle(f);
+            toast("Vehicle assigned");
         - label: Archive
           icon: Archive
           when: 'row.archived_at == ()'

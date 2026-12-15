@@ -1,0 +1,55 @@
+# Service reminders and programs (chunk 07): admin and manager everything; technicians read and
+# snooze but don't change a schedule; drivers see none; programs are for the office. The demo
+# manager is limited to Tennessee: 17982529 is on BSA100TRNS (Nashville), 17982552 on
+# BSA104TRNS (Georgia).
+app: fleeto
+table: service_reminder
+cases:
+  - name: admins read reminders
+    as: office.admin
+    list: { count: { min: 100 } }
+
+  - name: technicians read reminders
+    as: field.technician
+    list: { count: { min: 100 } }
+
+  - name: drivers see no reminders
+    as: field.driver
+    list: { count: 0 }
+
+  - name: the Tennessee manager doesn't see a Georgia reminder
+    as: office.manager
+    record: { fleetio_id: 17982552 }
+    read: { visible: false }
+
+  - name: technicians snooze a reminder
+    as: field.technician
+    record: { fleetio_id: 17982529 }
+    patch: { snooze_until: "2027-01-01T00:00:00.000000Z" }
+    expect: allowed
+
+  - name: technicians can't change a reminder's schedule
+    as: field.technician
+    record: { fleetio_id: 17982529 }
+    patch: { time_interval: 6 }
+    expect: { refused: "can't change a reminder's schedule" }
+
+  - name: technicians can't add reminders
+    as: field.technician
+    insert: { vehicle: "vehicle:f6031747", service_task: "service_task:f52044833", meter_interval: 5000.0 }
+    expect: { refused: "can't add service reminders" }
+
+  - name: managers change a schedule
+    as: office.manager
+    record: { fleetio_id: 17982529 }
+    patch: { time_interval: 2 }
+    expect: allowed
+
+  - name: technicians and drivers see no service programs
+    as: field.*
+    table: service_program
+    list: { count: 0 }
+
+  - name: a limited manager without resolvable groups sees no reminders
+    as: limits.broken_manager
+    list: { count: 0 }

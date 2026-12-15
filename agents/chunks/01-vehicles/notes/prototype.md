@@ -103,3 +103,25 @@ History), Settings (Groups, Vehicle Statuses, Vehicle Types, Fuel Types, Users),
   (`docs/demo-accounts.md`), with one shared demo password.
 - 2026-12-15: Fleetio's registration month, VIN decode, specs, labels, usage per day and
   status-change history are not built in this round (`features.md`).
+- 2026-12-15 (API/web): `api/fleeto.yaml` serves every entity read-only; all writes are
+  actions that check the role in their body: `import_*`, `import_all`, `import_area`,
+  `check_fleetio` admin only, `pull_vehicle` admin or manager, `add_meter_entry` (row action on
+  `vehicles`) any signed-in person. The API lists only the actions the web app calls
+  (`sign_in`, `sign_out`, `import_all`, `import_area`, `check_fleetio`; row actions
+  `pull_vehicle`, `add_meter_entry`). No `app_user`, `session` or `fleetio_*` entity.
+- 2026-12-15 (API/web): search over name, VIN and plate is one computed column
+  `vehicle.search_text` (lower case) filtered with `like`; the Archived tab filters the
+  computed `vehicle.is_archived`. Both keep filtering on the server.
+- 2026-12-15 (API/web): the vehicle photo is not shown. Fleetio's `image_url` points at
+  Fleetio's servers and the copy must not load anything from Fleetio at run time; a vehicle
+  shows its initials until photos come in chunk 11 (documents and photos).
+- 2026-12-15 (API/web): `sign_in` returns the person's own name, email and role with the
+  token, for the user menu; the web app keeps them with the token in localStorage.
+- 2026-12-15 (API/web): `add_meter_entry` touches the vehicle's `updated_at` after inserting,
+  so the computed current meter reaches open lists and profiles live.
+- 2026-12-15 (API/web): demo buttons on the sign-in page come from the environment's
+  `/config/settings.json` (`demo: [...]`), which is git-ignored locally and absent in
+  production; demo accounts exist only through the dev seed (`docs/demo-accounts.md`).
+- 2026-12-15 (API/web): Settings lists (groups, statuses, types, fuel types) are read-only on
+  the web; the admin edits them on the desktop. Migration is shown to admins only, and the
+  server refuses its actions for anyone else.

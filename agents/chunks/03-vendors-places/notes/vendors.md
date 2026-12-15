@@ -94,3 +94,21 @@ chunks; ⋯ Archive / Restore). Map: Leaflet with OpenStreetMap tiles (question 
 ## Scenario
 `tests/scenarios/vendor_place.yaml`, scenario `vendor`: create with name only, coordinate checks,
 archived read-only, delete only when archived. List tabs and filters are reads.
+
+## Decisions during build (chunk 03, 2026-12-15)
+- Shared checks in `lib/geo.rhai` (coordinates, radius, archived read-only, blank names) for
+  `vendor` and `place` hooks and the `save_vendor` / `save_place` actions.
+- A re-import may refresh an archived vendor or contact (a new `fleetio_synced_at`); any other
+  edit of an archived row is refused.
+- Fleetio's `vendors/archived` and `contacts/archived` are read whole on every import (short
+  lists; incremental filters only on the active lists). Archived vendors keep Fleetio's
+  `archived_at`, or the run time when it is empty.
+- Web: Leaflet 1.9.4 with OpenStreetMap tiles (the only outside service), a pin as a circle
+  marker (no image assets), the place geofence as a circle, Fleetio polygons (JSON text in
+  `place.polygon`) drawn read-only. "Pick on map" = click the map in the vendor and place forms.
+- Who: admin and manager edit and archive vendors and write places; technicians add vendors
+  (`save_vendor` without `id`); drivers read. Enforced by the role rule, checked by access tests.
+- Places have no web delete yet (desktop binder delete, admin/manager).
+- Global search (top bar) now finds vehicles, then contacts (name/email) and vendors
+  (name/city/contact), five each.
+

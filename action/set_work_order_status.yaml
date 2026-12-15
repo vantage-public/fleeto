@@ -1,0 +1,40 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# Moves an open work order to another status. A completed status completes it (the web asks for
+# the completion date and odometer first and calls complete_work_order with them; this action
+# completes with the defaults). A completed work order can't change (Q-06-4).
+# Admin, manager and technician. agents/chunks/06-service/notes/work-orders.md
+kind: script
+table: work_order
+label: Change status
+icon: ListChecks
+when: 'row.is_completed != true'
+params:
+  id: { type: string, required: false }
+  status: { type: string, label: Status }
+returns:
+  status: { type: string }
+  service_entry: { type: string, required: false }
+body: |
+  import "service" as sv;
+  if !(session.is_desktop() || ["admin", "manager", "technician"].contains(session.role)) {
+    fail(`Your role (${session.role}) can't change work orders`);
+  }
+  let wo = if is_def_var("row") { row } else { sv::find(table("work_order"), args.id) };
+  if wo == () { fail("That work order doesn't exist"); }
+  let st = sv::find(table("work_order_status"), args.status);
+  if st == () { fail("Pick a status"); }
+  if sv::is_completed(#{ statuses: table("work_order_status") }, wo) {
+    fail(`Work order #${wo.number} is completed. Change its service entry instead.`);
+  }
+  if st.is_completed == true {
+    // not atomic itself: the completion is one atomic action
+    let r = actions.complete_work_order(#{ id: wo.id.to_string(), status: st.id.to_string() });
+    return #{ status: st.id.to_string(), service_entry: r.service_entry };
+  }
+  let actor = if session.contact_id == () || session.contact_id == "" { () } else { session.contact_id };
+  // one status write and its timeline event
+  atomic {
+    table("work_order").patch(wo.id, #{ status: st.id });
+    table("comment").insert(sv::event("work_order", wo.id, `changed the status to ${st.name}`, actor));
+  };
+  #{ status: st.id.to_string() }

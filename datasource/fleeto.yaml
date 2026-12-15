@@ -1,6 +1,243 @@
 # yaml-language-server: $schema=./datasource-schema-1.json
+# Fleeto's own database. The `id` rule below is the whole role model: the four native roles
+# (session.role, copied from app_user.role at sign-in) and what each may read and write, per
+# table. To change what a role may do, edit this script. The desktop is the unlimited admin
+# (Vantage's default `app = vantage` exception); everything here guards the API and web app.
 type: surreal-db
 description: Fleeto's own database (SurrealDB, run by composer.yaml on this machine)
 url: cbor://root:root@surrealdb:8000
 namespace: main
 database: main
+invariants:
+  id:
+    script: |
+      // Deny by default: every table is listed; a table or role not named here gets nothing.
+      let role = session.role;
+      let t = table_name;
+      let fleet = ["vehicle", "vehicle_group", "vehicle_status", "vehicle_type", "fuel_type",
+                   "meter_entry", "contact", "vehicle_assignment", "vendor", "place"];
+      // chunk 04: fuel, charging, expenses; chunk 05: issues, faults, recalls, comments, labels
+      let fuel = ["fuel_entry", "charging_entry", "expense_entry", "expense_type", "vehicle_cost_month"];
+      let issues = ["issue", "issue_priority", "issue_assignee", "issue_label", "label", "comment", "fault", "recall"];
+      // chunk 06: service tasks, VMRS codes, work orders, service history; chunk 07: reminders,
+      // programs, notifications (notification also has its own rule: table/notification.yaml)
+      let service_ref = ["service_task", "service_task_category", "vmrs_code", "work_order_status"];
+      let service = ["work_order", "work_order_line", "work_order_item", "work_order_issue",
+                     "service_entry", "service_entry_line", "service_entry_issue", "service_reminder"];
+      let programs = ["service_program", "service_program_task", "service_program_vehicle"];
+      let imports = ["import_run", "import_error", "import_area_status"];
+      let known = fleet + fuel + issues + imports + service_ref + service + programs + ["notification"];
+      // Tables a group-limited manager sees through their vehicle's group.
+      let vehicle_scoped = ["vehicle", "meter_entry", "vehicle_assignment", "fuel_entry", "charging_entry",
+                            "expense_entry", "issue", "fault", "recall", "vehicle_cost_month",
+                            "work_order", "service_entry", "service_reminder", "service_program_vehicle"];
+      // ... through their work order's or service entry's vehicle (chunk 06)
+      let wo_scoped = ["work_order_line", "work_order_item", "work_order_issue"];
+      let entry_scoped = ["service_entry_line", "service_entry_issue"];
+      // ... and through their issue's vehicle (comments also through a vehicle they belong to).
+      let issue_scoped = ["issue_assignee", "issue_label", "comment"] + wo_scoped + entry_scoped;
+      // A record id without its table prefix, for comparing ids written either way.
+      let bare = |x| { if x == () { return ""; } let s = x.to_string(); let i = s.index_of(":"); if i < 0 { s } else { s.sub_string(i + 1) } };
+      let me = if session.contact_id == () { "" } else { bare.call(session.contact_id) };
+      // Only these columns change when an entry's economy is recalculated after another save.
+      let computed = ["usage", "economy", "cost_per_usage", "economy_note", "economy_distance", "updated_at"];
+      if !known.contains(t) {
+        throw `table ${t} isn't in the role rules yet; add it to datasource/fleeto.yaml`;
+      }
+      let nothing = || table.where("id", "is", null());
+      let no_writes = |msg| {
+        table.before_insert(|record| throw msg);
+        table.before_update(|record| throw msg);
+        table.before_delete(|id| throw msg);
+      };
+      // Personal details of a contact: removed for technicians and drivers.
+      let personal = ["mobile_phone", "home_phone", "work_phone", "other_phone", "street_address",
+                      "street_address_2", "city", "region", "postal_code", "country", "birth_date",
+                      "employee_number", "job_title", "start_date", "leave_date", "license_number",
+                      "license_class", "license_region", "hourly_labor_rate", "fleetio_user_type"];
+
+      if role == "admin" {
+        // every row, every write
+      } else if role == "manager" {
+        if imports.contains(t) { nothing.call(); no_writes.call("Only an admin can import from Fleetio"); }
+        if ["vehicle_group", "vehicle_status", "vehicle_type", "fuel_type", "expense_type", "issue_priority",
+            "work_order_status", "vmrs_code", "service_task_category"].contains(t) {
+          table.before_delete(|id| throw "Your role (manager) can't delete settings; ask an admin");
+        }
+        if t == "issue" { table.before_delete(|id| throw "Only an admin can delete issues"); }
+        if t == "service_task" { table.before_delete(|id| throw "Only an admin can delete service tasks; archive it instead"); }
+        // A reading stays with its vehicle and the record that wrote it.
+        if t == "meter_entry" {
+          table.before_update(|record, stored| {
+            for k in ["vehicle", "fuel_entry", "charging_entry", "issue"] {
+              if bare.call(record[k]) != bare.call(stored[k]) { throw "A meter reading's vehicle and record can't change; delete it and add a new one"; }
+            }
+          });
+        }
+        // A manager with a group sees that group's vehicles (and their readings and assignments).
+        // Fail closed: a limited session whose group ids are missing sees none of them.
+        let has_ids = session.group_ids != () && session.group_ids != "";
+        let limited = session.limited == "yes" || has_ids;
+        if limited && !has_ids {
+          if vehicle_scoped.contains(t) || issue_scoped.contains(t) { nothing.call(); }
+        }
+        // current_vehicles reads assignments past the row scope: not for limited managers.
+        if limited && t == "contact" { table.remove_column("current_vehicles"); }
+        if has_ids {
+          let ids = session.group_ids.split(",");
+          let holes = ids.map(|x| "{}").reduce(|acc, h| if acc == () { h } else { acc + ", " + h });
+          if t == "vehicle" { table.with_condition(surreal::expr(`<string> group INSIDE [${holes}]`, ids)); }
+          if t != "vehicle" && vehicle_scoped.contains(t) {
+            table.with_condition(surreal::expr(`<string> vehicle.group INSIDE [${holes}]`, ids));
+          }
+          if t == "issue_assignee" || t == "issue_label" {
+            table.with_condition(surreal::expr(`<string> issue.vehicle.group INSIDE [${holes}]`, ids));
+          }
+          if wo_scoped.contains(t) {
+            table.with_condition(surreal::expr(`<string> work_order.vehicle.group INSIDE [${holes}]`, ids));
+          }
+          if entry_scoped.contains(t) {
+            table.with_condition(surreal::expr(`<string> service_entry.vehicle.group INSIDE [${holes}]`, ids));
+          }
+          if t == "comment" {
+            // comments on an issue or a vehicle outside the groups are hidden; others (on a
+            // contact or a vendor, which aren't group-limited) stay
+            table.with_condition(surreal::expr(`(issue = NONE OR issue = NULL OR <string> issue.vehicle.group INSIDE [${holes}]) AND (vehicle = NONE OR vehicle = NULL OR <string> vehicle.group INSIDE [${holes}]) AND (fuel_entry = NONE OR fuel_entry = NULL OR <string> fuel_entry.vehicle.group INSIDE [${holes}]) AND (expense_entry = NONE OR expense_entry = NULL OR <string> expense_entry.vehicle.group INSIDE [${holes}]) AND (work_order = NONE OR work_order = NULL OR <string> work_order.vehicle.group INSIDE [${holes}]) AND (service_entry = NONE OR service_entry = NULL OR <string> service_entry.vehicle.group INSIDE [${holes}]) AND (service_reminder = NONE OR service_reminder = NULL OR <string> service_reminder.vehicle.group INSIDE [${holes}])`, ids + ids + ids + ids + ids + ids + ids));
+          }
+        }
+      } else if role == "technician" || role == "driver" {
+        if imports.contains(t) { nothing.call(); no_writes.call("Only an admin can import from Fleetio"); }
+        if t == "vehicle" {
+          table.before_insert(|record| throw `Your role (${role}) can't add vehicles`);
+          table.before_delete(|id| throw `Your role (${role}) can't delete vehicles`);
+          table.before_update(|record, stored| {
+            for k in record.keys() {
+              if k == "status" || k == "updated_at" || k == "created_at" { continue; }
+              if record[k] != stored[k] { throw `Your role (${role}) can't change vehicles except their status`; }
+            }
+          });
+        }
+        if ["vehicle_group", "vehicle_status", "vehicle_type", "fuel_type", "place", "vehicle_assignment"].contains(t) {
+          let what = #{ vehicle_group: "groups", vehicle_status: "vehicle statuses", vehicle_type: "vehicle types",
+                        fuel_type: "fuel types", place: "places", vehicle_assignment: "vehicle assignments" };
+          no_writes.call(`Your role (${role}) can't change ${what[t]}`);
+        }
+        if t == "meter_entry" {
+          // Readings are added, never changed: a fuel entry's or issue's odometer is corrected by
+          // a manager (save_fuel_entry / save_issue refuse a changed reading for these roles).
+          table.before_update(|record| throw `Your role (${role}) can't change meter entries`);
+          table.before_delete(|id| throw `Your role (${role}) can't delete meter entries`);
+        }
+        // chunk 04. Fuel and charging: drivers add, and change their own entries for 24 hours;
+        // technicians read. Recalculated economy columns may change on anyone's entry.
+        if t == "fuel_entry" || t == "charging_entry" {
+          if role == "technician" { table.before_insert(|record| throw "Your role (technician) can't add fuel or charging entries"); }
+          table.before_update(|record, stored| {
+            let only_computed = true;
+            for k in record.keys() {
+              if computed.contains(k) { continue; }
+              if record[k] != stored[k] { only_computed = false; break; }
+            }
+            if only_computed { return; }
+            if role != "driver" || bare.call(stored.recorded_by) != me || me == ""
+               || date(stored.created_at) < now().add_hours(-24) {
+              throw "You can only change your own entries from the last 24 hours";
+            }
+          });
+          table.before_delete(|id| throw `Your role (${role}) can't delete fuel or charging entries`);
+        }
+        // Expenses: admin and manager only.
+        if t == "expense_entry" || t == "expense_type" || t == "vehicle_cost_month" {
+          nothing.call();
+          no_writes.call(`Your role (${role}) can't see expenses`);
+        }
+        // chunk 05. Issues: both report; technicians edit, resolve, close and reopen; drivers edit
+        // only issues they reported while open. Delete: admin.
+        if t == "issue" {
+          if role == "driver" {
+            table.before_update(|record, stored| {
+              if bare.call(stored.reported_by) != me || me == "" { throw "You can only change issues you reported"; }
+              if stored.status != "open" { throw "Your role (driver) can't resolve, close or reopen issues"; }
+              if record.status != "open" { throw "Your role (driver) can't resolve, close or reopen issues"; }
+            });
+          }
+          table.before_delete(|id| throw "Only an admin can delete issues");
+        }
+        if ["issue_priority", "label"].contains(t) {
+          if t == "label" && role == "technician" {
+            table.before_update(|record| throw "Your role (technician) can't change labels");
+            table.before_delete(|id| throw "Your role (technician) can't delete labels");
+          } else {
+            no_writes.call(if t == "label" { "Your role (driver) can't change labels" } else { `Your role (${role}) can't change issue priorities` });
+          }
+        }
+        // Comments: who writes, edits and deletes which is the comment table's own rule
+        // (table/comment.yaml), for every role.
+        // Faults and recalls: technicians act on them (status, linked issue); drivers read.
+        if t == "fault" || t == "recall" {
+          let what = if t == "fault" { "faults" } else { "recalls" };
+          if role == "driver" {
+            no_writes.call(`Your role (driver) can't change ${what}`);
+          } else {
+            table.before_insert(|record| throw `Your role (technician) can't add ${what}`);
+            table.before_delete(|id| throw `Your role (technician) can't delete ${what}`);
+          }
+        }
+        if t == "contact" {
+          for c in personal { table.remove_column(c); }
+          no_writes.call(`Your role (${role}) can't change contacts`);
+        }
+        // chunks 06/07. Service reference data (tasks, VMRS codes, statuses, categories): everyone
+        // reads (pickers); technicians may add a service task.
+        if service_ref.contains(t) {
+          if t == "service_task" && role == "technician" {
+            table.before_update(|record| throw "Your role (technician) can't change service tasks");
+            table.before_delete(|id| throw "Your role (technician) can't delete service tasks");
+          } else {
+            no_writes.call(`Your role (${role}) can't change service settings`);
+          }
+        }
+        // Work orders, service history and reminders: drivers see none of it (they read the
+        // resolution note on their issue); technicians read, create, edit and complete, never
+        // delete a work order or service entry; programs are for the office.
+        if service.contains(t) || programs.contains(t) {
+          if role == "driver" || programs.contains(t) {
+            nothing.call();
+            no_writes.call(`Your role (${role}) can't see ${if programs.contains(t) { "service programs" } else { "work orders or service history" }}`);
+          } else if t == "work_order" || t == "service_entry" {
+            table.before_delete(|id| throw `Your role (technician) can't delete ${if t == "work_order" { "work orders" } else { "service entries" }}`);
+          } else if t == "service_reminder" {
+            // technicians snooze, and a completion resets the schedule; the settings stay
+            let settings = ["vehicle", "service_task", "active", "time_interval", "time_unit", "time_due_soon",
+                            "time_due_soon_unit", "meter_interval", "meter_due_soon", "notify", "program", "program_task"];
+            table.before_insert(|record| throw "Your role (technician) can't add service reminders");
+            table.before_delete(|id| throw "Your role (technician) can't delete service reminders");
+            table.before_update(|record, stored| {
+              for k in settings {
+                if bare.call(record[k]) != bare.call(stored[k]) { throw "Your role (technician) can't change a reminder's schedule"; }
+              }
+              for k in ["next_due_date_override", "next_due_meter_override"] {
+                if record[k] != () && record[k] != stored[k] { throw "Your role (technician) can't change a reminder's schedule"; }
+              }
+            });
+          }
+        }
+        // Comments on work orders, service entries and reminders are hidden from drivers.
+        if t == "comment" && role == "driver" {
+          table.where("work_order", "is", null()).where("service_entry", "is", null()).where("service_reminder", "is", null());
+        }
+        if t == "vendor" {
+          if role == "driver" { table.before_insert(|record| throw "Your role (driver) can't add vendors"); }
+          table.before_update(|record| throw `Your role (${role}) can't change vendors`);
+          table.before_delete(|id| throw `Your role (${role}) can't delete vendors`);
+        }
+      } else {
+        nothing.call();
+        no_writes.call("This sign-in has no role");
+      }
+    exceptions:
+      # sign_in runs signed out and reads the manager's vehicle groups to fill group_ids
+      - { type: action, name: sign_in }
+      # archive_contact must see every assignment of the contact to refuse a limited manager
+      # whose contact also drives vehicles outside their groups (it checks the role itself)
+      - { type: action, name: archive_contact }

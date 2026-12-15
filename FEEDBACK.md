@@ -11,6 +11,14 @@ api-client) and waits out HTTP 429. Costs: a wrapper to maintain; no paged loadi
 read fetches the whole list. Asked for: `headers:` on api-client datasources with `${secret.*}`
 values, and cursor paging (`pagination: { cursor_param, next_key }`).
 
+## A cmd table's edited script isn't used until the datasource file changes (2026-12-15)
+
+After editing the `cmd: rhai:` of `table/fleetio_vehicle.yaml`, the log said
+`leaf reloaded ... valid=true` and `preview_query` showed the new script, but
+`run_data_script` reads kept running the old one (a guard that should return `[]` didn't).
+Only after an edit to `datasource/fleetio.yaml` did the new script run. Asked for: a table
+reload rebuilds the cmd table's script.
+
 ## SurrealDB roll-up over a column named `value` doesn't parse (2026-12-15)
 
 A `rollup:` on `vehicle` taking the latest `meter_entry.value` rendered
@@ -19,3 +27,121 @@ reads as `SELECT VALUE ...` and refuses (`Parse error: Unexpected token an ident
 FROM`). Every read of `vehicle` failed. Workaround: an `expr:` column with the field written as
 `⟨value⟩`. Asked for: the SurrealDB query builder escapes field names that are keywords
 (`value`, `group`, ...) everywhere it renders them.
+
+## Role rules on SurrealDB can't use relation closures (2026-12-15, chunk 02)
+
+`table.where(|t| t.ref("vehicle").exists())` in a rule script fails the build on `surreal-db`
+("`where(|t| …)` needs a backend that takes relation rules"). A manager limited to a vehicle
+group needs the same limit on `meter_entry` and `vehicle_assignment`; we wrote it as
+`table.with_condition(surreal::expr("<string> vehicle.group INSIDE [{}, {}]", ids))`, building
+one `{}` per id because `surreal::expr` refuses an array parameter ("unsupported param type
+'array'"). Asked for: relation rules on SurrealDB, and array parameters in `surreal::expr`.
+
+## The sign-in action can't stamp the identity row (2026-12-15, chunk 02)
+
+We wanted `app_user.last_sign_in_at` (Fleetio shows a login count). `sign_in` runs signed out,
+and only the `session` built-ins reach the identity table there, so it can't be written. Asked
+for: `session.create` stamping a declared identity column (e.g. `last_sign_in_at`), or
+`session.touch_identity(id, #{…})` for a short list of non-secret columns.
+
+## Session and identity tables need their own datasource when rules exist (2026-12-15, chunk 02)
+
+With `invariants:` on the main SurrealDB datasource, the `session` and `app_user` tables had to
+move to a second datasource file pointing at the same database (`datasource/auth.yaml`). It
+works, but it is easy to miss and doubles the connection config. Asked for: let a datasource
+rule skip the session/identity tables by itself (they are reached only by the built-ins anyway).
+
+## A row action can't get both its row and form arguments from a desktop body (2026-12-15, chunk 02)
+
+`actions.unassign_vehicle(row)` binds the row with empty `args`; `actions.x(#{…})` gives args and
+no row. A desktop row entry that opens a form first then has to pass the id inside args, and the
+body tests `is_def_var("row")`. Over the API a row method gets both. Asked for:
+`actions.x(row, #{…})` on the desktop, or a by-key row entry opening a form from the action's
+`params:`.
+
+## Rhai `trim()` / `replace()` return nothing (2026-12-15, chunk 02)
+
+`s.trim() == ""` and `` `${t.replace("_", " ")}` `` silently compare / print `()` because these
+string methods change the string in place. It produced wrong refusals ("can't change s") until an
+access test caught it. Asked for: a load-time warning when the result of an in-place string method
+is used, or value-returning variants.
+
+## Sign-in tables need their own datasource, so the local credentials appear twice (2026-12-15)
+
+`datasource/fleeto.yaml` and `datasource/auth.yaml` both point at the same local SurrealDB with the
+stack's fixed `root:root` in the URL, as the connect wizard writes it. A security review flags each
+copy. Asked for: the wizard writes `${secret.*}` with a local profile pre-filled, so a project never
+starts with credentials in a committed file.
+
+## MCP `run_data_script` stuck on "no project is open yet" (2026-12-15, chunk 02)
+
+After about an hour of edits, including a moment when the project's rules failed to load (an
+action's `log_events` without `into:`), `run_data_script` answered "no project is open yet" on
+every call. Meanwhile `ui_navigate`, `ui_tree`, `test_run`, `list_logs` and live pages kept working
+on the same project. Fixing the YAML didn't bring it back. Asked for: the data tools follow the open
+project as the UI tools do, or say what is closed instead.
+
+## `actions.x(map)` with a row read by `list()` / `first()` doesn't bind `row` (2026-12-15, chunks 04/05)
+
+`actions.delete_fuel_entry(table("fuel_entry").where(...).first())` and a scenario's
+`actions.delete_fuel_entry(r2)` (a `record` variable) fail with "unknown name `row` in scope": the
+map is taken as `args`, not as the row. Every row action that a body or scenario calls now also
+takes an `id` param and does `let row = if is_def_var("row") { row } else { table(..).get(args.id) }`.
+Asked for: a map that is a record of the action's `table:` binds as `row`.
+
+## Query-table Rhai has no `now()` (2026-12-15, chunk 04)
+
+`vehicle_cost_month`'s default "last 24 months" couldn't be computed in its `surreal: rhai:` script
+("Function not found: now ()"), so the months are built in SurrealQL from `time::now()`. A first
+nested form of that expression hit SurrealDB's "Exceeded query recursion depth limit". Asked for:
+`now()` (and `today()`) in query-table scripts.
+
+## An API can't pass a query table's args (2026-12-15, chunk 04)
+
+`args` is refused in `api/*.yaml`, so the web's vehicle cost card reads `vehicle_cost_month`
+through a read-only script action (`vehicle_cost_summary`) instead of an entity. It works, but
+loses live updates and typed rows. Asked for: entity `args` a client may set, whitelisted like
+`filter`.
+
+## A rule's `before_delete` sees only the id (2026-12-15, chunks 04/05)
+
+"A driver may delete only their own fuel entry" and "only the author deletes a comment" can't be
+written in a rule script: `table.before_delete(|id| …)` gets no row and the script can't read
+tables. We refuse those deletes for the role instead. Asked for: `before_delete(|id, stored| …)`.
+
+## A rule's `where` on a reference column compares text, not records (2026-12-15, chunk 07)
+
+`table.where("recipient", session.contact_id)` in a rule script rendered `recipient =
+"contact:demo_manager"` (a string) and matched nothing, although the same `.where` in an action
+turns the text into a record. We store a plain-text copy (`notification.recipient_key`, filled by
+the hook) and narrow on that. Asked for: rule conditions on a `references:` column cast like
+query conditions do.
+
+## `normalise` can't read tables (2026-12-15, chunk 07)
+
+A reminder's base meter defaults to the vehicle's current reading, which needs a read; `normalise`
+has no `table()` ("Function not found: table"), and the error surfaced in a scenario only as
+`hook_failed: true` without the message (it was in the app log). We moved the read to
+`before_insert` and compute the schedule twice. Asked for: the hook's own error text in the
+scenario report, and read-only `table()` in `normalise` like the other hooks.
+
+## `until`, `void` are reserved in Rhai maps and property names (2026-12-15, chunk 07)
+
+`args.until` and `#{ void: … }` are syntax errors ("reserved keyword"); `args["until"]` and
+`#{ "void": … }` work. An action param named `until` is fine in YAML and in the web client but
+can't be read with dot syntax. Worth a load-time warning for params named after Rhai keywords.
+
+## Live updates of a dotted column after the parent changes (2026-12-15, chunk 06)
+
+A work order page lists its linked issues through `work_order_issue` with `issue.status`. When
+completion resolves the issue, the link row doesn't change, so the web list keeps showing "open"
+until a reload. Same for timeline rows written inside the completion's transaction, which
+arrived late. Asked for: a dotted column's parent change to refresh subscribed child rows.
+
+## Fleetio API: filters ignored and lists cut at 100 (2026-12-15, chunks 06/07; Fleetio, not Vantage)
+
+`filter[vehicle_id][eq]` and `filter[updated_at][gt]` are ignored by `work_orders`,
+`service_entries` and `service_reminders` (every record comes back), and `work_orders` returns 100
+records although the account has #103 and #104 (also not reachable by id). Our tables filter by
+vehicle locally, service entries use `vehicles/{id}/service_entries`; Fleetio's #103 and #104 are
+not imported. Incremental imports of these areas are full reads.

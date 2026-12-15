@@ -1,0 +1,17 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# Marks a recall that needs action as acknowledged: it doesn't apply, or is done elsewhere.
+# Admin and manager.
+kind: script
+table: recall
+label: Acknowledge
+icon: Check
+when: 'row.status == "needs_action"'
+returns:
+  status: { type: string }
+body: |
+  if !(session.is_desktop() || session.role == "admin" || session.role == "manager") {
+    fail("Only an admin or a fleet manager can acknowledge recalls");
+  }
+  if row.status != "needs_action" { fail("Only a recall that needs action can be acknowledged"); }
+  table("recall").patch(row.id, #{ status: "acknowledged" });
+  #{ status: "acknowledged" }

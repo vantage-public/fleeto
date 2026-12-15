@@ -1,0 +1,36 @@
+# yaml-language-server: $schema=./table-schema-1.json
+# Shared tags (issues now; other records later through one link table each). Names are unique,
+# ignoring case. agents/chunks/05-issues/notes/comments-and-labels.md
+datasource: fleeto
+title: Label
+columns:
+  id: { type: string, flags: [id] }
+  name: { type: string, flags: [mandatory, title, searchable] }
+  color: { type: string, label: Colour, enum: [grey, blue, yellow, orange, red, green, purple], default: grey }
+  source: { type: string, enum: [fleeto, fleetio], default: fleeto }
+  fleetio_id: { type: int, label: Fleetio ID }
+  fleetio_synced_at: { type: timestamp, label: Synced from Fleetio, time_precision: minutes }
+  created_at: { type: timestamp, label: Created, time_precision: minutes }
+  updated_at: { type: timestamp, label: Updated, time_precision: minutes }
+references:
+  issue_links: { table: issue_label, kind: has_many, foreign_key: label }
+hook:
+  normalise: |
+    import "stamp" as s;
+    if record.name != () { let n = record.name; n.trim(); record.name = n; }
+    if record.color == () { record.color = "grey"; }
+    s::stamp(record, op, now())
+  validate: |
+    import "stamp" as s;
+    if record.name == () || record.name == "" { throw "Enter a label name"; }
+    let me = if op == "insert" { "" } else { s::bare(stored.id) };
+    let lower = record.name;
+    lower.make_lower();
+    for l in table("label").list() {
+      let other = l.name;
+      other.make_lower();
+      if other == lower && s::bare(l.id) != me { throw `A label named ${l.name} exists`; }
+    }
+  before_delete: |
+    let n = table("issue_label").where("label", id).count();
+    if n > 0 { throw `${row.name} is on ${n} records; remove it from them first`; }

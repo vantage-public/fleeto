@@ -1,0 +1,422 @@
+# yaml-language-server: $schema=./api-schema-1.json
+# The API for the web app (web/fleeto/) and later mobile apps. People sign in with the
+# sign_in action against app_user. Clients read; every write goes through an action, which
+# checks the caller's role (rules per role come in chunk 02).
+title: Fleeto
+description: Fleet data for the Fleeto web and mobile apps.
+
+entities:
+  - name: vehicles
+    observe: vehicle
+    read_only: true
+    params:
+      columns: [name, year, make, model, trim, vin, license_plate, color, registration_state,
+        ownership, status, status.name, status.color, vehicle_type, vehicle_type.name, group,
+        group.path, fuel_type, fuel_type.name, meter_unit, current_meter, current_meter_date,
+        secondary_meter_unit, secondary_meter, in_service_date, in_service_meter,
+        out_of_service_date, out_of_service_meter, estimated_service_months,
+        estimated_replacement_meter, estimated_resale_price, archived_at, is_archived, search_text,
+        current_operator, current_operator_name, is_assigned, avg_economy, avg_cost_per_km, open_issues,
+        source, fleetio_id, fleetio_synced_at, created_at, updated_at]
+      # search_text (name, VIN and plate in lower case) takes `like` for the search boxes.
+      # current_operator: "My vehicles" for a driver; is_assigned: the Assigned / Unassigned tabs.
+      filter: [search_text, name, vin, license_plate, status, vehicle_type, group, ownership, fuel_type, is_archived, source,
+        current_operator, is_assigned]
+      default_sort: name
+      row_actions: [pull_vehicle, add_meter_entry]
+
+  - name: meter_entries
+    observe: meter_entry
+    read_only: true
+    params:
+      columns: [vehicle, vehicle.name, vehicle.meter_unit, date, value, is_secondary, void, note, source, created_at]
+      filter: [vehicle, is_secondary, void, source, date]
+      default_sort: { column: date, direction: desc }
+
+  - name: vehicle_groups
+    observe: vehicle_group
+    read_only: true
+    params:
+      columns: [name, parent, path, source]
+      filter: [parent, source]
+      default_sort: path
+    api: { load: instant }
+
+  - name: vehicle_statuses
+    observe: vehicle_status
+    read_only: true
+    params:
+      columns: [name, color, is_default, source]
+      filter: [is_default]
+      default_sort: name
+    api: { load: instant }
+
+  - name: vehicle_types
+    observe: vehicle_type
+    read_only: true
+    params:
+      columns: [name, source]
+      filter: [source]
+      default_sort: name
+    api: { load: instant }
+
+  - name: fuel_types
+    observe: fuel_type
+    read_only: true
+    params:
+      columns: [name, source]
+      filter: [source]
+      default_sort: name
+    api: { load: instant }
+
+  # ---------- chunk 02: contacts and vehicle assignments ----------
+  # Personal columns are removed for technicians and drivers by the role rule
+  # (datasource/fleeto.yaml), so they never reach those sessions; search_text holds no
+  # personal field. app_user is never served: user_role / has_access come from expressions.
+  - name: contacts
+    observe: contact
+    read_only: true
+    params:
+      columns: [name, first_name, middle_name, last_name, email, group, group.path, image_url,
+        is_operator, is_technician, is_employee, mobile_phone, home_phone, work_phone, other_phone,
+        street_address, street_address_2, city, region, postal_code, country, job_title,
+        employee_number, birth_date, start_date, leave_date, license_number, license_class,
+        license_region, hourly_labor_rate, archived_at, is_archived, user_role, has_access,
+        current_vehicles, search_text, source, fleetio_id, fleetio_synced_at, created_at, updated_at]
+      filter: [search_text, is_operator, is_technician, is_employee, group, is_archived, has_access]
+      default_sort: first_name
+      row_actions: [archive_contact, restore_contact]
+
+  - name: vehicle_assignments
+    observe: vehicle_assignment
+    read_only: true
+    params:
+      columns: [vehicle, vehicle.name, vehicle.meter_unit, contact, contact_name, started_at, ended_at,
+        start_meter, end_meter, comment, is_current, source, created_at]
+      filter: [vehicle, contact, is_current, source]
+      default_sort: { column: started_at, direction: desc }
+      row_actions: [unassign_vehicle]
+
+  # ---------- chunk 03: vendors and places ----------
+  - name: vendors
+    observe: vendor
+    read_only: true
+    params:
+      columns: [name, phone, website, street_address, street_address_2, city, region, postal_code,
+        country, full_address, latitude, longitude, contact_name, contact_phone, contact_email, notes,
+        is_fuel, is_service, is_vehicle, is_charging, is_parts, archived_at, is_archived, search_text,
+        source, fleetio_id, created_at, updated_at]
+      filter: [search_text, is_fuel, is_service, is_vehicle, is_charging, is_parts, is_archived]
+      default_sort: name
+      row_actions: [archive_vendor, restore_vendor]
+
+  - name: places
+    observe: place
+    read_only: true
+    params:
+      columns: [name, description, address, latitude, longitude, radius_m, polygon, search_text,
+        source, fleetio_id, created_at, updated_at]
+      filter: [search_text]
+      default_sort: name
+
+  # ---------- chunk 04: fuel, charging and expenses ----------
+  # Read-only like everything here; writes are save_fuel_entry, save_charging_entry,
+  # save_expense_entry, add_recurring_expense and the delete row actions, each checking the role.
+  # Expenses read nothing for technicians and drivers (the role rule).
+  - name: fuel_entries
+    observe: fuel_entry
+    read_only: true
+    params:
+      columns: [vehicle, vehicle.name, vehicle.meter_unit, vehicle.group, date, meter, meter_void, volume,
+        price_per_litre, total, fuel_type, fuel_type.name, vendor, vendor.name, reference, is_partial,
+        is_reset, is_personal, recorded_by, usage, economy, cost_per_usage, economy_note,
+        economy_distance, source, created_at]
+      filter: [vehicle, vendor, fuel_type, vehicle.group, is_partial, is_reset, is_personal, date, recorded_by, reference]
+      default_sort: { column: date, direction: desc }
+      row_actions: [delete_fuel_entry]
+
+  - name: charging_entries
+    observe: charging_entry
+    read_only: true
+    params:
+      columns: [vehicle, vehicle.name, vehicle.meter_unit, started_at, ended_at, duration_min, vendor,
+        vendor.name, meter, energy_kwh, price_per_kwh, energy_cost, fees, total, is_personal, reference,
+        usage, economy, cost_per_usage, economy_note, source, created_at]
+      filter: [vehicle, vendor, is_personal, started_at]
+      default_sort: { column: started_at, direction: desc }
+
+  - name: expense_entries
+    observe: expense_entry
+    read_only: true
+    params:
+      columns: [vehicle, vehicle.name, vehicle.group, date, expense_type, expense_type.name, vendor,
+        vendor.name, amount, notes, series, frequency, is_future, source, created_at]
+      filter: [vehicle, expense_type, vendor, vehicle.group, date, is_future, series]
+      default_sort: { column: date, direction: desc }
+      row_actions: [delete_expense_entry, delete_expense_series]
+
+  - name: expense_types
+    observe: expense_type
+    read_only: true
+    params:
+      columns: [name, source]
+      default_sort: name
+
+  # ---------- chunk 05: issues, faults, recalls, comments, labels ----------
+  # Writes: save_issue, resolve/close/reopen/delete_issue, add_comment, the fault and recall row
+  # actions. search_text holds only the number and summary.
+  - name: issues
+    observe: issue
+    read_only: true
+    params:
+      columns: [number, title, vehicle, vehicle.name, vehicle.meter_unit, vehicle.group, priority,
+        priority.name, priority.color, priority.position, summary, description, status, origin,
+        reported_at, reported_by, reported_by_name, meter, due_date, due_meter, resolved_at,
+        resolved_by, resolved_by_name, resolution_note, resolved_meter, closed_at, closed_by,
+        closed_by_name, close_note, is_overdue, time_to_resolve_h, km_to_resolve, assignee_names,
+        assignee_ids, label_names, label_ids, search_text, source, fleetio_id, created_at, updated_at]
+      filter: [status, vehicle, priority, origin, is_overdue, search_text, assignee_ids, label_ids,
+        vehicle.group, reported_by, number]
+      default_sort: { column: number, direction: desc }
+      row_actions: [resolve_issue, close_issue, reopen_issue, delete_issue]
+
+  - name: issue_priorities
+    observe: issue_priority
+    read_only: true
+    params:
+      columns: [name, description, color, position, is_default]
+      default_sort: { column: position, direction: desc }
+    api: { load: instant }
+
+  - name: labels
+    observe: label
+    read_only: true
+    params:
+      columns: [name, color]
+      default_sort: name
+    api: { load: instant }
+
+  - name: comments
+    observe: comment
+    read_only: true
+    params:
+      columns: [body, title, kind, author, author_name, issue, vehicle, fuel_entry, charging_entry,
+        expense_entry, contact, vendor, work_order, service_entry, service_reminder, edited_at, source, created_at]
+      filter: [issue, vehicle, fuel_entry, charging_entry, expense_entry, contact, vendor, work_order,
+        service_entry, service_reminder, kind, author]
+      default_sort: { column: created_at, direction: desc }
+
+  - name: faults
+    observe: fault
+    read_only: true
+    params:
+      columns: [vehicle, vehicle.name, vehicle.group, code, name, description, is_critical, status,
+        occurrences, first_occurred_at, last_occurred_at, issue, issue.number, issue.status, provider,
+        source, created_at]
+      filter: [status, vehicle, issue, is_critical, vehicle.group]
+      default_sort: { column: last_occurred_at, direction: desc }
+      row_actions: [create_issue_from_fault, set_fault_status]
+
+  - name: recalls
+    observe: recall
+    read_only: true
+    params:
+      columns: [vehicle, vehicle.name, vehicle.group, campaign_number, authority_number, issued_at,
+        component, summary, consequence, remedy, status, issue, issue.number, source, created_at]
+      filter: [status, vehicle, issue, vehicle.group]
+      default_sort: { column: issued_at, direction: desc }
+      row_actions: [create_issue_from_recall, acknowledge_recall]
+
+  # ---------- chunk 06: work orders, service history, service tasks ----------
+  # Read-only; writes are save_work_order, set_work_order_status, complete_work_order,
+  # delete_work_order, save_service_entry, delete_service_entry and save_service_task, each
+  # checking the role. Drivers read none of it (the role rule).
+  - name: work_orders
+    observe: work_order
+    read_only: true
+    params:
+      columns: [number, title, vehicle, vehicle.name, vehicle.meter_unit, vehicle.group, status, status.name,
+        status.color, status.position, is_completed, repair_priority, issued_at, issued_by, issued_by_name,
+        assigned_to, assigned_to_name, vendor, vendor.name, scheduled_start_at, started_at,
+        expected_completion_at, completed_at, start_meter, completion_meter, invoice_number, po_number,
+        description, discount_type, discount_value, tax_type, tax_value, labor_subtotal, parts_subtotal,
+        subtotal, discount_amount, tax_amount, total, service_entry, task_names, search_text, source,
+        fleetio_id, created_at, updated_at]
+      filter: [status, vehicle, vehicle.group, assigned_to, vendor, repair_priority, is_completed, search_text,
+        number, issued_at, service_entry]
+      default_sort: { column: number, direction: desc }
+      row_actions: [set_work_order_status, complete_work_order, delete_work_order]
+
+  - name: work_order_lines
+    observe: work_order_line
+    read_only: true
+    params:
+      columns: [work_order, service_task, service_task.name, description, position, vmrs_system,
+        vmrs_system.name, vmrs_reason, vmrs_reason.name, service_reminder, labor_cost, parts_cost, subtotal]
+      filter: [work_order, service_task, service_reminder]
+      default_sort: position
+
+  - name: work_order_items
+    observe: work_order_item
+    read_only: true
+    params:
+      columns: [work_order, line, kind, contact, contact_name, description, quantity, unit_cost, amount]
+      filter: [work_order, line, kind]
+      default_sort: created_at
+
+  - name: work_order_issues
+    observe: work_order_issue
+    read_only: true
+    params:
+      columns: [work_order, work_order.number, issue, issue.number, issue.summary, issue.status]
+      filter: [work_order, issue]
+
+  - name: work_order_statuses
+    observe: work_order_status
+    read_only: true
+    params:
+      columns: [name, description, color, position, is_default, is_completed]
+      default_sort: position
+    api: { load: instant }
+
+  - name: service_entries
+    observe: service_entry
+    read_only: true
+    params:
+      columns: [vehicle, vehicle.name, vehicle.meter_unit, vehicle.group, work_order, work_order.number,
+        completed_at, started_at, meter, vendor, vendor.name, reference, repair_priority, general_notes,
+        discount_type, discount_value, tax_type, tax_value, labor_subtotal, parts_subtotal, subtotal,
+        discount_amount, tax_amount, total, task_names, task_ids, issue_count, source, fleetio_id, created_at]
+      filter: [vehicle, vehicle.group, vendor, repair_priority, completed_at, work_order, task_ids]
+      default_sort: { column: completed_at, direction: desc }
+      row_actions: [delete_service_entry]
+
+  - name: service_entry_lines
+    observe: service_entry_line
+    read_only: true
+    params:
+      columns: [service_entry, service_entry.completed_at, service_entry.meter, service_task, service_task.name,
+        description, vmrs_system, vmrs_reason, labor_cost, parts_cost, subtotal, service_reminder,
+        reminder_due_date, reminder_due_meter, on_time]
+      filter: [service_entry, service_reminder, service_task]
+      default_sort: created_at
+
+  - name: service_entry_issues
+    observe: service_entry_issue
+    read_only: true
+    params:
+      columns: [service_entry, issue, issue.number, issue.summary, issue.status]
+      filter: [service_entry, issue]
+
+  - name: service_tasks
+    observe: service_task
+    read_only: true
+    params:
+      columns: [name, description, category, category.name, vmrs_system, vmrs_system.name, vmrs_reason,
+        vmrs_reason.name, is_standard, archived_at, is_archived, search_text, source]
+      filter: [search_text, category, is_standard, is_archived]
+      default_sort: name
+
+  - name: vmrs_codes
+    observe: vmrs_code
+    read_only: true
+    params:
+      columns: [kind, code, name, title, repair_type]
+      filter: [kind]
+      default_sort: code
+
+  # ---------- chunk 07: service reminders, programs, notifications ----------
+  # Writes: save_reminder, snooze_reminder / unsnooze_reminder, save_service_program,
+  # delete_service_program, mark_notifications_read. Each person reads only their own
+  # notifications (table/notification.yaml); the bell filters by recipient_key too.
+  - name: service_reminders
+    observe: service_reminder
+    read_only: true
+    params:
+      columns: [vehicle, vehicle.name, vehicle.meter_unit, vehicle.group, service_task, service_task.name, active,
+        time_interval, time_unit, time_due_soon, time_due_soon_unit, meter_interval, meter_due_soon,
+        base_date, base_meter, last_service_entry, last_service_entry.completed_at, last_service_entry.meter,
+        next_due_date_override, next_due_meter_override, next_due_date, due_soon_date, next_due_meter,
+        due_soon_meter, snooze_until, notify, program, program.name, program_task, vehicle_meter, status,
+        open_work_order, open_work_order_number, occurrences, on_time_count, late_count, compliance, source,
+        fleetio_id, created_at]
+      filter: [status, vehicle, vehicle.group, service_task, program, active]
+      default_sort: { column: next_due_date, direction: asc }
+      row_actions: [snooze_reminder, unsnooze_reminder]
+
+  - name: service_programs
+    observe: service_program
+    read_only: true
+    params:
+      columns: [name, description, meter_unit, archived_at, vehicle_count, task_count, created_at]
+      default_sort: name
+      row_actions: [delete_service_program]
+
+  - name: service_program_tasks
+    observe: service_program_task
+    read_only: true
+    params:
+      columns: [program, service_task, service_task.name, time_interval, time_unit, time_due_soon,
+        time_due_soon_unit, meter_interval, meter_due_soon]
+      filter: [program]
+
+  - name: service_program_vehicles
+    observe: service_program_vehicle
+    read_only: true
+    params:
+      columns: [program, vehicle, vehicle.name, vehicle.group]
+      filter: [program, vehicle]
+
+  - name: notifications
+    observe: notification
+    read_only: true
+    params:
+      columns: [recipient, recipient_key, kind, title, message, link, vehicle, vehicle.name, issue, work_order,
+        service_reminder, actor, actor_name, created_at, read_at, is_unread, delivered_at, channel]
+      filter: [recipient_key, kind, is_unread]
+      default_sort: { column: created_at, direction: desc }
+
+  - name: import_runs
+    observe: import_run
+    read_only: true
+    params:
+      columns: [area, scope, started_at, finished_at, status, fetched, created, updated, failed, message]
+      filter: [area, scope, status]
+      default_sort: { column: started_at, direction: desc }
+
+  - name: import_errors
+    observe: import_error
+    read_only: true
+    params:
+      columns: [run, area, fleetio_id, message, created_at]
+      filter: [run, area]
+      default_sort: { column: created_at, direction: desc }
+
+  - name: import_areas
+    observe: import_area_status
+    read_only: true
+    params:
+      columns: [pos, area, label, here, fleetio_count, checked_at, last_started_at, last_status,
+        last_fetched, last_created, last_updated, last_failed, last_message]
+      filter: [area]
+      default_sort: pos
+
+# Only what the web app calls. Every import action checks the caller's role in its body
+# (admin; pull_vehicle: admin or manager), so the server refuses anyone else.
+# Chunk 02/03 writes: assign_vehicle (admin, manager), save_contact (admin, manager),
+# save_vendor (add: admin, manager, technician; edit: admin, manager), save_place (admin,
+# manager); each checks the role in its body and the role rule checks it again.
+# Chunk 04/05 writes: save_fuel_entry / save_charging_entry (admin, manager, driver; drivers their
+# own entries for 24 h), save_expense_entry / add_recurring_expense (admin, manager), save_issue
+# (everyone; drivers their own open issues), add_comment (everyone), vehicle_cost_summary (a read
+# for admin and manager).
+actions: [sign_in, sign_out, import_all, import_area, check_fleetio, assign_vehicle, save_contact,
+  save_vendor, save_place, save_fuel_entry, save_charging_entry, save_expense_entry,
+  add_recurring_expense, save_issue, add_comment, vehicle_cost_summary,
+  save_work_order, save_service_entry, save_service_task, save_reminder, save_service_program,
+  mark_notifications_read]
+
+auth:
+  local:
+    session:
+      sign_in: [sign_in]

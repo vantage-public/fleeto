@@ -1,0 +1,217 @@
+{
+ "vehicle": [
+  {
+   "id": "vehicle:truck",
+   "name": "TRUCK-01",
+   "meter_unit": "km",
+   "secondary_meter_unit": "none",
+   "ownership": "owned",
+   "current_meter": 50000.0,
+   "source": "fleeto"
+  },
+  {
+   "id": "vehicle:van",
+   "name": "VAN-01",
+   "meter_unit": "km",
+   "secondary_meter_unit": "none",
+   "ownership": "owned",
+   "current_meter": 20000.0,
+   "source": "fleeto"
+  }
+ ],
+ "meter_entry": [
+  {
+   "id": "meter_entry:truck0",
+   "vehicle": "vehicle:truck",
+   "date": "2026-12-01",
+   "value": 50000.0,
+   "is_secondary": false,
+   "void": false,
+   "source": "fleeto"
+  },
+  {
+   "id": "meter_entry:van0",
+   "vehicle": "vehicle:van",
+   "date": "2026-12-01",
+   "value": 20000.0,
+   "is_secondary": false,
+   "void": false,
+   "source": "fleeto"
+  }
+ ],
+ "contact": [
+  {
+   "id": "contact:admin",
+   "first_name": "Fleeto",
+   "last_name": "Admin",
+   "is_operator": false,
+   "is_technician": false,
+   "is_employee": true,
+   "source": "fleeto"
+  },
+  {
+   "id": "contact:mira",
+   "first_name": "Mira",
+   "last_name": "Berzina",
+   "is_operator": false,
+   "is_technician": false,
+   "is_employee": true,
+   "source": "fleeto"
+  },
+  {
+   "id": "contact:alice",
+   "first_name": "Alice",
+   "last_name": "Rolfson",
+   "is_operator": false,
+   "is_technician": true,
+   "is_employee": true,
+   "hourly_labor_rate": 59.0,
+   "source": "fleeto"
+  },
+  {
+   "id": "contact:jacob",
+   "first_name": "Jacob",
+   "last_name": "Silva",
+   "is_operator": true,
+   "is_technician": false,
+   "is_employee": true,
+   "source": "fleeto"
+  }
+ ],
+ "app_user": [
+  {
+   "id": "app_user:admin",
+   "email": "admin@fleeto.test",
+   "name": "Fleeto Admin",
+   "contact": "contact:admin",
+   "role": "admin",
+   "status": "active"
+  },
+  {
+   "id": "app_user:mira",
+   "email": "mira@fleeto.test",
+   "name": "Mira Berzina",
+   "contact": "contact:mira",
+   "role": "manager",
+   "status": "active"
+  },
+  {
+   "id": "app_user:alice",
+   "email": "alice@fleeto.test",
+   "name": "Alice Rolfson",
+   "contact": "contact:alice",
+   "role": "technician",
+   "status": "active"
+  },
+  {
+   "id": "app_user:jacob",
+   "email": "jacob@fleeto.test",
+   "name": "Jacob Silva",
+   "contact": "contact:jacob",
+   "role": "driver",
+   "status": "active"
+  }
+ ],
+ "expense_type": [
+  {
+   "id": "expense_type:insurance",
+   "name": "Insurance",
+   "source": "fleeto"
+  },
+  {
+   "id": "expense_type:registration",
+   "name": "Vehicle Registration and Taxes",
+   "source": "fleeto"
+  }
+ ],
+ "renewal_type": [
+  {
+   "id": "renewal_type:insurance",
+   "name": "Insurance",
+   "applies_to": "vehicle",
+   "interval_months": 12,
+   "expense_type": "expense_type:insurance",
+   "source": "fleeto"
+  },
+  {
+   "id": "renewal_type:registration",
+   "name": "Registration",
+   "applies_to": "vehicle",
+   "interval_months": 12,
+   "expense_type": "expense_type:registration",
+   "source": "fleeto"
+  },
+  {
+   "id": "renewal_type:emission",
+   "name": "Emission Test",
+   "applies_to": "vehicle",
+   "interval_months": 24,
+   "source": "fleeto"
+  },
+  {
+   "id": "renewal_type:medical",
+   "name": "Medical Card",
+   "applies_to": "contact",
+   "interval_months": 24,
+   "source": "fleeto"
+  },
+  {
+   "id": "renewal_type:licence",
+   "name": "Driving Licence",
+   "applies_to": "contact",
+   "interval_months": 120,
+   "source": "fleeto"
+  }
+ ],
+ "renewal": [
+  {
+   "id": "renewal:truck_ins",
+   "renewal_type": "renewal_type:insurance",
+   "vehicle": "vehicle:truck",
+   "next_due_date": "2026-12-29",
+   "due_soon": 3,
+   "due_soon_unit": "weeks",
+   "due_soon_date": "2026-12-08",
+   "active": true,
+   "notify": true,
+   "source": "fleeto"
+  },
+  {
+   "id": "renewal:truck_reg",
+   "renewal_type": "renewal_type:registration",
+   "vehicle": "vehicle:truck",
+   "next_due_date": "2027-08-06",
+   "due_soon": 3,
+   "due_soon_unit": "weeks",
+   "due_soon_date": "2027-07-16",
+   "active": true,
+   "notify": true,
+   "source": "fleetio",
+   "fleetio_id": 3622877
+  },
+  {
+   "id": "renewal:van_emission",
+   "renewal_type": "renewal_type:emission",
+   "vehicle": "vehicle:van",
+   "next_due_date": "2026-11-07",
+   "due_soon": 3,
+   "due_soon_unit": "weeks",
+   "due_soon_date": "2026-10-17",
+   "active": false,
+   "notify": true,
+   "source": "fleeto"
+  },
+  {
+   "id": "renewal:jacob_medical",
+   "renewal_type": "renewal_type:medical",
+   "contact": "contact:jacob",
+   "next_due_date": "2026-12-10",
+   "due_soon": 3,
+   "due_soon_unit": "weeks",
+   "due_soon_date": "2026-11-19",
+   "active": true,
+   "notify": true,
+   "source": "fleeto"
+  }
+ ]
+}

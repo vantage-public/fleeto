@@ -1,0 +1,54 @@
+# Vehicles (chunk 01 table, rules from chunk 02): the office writes; technicians and drivers
+# read every vehicle and change only its status. The demo manager sees only Tennessee.
+app: fleeto
+table: vehicle
+cases:
+  - name: everyone but the limited manager sees all 20 vehicles
+    as: field.*
+    list: { count: 20 }
+
+  - name: the admin sees all 20 vehicles
+    as: office.admin
+    list: { count: 20 }
+
+  - name: the Tennessee manager sees only Tennessee's vehicles
+    as: office.manager
+    list: { count: 5 }
+
+  - name: the Tennessee manager can't open a South Carolina vehicle
+    as: office.manager
+    record: { name: BSA102TRNS }
+    read: { visible: false }
+
+  - name: the Tennessee manager edits a Nashville vehicle
+    as: office.manager
+    record: { name: BSA100TRNS }
+    patch: { color: White }
+    expect: allowed
+
+  - name: technicians and drivers change a vehicle's status
+    as: field.*
+    record: { name: BSA100TRNS }
+    patch: { status: "vehicle_status:f992794" }
+    expect: allowed
+
+  - name: technicians and drivers can't change other vehicle details
+    as: field.*
+    record: { name: BSA100TRNS }
+    patch: { color: Pink }
+    expect: { refused: "except their status" }
+
+  - name: drivers can't add vehicles
+    as: field.driver
+    insert: { name: ZZ-NEW }
+    expect: refused
+
+  # Security review of chunk 02: a limited manager whose group ids are missing sees nothing.
+  - name: a limited manager without resolvable groups sees no vehicles
+    as: limits.broken_manager
+    list: { count: 0 }
+
+  - name: a limited manager without resolvable groups sees no meter readings
+    as: limits.broken_manager
+    table: meter_entry
+    list: { count: 0 }

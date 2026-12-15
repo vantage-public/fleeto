@@ -1,0 +1,17 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# Imports issues from Fleetio (incremental unless full) with their assignees and labels, after
+# the priorities and the faults (an issue links its fault), then the comments. See
+# action/import_area.yaml.
+kind: script
+label: Import issues
+icon: Download
+params:
+  full: { type: bool, required: false, label: Full re-import }
+body: |
+  if !(session.is_desktop() || session.role == "admin") { fail("Only an admin can import from Fleetio"); }
+  let full = args.full == true;
+  let before = [actions.import_area(#{ area: "issue_priorities" }), actions.import_area(#{ area: "faults", full: full })];
+  let r = actions.import_area(#{ area: "issues", full: full });
+  r.before = before;
+  r.after = [actions.import_area(#{ area: "comments", full: full })];
+  r

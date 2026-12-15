@@ -1,0 +1,30 @@
+# yaml-language-server: $schema=./page-schema-1.json
+# Charging History (admin): electric vehicles' charges. Writes go through save_charging_entry
+# (the web form); the Fleetio import of charging is postponed (Q-04-6).
+title: Charging History
+body:
+  - kind: binder
+    name: charging_entries
+    observe: charging_entry
+    params:
+      allow_add: false
+      allow_edit: false
+      default_sort: { column: started_at, direction: desc }
+      filter: [vehicle, vendor, is_personal, ">=started_at", "<=started_at"]
+      columns:
+        started_at: { label: Started, pin: true }
+        ended_at: { label: Ended }
+        duration_min: { label: Minutes }
+        vehicle.name: { label: Vehicle }
+        vendor.name: { label: Vendor }
+        meter: { label: Meter }
+        usage: { label: Usage }
+        energy_kwh: { label: kWh }
+        price_per_kwh: { label: € / kWh }
+        energy_cost: { label: Energy cost }
+        fees: { label: Fees }
+        total: { label: Total }
+        economy: { label: kWh/100 km }
+        cost_per_usage: { label: € / km }
+        economy_note: { label: No economy because }
+        is_personal: { label: Personal }

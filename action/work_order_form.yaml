@@ -1,0 +1,26 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# The desktop "Add work order" dialog: the header and one service task with labour and a part;
+# its values go to save_work_order. More lines, and editing lines, are on the web work order form.
+kind: form
+dialog:
+  title: Work order
+  description: Labour without a rate takes the technician's hourly rate. Discount and tax are percentages.
+  confirm_label: Save work order
+form:
+  table: work_order
+  fields:
+    - { name: vehicle, widget: dropdown, references: vehicle }
+    - { name: repair_priority, type: string, label: Repair priority, required: false }
+    - { name: assigned_to, widget: dropdown, references: contact, label: Assigned to, required: false }
+    - { name: vendor, widget: dropdown, references: vendor, required: false }
+    - { name: started_at, type: string, label: "Actual start (YYYY-MM-DD HH:MM)", required: false }
+    - { name: start_meter, type: float, label: Start odometer, required: false }
+    - { name: description, type: string, multiline: true, required: false }
+    - { name: discount_value, type: float, label: Discount %, required: false }
+    - { name: tax_value, type: float, label: Tax (VAT) %, required: false }
+    - { name: service_task, widget: dropdown, references: service_task, label: Service task, required: false }
+    - { name: technician, widget: dropdown, references: contact, label: Technician, required: false }
+    - { name: hours, type: float, label: Labour hours, required: false }
+    - { name: rate, type: float, label: Hourly rate, required: false }
+    - { name: part, type: string, label: Part, required: false }
+    - { name: part_cost, type: float, label: Part cost, required: false }

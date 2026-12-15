@@ -1,0 +1,79 @@
+# yaml-language-server: $schema=./table-schema-1.json
+# What each vehicle cost per month: fuel, charging, expenses (service comes with chunk 06), the
+# km driven and the cost per km. Distance follows the one rule of chunk 13 (notes/common.md,
+# "Distance"): from the last primary reading before the month (else the first in it) to the
+# last reading in it, so monthly distances add up to any period's.
+# Args (all optional): from, to (YYYY-MM-DD; months whose first day is in the range; default
+# the last 24 months), group (that group and its subgroups), vehicle. `vehicle` stays in the
+# grain so the role rule narrows the rows for a group-limited manager.
+datasource: fleeto
+title: Vehicle cost per month
+columns:
+  id: { type: string, flags: [id] }
+  vehicle: { type: string, references: { table: vehicle, kind: has_one, name: vehicle } }
+  vehicle_name: { type: string, label: Vehicle, flags: [title] }
+  month: { type: date, label: Month, date_precision: month }
+  fuel_cost: { type: float, label: Fuel, unit: { currency: "€" } }
+  charging_cost: { type: float, label: Charging, unit: { currency: "€" } }
+  expense_cost: { type: float, label: Expenses, unit: { currency: "€" } }
+  service_cost: { type: float, label: Service, unit: { currency: "€" } }
+  total_cost: { type: float, label: Total, unit: { currency: "€" } }
+  distance: { type: float, label: Distance }
+  cost_per_km: { type: float, label: Cost per km, unit: { currency: "€" } }
+surreal:
+  rhai: |
+    let pad = |n| if n < 10 { `0${n}` } else { `${n}` };
+    let from = args.get("from") ?? "";
+    let to = args.get("to") ?? "";
+    let list = "";
+    if from == "" || to == "" {
+      // no range: the last 24 months up to this one, computed by the database's clock
+      // $k counts months from year 0 (year * 12 + month - 1)
+      let at = |k| `<datetime> string::concat(<string> <int> math::floor(<float> ${k} / 12), '-', string::slice(string::concat('0', <string> (${k} % 12 + 1)), -2), '-01T00:00:00Z')`;
+      let k = "(time::year(time::now()) * 12 + time::month(time::now()) - 24 + $i)";
+      list = `array::range(0, 24).map(|$i| { s: ${at.call(k)}, e: ${at.call("(" + k + " + 1)")} })`;
+    } else {
+      let fy = parse_int(from.sub_string(0, 4));
+      let fm = parse_int(from.sub_string(5, 2));
+      if parse_int(from.sub_string(8, 2)) > 1 { fm += 1; if fm > 12 { fm = 1; fy += 1; } }
+      let ty = parse_int(to.sub_string(0, 4));
+      let tm = parse_int(to.sub_string(5, 2));
+      let months = [];
+      let i = fy * 12 + (fm - 1);
+      let last = ty * 12 + (tm - 1);
+      while i <= last && months.len() < 120 {
+        let n = i + 1;
+        months.push(`{ s: d'${i / 12}-${pad.call(i % 12 + 1)}-01T00:00:00Z', e: d'${n / 12}-${pad.call(n % 12 + 1)}-01T00:00:00Z' }`);
+        i += 1;
+      }
+      if months.len() == 0 { months.push("{ s: d'2000-01-01T00:00:00Z', e: d'2000-01-01T00:00:00Z' }"); }
+      list = "[" + months.reduce(|acc, x| if acc == () { x } else { acc + ", " + x }) + "]";
+    }
+    let group = args.get("group") ?? "";
+    let vehicle = args.get("vehicle") ?? "";
+    let reading = "SELECT VALUE ⟨value⟩ FROM meter_entry WHERE vehicle = $parent.vehicle AND void = false AND is_secondary = false";
+    let grid = surreal::select()
+      .from(surreal::expr(`array::flatten((SELECT VALUE ${list}.map(|$m| { vehicle: id, vehicle_name: name, month: $m.s, until: $m.e }) FROM vehicle WHERE ({} = '' OR <string> id = {}) AND ({} = '' OR <string> group = {} OR string::starts_with(group.path ?? '', ((SELECT VALUE path FROM vehicle_group WHERE <string> id = {})[0] ?? '~') + ' / '))))`,
+        [vehicle, vehicle, group, group, group]))
+      .field("vehicle").field("vehicle_name").field("month")
+      .expression(surreal::expr("math::sum((SELECT VALUE total FROM fuel_entry WHERE vehicle = $parent.vehicle AND date >= $parent.month AND date < $parent.until)) ?? 0").alias("fuel_cost"))
+      .expression(surreal::expr("math::sum((SELECT VALUE total FROM charging_entry WHERE vehicle = $parent.vehicle AND started_at >= $parent.month AND started_at < $parent.until)) ?? 0").alias("charging_cost"))
+      .expression(surreal::expr("math::sum((SELECT VALUE amount FROM expense_entry WHERE vehicle = $parent.vehicle AND date >= $parent.month AND date < $parent.until)) ?? 0").alias("expense_cost"))
+      // chunk 06: each service entry's total (lib/service.rhai totals(), as service_entry.total)
+      .expression(surreal::expr({
+        let s = "math::sum((SELECT VALUE (labor_cost ?? 0) + (parts_cost ?? 0) FROM service_entry_line WHERE service_entry = $parent.id))";
+        let d = `(IF discount_type = 'fixed' THEN discount_value ?? 0 ELSE math::round(${s} * (discount_value ?? 0)) / 100 END)`;
+        let x = `(IF tax_type = 'fixed' THEN tax_value ?? 0 ELSE math::round((${s} - ${d}) * (tax_value ?? 0)) / 100 END)`;
+        `math::sum((SELECT VALUE ${s} - ${d} + ${x} FROM service_entry WHERE vehicle = $parent.vehicle AND completed_at >= $parent.month AND completed_at < $parent.until)) ?? 0`
+      }).alias("service_cost"))
+      .expression(surreal::expr(`(${reading} AND date >= $parent.month AND date < $parent.until ORDER BY date DESC, ⟨value⟩ DESC LIMIT 1)[0]`).alias("d_end"))
+      .expression(surreal::expr(`(${reading} AND date < $parent.month ORDER BY date DESC, ⟨value⟩ DESC LIMIT 1)[0] ?? (${reading} AND date >= $parent.month AND date < $parent.until ORDER BY date ASC, ⟨value⟩ ASC LIMIT 1)[0]`).alias("d_start"));
+    surreal::select()
+      .from(grid.subquery())
+      .expression(surreal::fx("type::record", [surreal::expr("'vehicle_cost_month'"), surreal::expr("string::concat(<string> vehicle, '|', time::format(month, '%Y-%m'))")]).alias("id"))
+      .field("vehicle").field("vehicle_name").field("month")
+      .field("fuel_cost").field("charging_cost").field("expense_cost").field("service_cost")
+      .expression(surreal::expr("fuel_cost + charging_cost + expense_cost + service_cost").alias("total_cost"))
+      .expression(surreal::expr("IF d_end != NONE AND d_start != NONE THEN d_end - d_start ELSE 0 END").alias("distance"))
+      .expression(surreal::expr("IF d_end != NONE AND d_start != NONE AND d_end - d_start >= 1 THEN (fuel_cost + charging_cost + expense_cost + service_cost) / (d_end - d_start) END").alias("cost_per_km"))
+      .order_by(surreal::ident("vehicle_name"), "asc")

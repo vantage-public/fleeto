@@ -1,0 +1,200 @@
+# Issues (agents/chunks/05-issues/notes/issues.md, faults.md, recalls.md,
+# comments-and-labels.md): numbering, the meter reading and assignees on report; resolve needs a
+# note; resolve / close / reopen move the issue and its linked faults and recall; a resolved or
+# closed issue is read-only until reopened. Overdue, time and km to resolve are expr reads,
+# checked live.
+fixtures: issues
+vars:
+  van: { record: vehicle, id: "vehicle:van" }
+  brake: { record: issue, id: "issue:f21072181" }
+  turbo: { record: fault, id: "fault:f1" }
+  nox: { record: fault, id: "fault:f2" }
+  tires: { record: recall, id: "recall:r1" }
+  alice: { record: contact, id: "contact:alice" }
+  jacob: { record: contact, id: "contact:jacob" }
+  van_readings: { vista: meter_entry, where: { vehicle: $van } }
+  brake_events: { vista: comment, where: { issue: $brake, kind: event } }
+
+scenarios:
+  report:
+    session: { app: fleeto, role: driver, contact_id: $jacob, user_name: "Jacob Silva" }
+    clock: 2026-12-05T09:00:00Z
+    steps:
+      - step: A driver reports smearing wipers from the phone and assigns the technician
+        do:
+          action: save_issue
+          args: { vehicle: "vehicle:van", summary: "Wipers smearing", description: "Leaves streaks in rain", priority: "issue_priority:high", meter: 20100.0, assignees: ["contact:alice"], due_date: "2026-12-10" }
+        assert:
+          # imported issues keep Fleetio's numbers; ones made in Fleeto count from 10001,
+          # so both systems can open issues during the migration
+          - result.number == 10001
+          - table("issue").get(result.issue).status == "open"
+          - table("issue").get(result.issue).reported_by == jacob.id
+          - table("issue").get(result.issue).origin == "manual"
+          - table("issue_assignee").where("issue", result.issue).count() == 1
+          - table("issue_assignee").where("issue", result.issue).first().contact == alice.id
+          - van_readings.where("value", 20100.0).first().issue == result.issue
+          - table("comment").where("issue", result.issue).where("kind", "event").count() == 2
+        what_if: [blank-summary, lower-meter-on-issue]
+
+  blank-summary:
+    steps:
+      - step: The driver saves without a summary
+        do:
+          action: save_issue
+          args: { vehicle: "vehicle:van", summary: "  ", meter: 20100.0 }
+        fails: "Enter a summary"
+
+  lower-meter-on-issue:
+    steps:
+      - step: The driver types an odometer lower than the last reading
+        do:
+          action: save_issue
+          args: { vehicle: "vehicle:van", summary: "Wipers smearing", meter: 19000.0 }
+        fails: "is lower than 20000"
+
+  lifecycle:
+    session: { app: fleeto, role: technician, contact_id: $alice, user_name: "Alice Rolfson" }
+    clock: 2026-12-05T09:00:00Z
+    steps:
+      - step: The technician resolves the brake light issue with a note
+        do: { record: $brake, action: resolve_issue, args: { note: "Replaced the bulb" } }
+        assert:
+          - brake.status == "resolved"
+          - brake.resolution_note == "Replaced the bulb"
+          - brake.resolved_by == alice.id
+          - brake.resolved_at != ()
+          # the latest non-void reading of the vehicle when resolved
+          - brake.resolved_meter == 20000.0
+          - turbo.status == "resolved"
+          - brake_events.count() == 2
+        what_if: [resolve-without-note]
+
+      - step: The driver says the light is out again; the technician reopens it
+        do: { record: $brake, action: reopen_issue }
+        assert:
+          - brake.status == "open"
+          - brake.resolved_at == ()
+          - brake.resolution_note == ()
+          - brake.resolved_by == ()
+          - turbo.status == "pending"
+          - brake_events.count() == 3
+        what_if: [edit-resolved, close-resolved]
+
+      - step: The manager decides it isn't worth fixing and closes it
+        do: { record: $brake, action: close_issue, args: { note: "Vehicle goes to auction" } }
+        assert:
+          - brake.status == "closed"
+          - brake.close_note == "Vehicle goes to auction"
+          - brake.closed_by == alice.id
+          - turbo.status == "ignored"
+        what_if: [close-without-note]
+
+      - step: Reopened once more
+        do: { record: $brake, action: reopen_issue }
+        assert:
+          - brake.status == "open"
+          - brake.closed_at == ()
+          - brake.close_note == ()
+          - turbo.status == "pending"
+
+  resolve-without-note:
+    steps:
+      - step: The technician resolves without saying what was done
+        do: { record: $brake, action: resolve_issue, args: { note: "" } }
+        fails: "Describe what was done to resolve the issue"
+
+  edit-resolved:
+    steps:
+      - step: Someone edits the summary of the resolved issue
+        do: |
+          actions.save_issue(#{ id: brake.id, vehicle: "vehicle:van", summary: "Brake light (left)" })
+        fails: "is resolved. Reopen it to make changes."
+
+  close-resolved:
+    steps:
+      - step: Someone closes the already resolved issue
+        do: { record: $brake, action: close_issue, args: { note: "" } }
+        fails: "is already resolved"
+
+  close-without-note:
+    steps:
+      - step: Closing needs no note
+        do: { record: $brake, action: close_issue }
+        assert:
+          - brake.status == "closed"
+          - brake.close_note == ()
+
+  fault-to-issue:
+    session: { app: fleeto, role: manager, contact_id: $jacob, user_name: "Jacob Silva" }
+    clock: 2026-12-05T09:00:00Z
+    steps:
+      - step: The manager makes an issue from a critical NOx fault
+        do: { record: $nox, action: create_issue_from_fault }
+        assert:
+          - nox.status == "pending"
+          - nox.issue != ()
+          - table("issue").get(nox.issue).summary == "[Fault] NOx Sensor Circuit Range/Performance"
+          - table("issue").get(nox.issue).origin == "fault"
+          - table("issue").get(nox.issue).priority == "issue_priority:high"
+          - table("issue").get(nox.issue).number == 10001
+        what_if: [fault-already-linked]
+
+  fault-already-linked:
+    steps:
+      - step: The fault that already has an issue
+        do: { record: $turbo, action: create_issue_from_fault }
+        fails: "already belongs to issue #29"
+
+  recall-to-issue:
+    session: { app: fleeto, role: manager, contact_id: $jacob, user_name: "Jacob Silva" }
+    clock: 2026-12-05T09:00:00Z
+    steps:
+      - step: The manager turns the tyre recall into an issue
+        do: { record: $tires, action: create_issue_from_recall }
+        assert:
+          - tires.status == "open"
+          - table("issue").get(tires.issue).summary == "[Recall] Steer tires may experience tread separation"
+          - table("issue").get(tires.issue).origin == "recall"
+        what_if: [duplicate-recall]
+
+  duplicate-recall:
+    steps:
+      - step: The same campaign is recorded twice for the van
+        do: |
+          table("recall").insert(#{ vehicle: "vehicle:van", campaign_number: "FL971", summary: "Steer tires", status: "needs_action" })
+        fails: "already has recall FL971"
+
+  comments:
+    session: { app: fleeto, role: driver, contact_id: $jacob, user_name: "Jacob Silva" }
+    clock: 2026-12-05T09:00:00Z
+    steps:
+      - step: The driver comments on the brake light issue
+        do: |
+          table("comment").insert(#{ issue: "issue:f21072181", body: "Still out this morning" })
+        assert:
+          - table("comment").where("issue", "issue:f21072181").where("kind", "comment").count() == 1
+          - table("comment").where("kind", "comment").first().author == jacob.id
+        what_if: [blank-comment, comment-without-record, edit-event]
+
+  blank-comment:
+    steps:
+      - step: An empty comment
+        do: |
+          table("comment").insert(#{ issue: "issue:f21072181", body: "   " })
+        fails: "Write a comment"
+
+  comment-without-record:
+    steps:
+      - step: A comment on no record
+        do: |
+          table("comment").insert(#{ body: "Hello" })
+        fails: "A comment belongs to exactly one record"
+
+  edit-event:
+    steps:
+      - step: Someone rewrites a timeline event
+        as: desktop
+        do: |
+          table("comment").patch("comment:ev1", #{ body: "never happened" })
+        fails: "Timeline events can't be changed"

@@ -1,0 +1,32 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# Ends a recurring expense: deletes this entry and the later entries of its series. Admin and
+# manager. (A single entry is deleted with delete_expense_entry.)
+kind: script
+table: expense_entry
+label: Delete this and later entries
+icon: CalendarDays
+when: 'row.series != ()'
+atomic: true
+# `id`: the entry, when a body calls this with the entry as a map instead of a row
+params:
+  id: { type: string, required: false }
+returns:
+  deleted: { type: int }
+body: |
+  import "fuel" as f;
+  if !(session.is_desktop() || session.role == "admin" || session.role == "manager") {
+    fail("Only an admin or a fleet manager can delete expenses");
+  }
+  let entry = if is_def_var("row") { row } else { table("expense_entry").get(args.id) };
+  if entry == () { fail("That expense entry doesn't exist"); }
+  if entry.series == () || entry.series == "" { fail("This expense isn't part of a recurring series"); }
+  let from = f::day(entry.date);
+  let n = 0;
+  for e in table("expense_entry").where("series", entry.series).list() {
+    if f::day(e.date) >= from {
+      for c in table("comment").where("expense_entry", e.id).list() { table("comment").delete(c.id); }
+      table("expense_entry").delete(e.id);
+      n += 1;
+    }
+  }
+  #{ deleted: n }

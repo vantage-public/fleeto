@@ -1,0 +1,180 @@
+# Renewals (agents/chunks/08-renewals/notes/renewals.md): one `renewal` table for vehicle and
+# contact renewals. The hook stores due_soon_date; the status is an `expr:`, so the `status`
+# scenario calls lib/reminder.rhai status(r, meter) as service_reminder.yaml does. `renew` rolls
+# the due date forward, writes a timeline event and can book the cost as an expense; the notice
+# scan reuses lib/notify.rhai. Dates are compared through to_string().
+fixtures: renewals
+vars:
+  truck: { record: vehicle, id: "vehicle:truck" }
+  van: { record: vehicle, id: "vehicle:van" }
+  jacob: { record: contact, id: "contact:jacob" }
+  mira: { record: contact, id: "contact:mira" }
+  admin: { record: contact, id: "contact:admin" }
+  truck_ins: { record: renewal, id: "renewal:truck_ins" }
+  van_emission: { record: renewal, id: "renewal:van_emission" }
+  jacob_medical: { record: renewal, id: "renewal:jacob_medical" }
+  van_renewals: { vista: renewal, where: { vehicle: $van } }
+  medical_notices: { vista: notification, where: { renewal: $jacob_medical, kind: renewal_overdue } }
+
+scenarios:
+  add:
+    session: { app: fleeto, role: manager, contact_id: $mira, user_name: "Mira Berzina" }
+    clock: 2026-12-15T09:00:00Z
+    steps:
+      - step: The manager adds the van's insurance, due 1 March, warned 3 weeks before
+        do: |
+          table("renewal").insert(#{ renewal_type: "renewal_type:insurance", vehicle: "vehicle:van",
+            next_due_date: "2027-03-01" });
+        assert:
+          - van_renewals.where("renewal_type", "renewal_type:insurance").first().due_soon == 3
+          - van_renewals.where("renewal_type", "renewal_type:insurance").first().due_soon_unit == "weeks"
+          - van_renewals.where("renewal_type", "renewal_type:insurance").first().due_soon_date.to_string().starts_with("2027-02-08")
+          - van_renewals.where("renewal_type", "renewal_type:insurance").first().active == true
+        what_if: [wrong-subject, no-subject, duplicate-renewal, no-due-date]
+      - step: She moves the due date by hand; the warning date follows
+        do: |
+          let r = van_renewals.where("renewal_type", "renewal_type:insurance").first();
+          table("renewal").patch(r.id, #{ next_due_date: "2027-04-01", due_soon: 1, due_soon_unit: "months" });
+        assert:
+          - van_renewals.where("renewal_type", "renewal_type:insurance").first().due_soon_date.to_string().starts_with("2027-03-01")
+
+  wrong-subject:
+    steps:
+      - step: A vehicle renewal type is given a contact
+        do: |
+          table("renewal").insert(#{ renewal_type: "renewal_type:insurance", contact: "contact:jacob", next_due_date: "2027-03-01" });
+        fails: "Insurance is a vehicle renewal: pick a vehicle"
+
+  no-subject:
+    steps:
+      - step: A medical card renewal with nobody on it
+        do: |
+          table("renewal").insert(#{ renewal_type: "renewal_type:medical", next_due_date: "2027-03-01" });
+        fails: "Medical Card is a contact renewal: pick a contact"
+
+  duplicate-renewal:
+    steps:
+      - step: The truck gets a second insurance renewal
+        do: |
+          table("renewal").insert(#{ renewal_type: "renewal_type:insurance", vehicle: "vehicle:truck", next_due_date: "2027-03-01" });
+        fails: "TRUCK-01 already has an Insurance renewal"
+
+  no-due-date:
+    steps:
+      - step: The due date is left empty
+        do: |
+          table("renewal").insert(#{ renewal_type: "renewal_type:emission", vehicle: "vehicle:truck" });
+        fails: "Pick a due date"
+
+  status:
+    session: desktop
+    clock: 2026-12-15T09:00:00Z
+    steps:
+      - step: On 15 December
+        do: |
+          import "reminder" as r;
+          #{
+            ins: r::status(truck_ins, ()),
+            reg: r::status(table("renewal").get("renewal:truck_reg"), ()),
+            medical: r::status(jacob_medical, ()),
+            emission: r::status(van_emission, ())
+          }
+        assert:
+          # due 29 Dec, warned from 8 Dec
+          - result.ins == "due_soon"
+          - result.reg == "ok"
+          # due 10 Dec
+          - result.medical == "overdue"
+          # switched off: never overdue
+          - result.emission == "inactive"
+
+  renew:
+    session: { app: fleeto, role: manager, contact_id: $mira, user_name: "Mira Berzina" }
+    clock: 2026-12-15T09:00:00Z
+    steps:
+      - step: The truck's insurance is renewed today for a year, costing 1,240 EUR
+        do:
+          record: "renewal:truck_ins"
+          action: renew
+          args: { renewed_on: "2026-12-15", next_due_date: "2027-12-29", cost: 1240.0, note: "Policy 77-1234" }
+        assert:
+          - truck_ins.next_due_date.to_string().starts_with("2027-12-29")
+          - truck_ins.due_soon_date.to_string().starts_with("2027-12-08")
+          - truck_ins.last_renewed_on.to_string().starts_with("2026-12-15")
+          - truck_ins.notified_status == ()
+          - result.next_due_date.starts_with("2027-12-29")
+          # the cost is an expense of the truck, of the type's expense type
+          - table("expense_entry").where("vehicle", truck.id).count() == 1
+          - table("expense_entry").where("vehicle", truck.id).first().amount == 1240.0
+          - table("expense_entry").where("vehicle", truck.id).first().expense_type == "expense_type:insurance"
+          - table("expense_entry").where("vehicle", truck.id).first().date.to_string().starts_with("2026-12-15")
+          - result.expense == table("expense_entry").where("vehicle", truck.id).first().id
+          # the renewal's history is its timeline
+          - table("comment").where("renewal", truck_ins.id).where("kind", "event").count() == 1
+          - table("comment").where("renewal", truck_ins.id).first().body.contains("29 Dec 2027")
+          - table("comment").where("renewal", truck_ins.id).first().body.contains("29 Dec 2026")
+        what_if: [renew-backwards, renew-without-date, renew-switched-off, cost-without-expense-type, cost-on-contact]
+      - step: Jacob's medical card is renewed without a cost; no expense
+        do:
+          record: "renewal:jacob_medical"
+          action: renew
+          args: { renewed_on: "2026-12-15", next_due_date: "2028-12-15" }
+        assert:
+          - jacob_medical.next_due_date.to_string().starts_with("2028-12-15")
+          - table("expense_entry").count() == 1
+          - result.expense == ()
+
+  renew-backwards:
+    steps:
+      - step: The next due date is before the renewal date
+        do: { record: "renewal:truck_ins", action: renew, args: { renewed_on: "2026-12-15", next_due_date: "2026-12-01" } }
+        fails: "The next due date must be after the renewal date"
+
+  renew-without-date:
+    steps:
+      - step: No next due date
+        do: { record: "renewal:truck_ins", action: renew, args: { renewed_on: "2026-12-15" } }
+        fails: "Pick the next due date"
+
+  renew-switched-off:
+    steps:
+      - step: The van's emission test renewal is switched off
+        do: { record: "renewal:van_emission", action: renew, args: { renewed_on: "2026-12-15", next_due_date: "2028-12-15" } }
+        fails: "This renewal is switched off"
+
+  cost-without-expense-type:
+    steps:
+      - step: The emission test type has no expense type, so its cost can't be booked
+        do: |
+          table("renewal").patch("renewal:van_emission", #{ active: true });
+          actions.renew(table("renewal").get("renewal:van_emission"), #{ renewed_on: "2026-12-15", next_due_date: "2028-11-07", cost: 80.0 })
+        fails: "Set an expense type on Emission Test to book its cost"
+
+  cost-on-contact:
+    steps:
+      - step: A cost on a contact renewal
+        do: { record: "renewal:jacob_medical", action: renew, args: { renewed_on: "2026-12-15", next_due_date: "2028-12-15", cost: 60.0 } }
+        fails: "Costs are booked for vehicle renewals only"
+
+  notices:
+    session: desktop
+    clock: 2026-12-15T07:00:00Z
+    steps:
+      - step: The morning scan reaches Jacob's overdue medical card
+        do: { record: "renewal:jacob_medical", action: notify_renewal }
+        assert:
+          # the admin, the manager (no group) and Jacob himself
+          - medical_notices.count() == 3
+          - medical_notices.where("recipient", jacob.id).count() == 1
+          - medical_notices.first().title == "Medical Card overdue for Jacob Silva"
+          - jacob_medical.notified_status == "overdue"
+      - step: Again the same day: nothing new
+        clock: +1h
+        do: { record: "renewal:jacob_medical", action: notify_renewal }
+        assert:
+          - medical_notices.count() == 3
+      - step: The truck's insurance is due soon; vehicle renewals go to the admin and the manager
+        do: { record: "renewal:truck_ins", action: notify_renewal }
+        assert:
+          - table("notification").where("renewal", truck_ins.id).where("kind", "renewal_due_soon").count() == 2
+          - table("notification").where("renewal", truck_ins.id).first().title == "Insurance due soon on TRUCK-01"

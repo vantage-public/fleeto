@@ -1,0 +1,35 @@
+# yaml-language-server: $schema=./table-schema-1.json
+# Read-only, straight from the Fleetio API (import source only). `polygon_coordinates` comes
+# through as JSON text. Conditions: updated_after (ISO time).
+datasource: fleetio
+title: Fleetio place
+columns:
+  id: { type: int, flags: [id] }
+  name: { type: string, flags: [title, searchable] }
+  description: { type: string }
+  address: { type: string }
+  latitude: { type: float }
+  longitude: { type: float }
+  radius_in_meters: { type: int }
+  polygon: { type: string }
+  created_at: { type: string }
+  updated_at: { type: string }
+  updated_after: { type: string }
+cmd:
+  rhai: |
+    let params = [];
+    for c in conditions {
+      if c.field == "updated_after" && c.value != () { params += [`filter[updated_at][gt]=${c.value}`]; }
+    }
+    let out = run(["list", "places"] + params);
+    if out.exit_code != 0 { throw out.stderr; }
+    let rows = parse_json(out.stdout);
+    for i in 0..rows.len() {
+      let p = rows[i].polygon_coordinates;
+      rows[i].polygon = if p == () { () } else { to_json(p) };
+      for k in ["latitude", "longitude"] {
+        let v = rows[i][k];
+        if type_of(v) == "string" { rows[i][k] = parse_float(v); }
+      }
+    }
+    rows

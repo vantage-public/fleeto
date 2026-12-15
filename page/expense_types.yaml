@@ -1,0 +1,14 @@
+# yaml-language-server: $schema=./page-schema-1.json
+title: Expense Types
+body:
+  - kind: binder
+    name: expense_types
+    observe: expense_type
+    params:
+      default_sort: { column: name, direction: asc }
+      columns:
+        name: { label: Name, pin: true, width: 260 }
+        source:
+          label: Source
+          labels: { fleeto: Fleeto, fleetio: Fleetio }
+          color: { muted: [fleetio] }

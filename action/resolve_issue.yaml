@@ -1,0 +1,33 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# Resolves an open issue with a note of what was done: who, when, the vehicle's meter then, a
+# timeline event; its faults become resolved and its recall resolved. Admin, manager and
+# technician. (Chunk 06 resolves through a work order with the same fields.)
+kind: script
+table: issue
+label: Resolve with note
+icon: CircleCheck
+when: 'row.status == "open"'
+atomic: true
+params:
+  # the issue, when a desktop body passes it in args after its form
+  id: { type: string, required: false }
+  note: { type: string, required: false, label: What was done }
+returns:
+  issue: { type: string }
+body: |
+  import "issue" as i;
+  if !(session.is_desktop() || ["admin", "manager", "technician"].contains(session.role)) {
+    fail(`Your role (${session.role}) can't resolve issues`);
+  }
+  let issue = if is_def_var("row") { row } else { table("issue").get(args.id) };
+  if issue == () { fail("That issue doesn't exist"); }
+  if issue.status != "open" { fail(`Issue #${issue.number} is already ${issue.status}`); }
+  if i::blank(args.note) { fail("Describe what was done to resolve the issue"); }
+  let who = i::actor(session);
+  // chunk 06: the same step a completed work order or service entry runs (lib/issue.rhai);
+  // chunk 07: it tells the reporter and assignees.
+  let t = #{ issues: table("issue"), comments: table("comment"), faults: table("fault"), recalls: table("recall"),
+             readings: table("meter_entry"), notifications: table("notification"), contacts: table("contact"),
+             assignees: table("issue_assignee") };
+  i::resolve(t, issue, #{ note: args.note, event: `resolved this issue: ${args.note}`, when: now(), meter: (), who: who });
+  #{ issue: issue.id.to_string() }

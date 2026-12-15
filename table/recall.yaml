@@ -1,0 +1,42 @@
+# yaml-language-server: $schema=./table-schema-1.json
+# A manufacturer's recall campaign for one vehicle, recorded by the fleet manager from the
+# letter or the dealer (no EU feed by VIN, Q-05-7). One row per vehicle and campaign. Issue
+# actions move its status. agents/chunks/05-issues/notes/recalls.md
+datasource: fleeto
+title: Recall
+columns:
+  id: { type: string, flags: [id] }
+  vehicle: { type: string, flags: [mandatory], references: { table: vehicle, kind: has_one, name: vehicle } }
+  vehicle.name: { type: string, label: Vehicle }
+  vehicle.group: { type: string, label: Group id }
+  campaign_number: { type: string, label: Campaign number, flags: [mandatory, searchable] }
+  authority_number: { type: string, label: Authority number, flags: [searchable] }
+  issued_at: { type: date, label: Issued }
+  component: { type: string }
+  summary: { type: string, flags: [mandatory, title, searchable] }
+  consequence: { type: string }
+  remedy: { type: string }
+  status: { type: string, enum: [needs_action, open, resolved, acknowledged], default: needs_action }
+  issue: { type: string, references: { table: issue, kind: has_one, name: issue } }
+  issue.number: { type: int, label: Issue }
+  source: { type: string, enum: [fleeto, fleetio], default: fleeto }
+  fleetio_id: { type: int, label: Fleetio ID }
+  fleetio_synced_at: { type: timestamp, label: Synced from Fleetio, time_precision: minutes }
+  created_at: { type: timestamp, label: Created, time_precision: minutes }
+  updated_at: { type: timestamp, label: Updated, time_precision: minutes }
+hook:
+  normalise: |
+    import "stamp" as s;
+    if record.status == () || record.status == "" { record.status = "needs_action"; }
+    s::stamp(record, op, now())
+  validate: |
+    import "stamp" as s;
+    if record.summary == () || record.summary == "" { throw "Enter the recall's summary"; }
+    let me = if op == "insert" { "" } else { s::bare(stored.id) };
+    for r in table("recall").where("vehicle", record.vehicle).where("campaign_number", record.campaign_number).list() {
+      if s::bare(r.id) != me {
+        let v = table("vehicle").get(record.vehicle.to_string());
+        let name = if v == () { "This vehicle" } else { v.name };
+        throw `${name} already has recall ${record.campaign_number}`;
+      }
+    }

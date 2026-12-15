@@ -1,0 +1,36 @@
+# yaml-language-server: $schema=./page-schema-1.json
+# Service Tasks (admin): Fleetio's standard catalogue plus the company's own. Archive a task in
+# use instead of deleting it.
+title: Service Tasks
+body:
+  - kind: binder
+    name: service_tasks
+    observe: service_task
+    params:
+      default_sort: { column: name, direction: asc }
+      filter: [category, is_standard, is_archived, source]
+      columns:
+        name: { label: Name, pin: true, width: 260 }
+        category.name: { label: Category }
+        vmrs_system.name: { label: VMRS system }
+        vmrs_reason.name: { label: Reason for repair }
+        is_standard:
+          label: Kind
+          labels: { "true": Standard, "false": Custom }
+          color: { muted: ["true"], blue: ["false"] }
+        archived_at: { label: Archived }
+      toolbar:
+        - import_service_tasks
+      row_actions:
+        - label: Archive
+          icon: Archive
+          when: 'row.archived_at == ()'
+          action: |
+            actions.save_service_task(#{ id: row.id, archived: true });
+            toast("Service task archived");
+        - label: Restore
+          icon: Archive
+          when: 'row.archived_at != ()'
+          action: |
+            actions.save_service_task(#{ id: row.id, archived: false });
+            toast("Service task restored");

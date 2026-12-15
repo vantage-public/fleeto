@@ -1,0 +1,20 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# Ends a reminder's snooze now. Admin, manager and technician.
+kind: script
+table: service_reminder
+label: Unsnooze
+icon: AlarmClock
+when: 'row.snooze_until != ()'
+params:
+  id: { type: string, required: false }
+returns:
+  reminder: { type: string }
+body: |
+  import "service" as sv;
+  if !(session.is_desktop() || ["admin", "manager", "technician"].contains(session.role)) {
+    fail(`Your role (${session.role}) can't snooze reminders`);
+  }
+  let r = if is_def_var("row") { row } else { sv::find(table("service_reminder"), args.id) };
+  if r == () { fail("That reminder doesn't exist"); }
+  table("service_reminder").patch(r.id, #{ snooze_until: () });
+  #{ reminder: r.id.to_string() }

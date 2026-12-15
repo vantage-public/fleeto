@@ -1,0 +1,229 @@
+// Faults (from telematics; tabs All / Open / Pending / Resolved / Ignored) and Recalls (recorded
+// by hand; tabs Needs action / Open / Resolved / Acknowledged), each with "Create issue" and the
+// status actions the server offers this person.
+import { useState } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router";
+import { observer, useAction, useWindow } from "@vantage-ui/client/react";
+import { useDb } from "@/data";
+import { date, dateTime } from "@/lib/format";
+import { fullId } from "@/lib/fuel";
+import type { Faults, Recalls } from "@/vantage.gen";
+import { Empty, ErrorNote, Loading, PageHeader } from "@/components/fleet";
+import { Badge } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+
+const FAULT_TONE: Record<string, "danger" | "warning" | "success" | "neutral"> = { open: "danger", pending: "warning", resolved: "success", ignored: "neutral" };
+const RECALL: Record<string, { label: string; tone: "danger" | "warning" | "success" | "neutral" }> = {
+  needs_action: { label: "Needs action", tone: "danger" },
+  open: { label: "Open", tone: "warning" },
+  resolved: { label: "Resolved", tone: "success" },
+  acknowledged: { label: "Acknowledged", tone: "neutral" },
+};
+const cap = (s: string | null | undefined) => (s ? s[0]!.toUpperCase() + s.slice(1) : "—");
+
+function useTab(values: string[], fallback: string) {
+  const [params, setParams] = useSearchParams();
+  const t = params.get("tab") ?? fallback;
+  const tab = values.includes(t) ? t : fallback;
+  return [tab, (v: string) => setParams(v === fallback ? {} : { tab: v }, { replace: true })] as const;
+}
+
+const FaultRowActions = observer(({ f }: { f: Faults }) => {
+  const navigate = useNavigate();
+  const create = useAction(() => f.create_issue_from_fault());
+  const ignore = useAction(() => f.set_fault_status({ status: f.status === "open" ? "ignored" : "open" }));
+  const [err, setErr] = useState<string | null>(null);
+  return (
+    <span className="inline-flex flex-wrap items-center justify-end gap-2">
+      {f.$actions.includes("create_issue_from_fault") && f.issue.id == null && (
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={create.pending}
+          onClick={async () => {
+            const r = await create.run();
+            if (!r.ok) return setErr(r.error.message);
+            const id = (r.value as unknown as { issue?: string } | null)?.issue;
+            if (id) navigate(`/issues/${encodeURIComponent(fullId("issue", id))}`);
+          }}
+        >
+          Create issue
+        </Button>
+      )}
+      {f.$actions.includes("set_fault_status") && f.status !== "pending" && (
+        <Button size="sm" variant="ghost" disabled={ignore.pending} onClick={async () => { const r = await ignore.run(); setErr(r.ok ? null : r.error.message); }}>
+          {f.status === "open" ? "Ignore" : "Open again"}
+        </Button>
+      )}
+      {err && <span className="text-xs text-red-700">{err}</span>}
+    </span>
+  );
+});
+
+export const FaultList = observer(() => {
+  const db = useDb();
+  const [tab, setTab] = useTab(["all", "open", "pending", "resolved", "ignored"], "open");
+  const page = useWindow(db.faults.where(tab === "all" ? {} : { status: tab }).sort("last_occurred_at", "desc"), 0, 300);
+  const rows = page.items.flatMap((f) => (f ? [f] : []));
+  return (
+    <div>
+      <PageHeader title="Faults" />
+      <div className="px-4 pb-3 md:px-6">
+        <Tabs value={tab} onValueChange={setTab}>
+          <TabsList>
+            {["all", "open", "pending", "resolved", "ignored"].map((t) => (
+              <TabsTrigger key={t} value={t}>
+                {cap(t)}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </Tabs>
+      </div>
+      <div className="border-y border-border bg-card md:mx-6 md:rounded-lg md:border">
+        {page.error ? (
+          <ErrorNote message={page.error} />
+        ) : !page.settled && rows.length === 0 ? (
+          <Loading label="Loading faults…" />
+        ) : rows.length === 0 ? (
+          <Empty>No faults here. Faults come from the vehicles' telematics devices.</Empty>
+        ) : (
+          <Table>
+            <THead>
+              <TR>
+                <TH>Vehicle</TH>
+                <TH>Code</TH>
+                <TH>Name</TH>
+                <TH className="hidden lg:table-cell">Description</TH>
+                <TH>Last occurred</TH>
+                <TH>Status</TH>
+                <TH>Issue</TH>
+                <TH />
+              </TR>
+            </THead>
+            <TBody>
+              {rows.map((f) => (
+                <TR key={f.id}>
+                  <TD>
+                    {f.vehicle.id ? (
+                      <Link className="font-medium text-brand hover:underline" to={`/vehicles/${encodeURIComponent(f.vehicle.id)}`}>
+                        {f["vehicle.name"]}
+                      </Link>
+                    ) : "—"}
+                  </TD>
+                  <TD className="font-mono text-xs whitespace-nowrap">
+                    {f.code}
+                    {f.is_critical && (
+                      <Badge tone="danger" className="ml-1">
+                        Critical
+                      </Badge>
+                    )}
+                  </TD>
+                  <TD className="max-w-56 truncate" title={f.name ?? undefined}>{f.name}</TD>
+                  <TD className="hidden max-w-72 truncate lg:table-cell" title={f.description ?? undefined}>{f.description}</TD>
+                  <TD className="whitespace-nowrap">{dateTime(f.last_occurred_at)}</TD>
+                  <TD><Badge tone={FAULT_TONE[f.status ?? ""] ?? "neutral"}>{cap(f.status)}</Badge></TD>
+                  <TD>
+                    {f.issue.id ? (
+                      <Link className="text-brand hover:underline" to={`/issues/${encodeURIComponent(f.issue.id)}`}>#{f["issue.number"]}</Link>
+                    ) : "—"}
+                  </TD>
+                  <TD className="text-right"><FaultRowActions f={f} /></TD>
+                </TR>
+              ))}
+            </TBody>
+          </Table>
+        )}
+      </div>
+    </div>
+  );
+});
+
+const RecallRowActions = observer(({ r }: { r: Recalls }) => {
+  const navigate = useNavigate();
+  const create = useAction(() => r.create_issue_from_recall());
+  const ack = useAction(() => r.acknowledge_recall());
+  const [err, setErr] = useState<string | null>(null);
+  return (
+    <span className="inline-flex flex-wrap items-center justify-end gap-2">
+      {r.$actions.includes("create_issue_from_recall") && (
+        <Button size="sm" variant="outline" disabled={create.pending} onClick={async () => {
+          const out = await create.run();
+          if (!out.ok) return setErr(out.error.message);
+          const id = (out.value as unknown as { issue?: string } | null)?.issue;
+          if (id) navigate(`/issues/${encodeURIComponent(fullId("issue", id))}`);
+        }}>
+          Create issue
+        </Button>
+      )}
+      {r.$actions.includes("acknowledge_recall") && (
+        <Button size="sm" variant="ghost" disabled={ack.pending} onClick={async () => { const out = await ack.run(); setErr(out.ok ? null : out.error.message); }}>
+          Acknowledge
+        </Button>
+      )}
+      {err && <span className="text-xs text-red-700">{err}</span>}
+    </span>
+  );
+});
+
+export const RecallList = observer(() => {
+  const db = useDb();
+  const [tab, setTab] = useTab(["all", "needs_action", "open", "resolved", "acknowledged"], "needs_action");
+  const page = useWindow(db.recalls.where(tab === "all" ? {} : { status: tab }).sort("issued_at", "desc"), 0, 300);
+  const rows = page.items.flatMap((r) => (r ? [r] : []));
+  return (
+    <div>
+      <PageHeader title="Recalls" />
+      <div className="px-4 pb-3 md:px-6">
+        <Tabs value={tab} onValueChange={setTab}>
+          <TabsList>
+            <TabsTrigger value="all">All</TabsTrigger>
+            {Object.entries(RECALL).map(([k, v]) => (
+              <TabsTrigger key={k} value={k}>{v.label}</TabsTrigger>
+            ))}
+          </TabsList>
+        </Tabs>
+        <p className="pt-2 text-xs text-muted-foreground">
+          Recalls are recorded from the manufacturer's letter or the dealer (on the desktop); there is no EU recall feed by VIN.
+        </p>
+      </div>
+      <div className="border-y border-border bg-card md:mx-6 md:rounded-lg md:border">
+        {page.error ? (
+          <ErrorNote message={page.error} />
+        ) : !page.settled && rows.length === 0 ? (
+          <Loading label="Loading recalls…" />
+        ) : rows.length === 0 ? (
+          <Empty>No recalls here.</Empty>
+        ) : (
+          <Table>
+            <THead>
+              <TR>
+                <TH>Vehicle</TH>
+                <TH>Issued</TH>
+                <TH>Summary</TH>
+                <TH>Status</TH>
+                <TH>Issue</TH>
+                <TH>Campaign</TH>
+                <TH />
+              </TR>
+            </THead>
+            <TBody>
+              {rows.map((r) => (
+                <TR key={r.id}>
+                  <TD className="font-medium">{r["vehicle.name"]}</TD>
+                  <TD className="whitespace-nowrap">{date(r.issued_at)}</TD>
+                  <TD className="max-w-80 truncate" title={r.summary ?? undefined}>{r.summary}</TD>
+                  <TD><Badge tone={RECALL[r.status ?? ""]?.tone ?? "neutral"}>{RECALL[r.status ?? ""]?.label ?? r.status}</Badge></TD>
+                  <TD>{r.issue.id ? <Link className="text-brand hover:underline" to={`/issues/${encodeURIComponent(r.issue.id)}`}>#{r["issue.number"]}</Link> : "—"}</TD>
+                  <TD className="text-xs whitespace-nowrap">{r.campaign_number}{r.authority_number ? ` · ${r.authority_number}` : ""}</TD>
+                  <TD className="text-right"><RecallRowActions r={r} /></TD>
+                </TR>
+              ))}
+            </TBody>
+          </Table>
+        )}
+      </div>
+    </div>
+  );
+});

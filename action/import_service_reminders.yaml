@@ -1,0 +1,11 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# Imports Fleetio's service reminders (after vehicles and service tasks). Their base is taken
+# back from Fleetio's own due points, so the due dates match. See action/import_area.yaml.
+kind: script
+label: Import service reminders
+icon: Download
+params:
+  full: { type: bool, required: false, label: Full re-import }
+body: |
+  if !(session.is_desktop() || session.role == "admin") { fail("Only an admin can import from Fleetio"); }
+  actions.import_area(#{ area: "service_reminders", full: args.full == true })

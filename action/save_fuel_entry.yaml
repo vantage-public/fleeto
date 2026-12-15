@@ -1,0 +1,92 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# Adds a fuel entry, or edits one when `id` is given (web form, desktop form). Any two of litres,
+# price per litre and total give the third. The odometer is written as the entry's meter
+# reading through 01's reading rule (a lower reading is refused), then the vehicle's economy is
+# recalculated (lib/fuel.rhai). Admin, manager and driver add; a driver changes only their own
+# entries from the last 24 hours (the role rule). agents/chunks/04-fuel-expenses/notes/fuel-entries.md
+kind: script
+label: Save fuel entry
+icon: Fuel
+atomic: true
+params:
+  id: { type: string, required: false }
+  vehicle: { type: string, label: Vehicle }
+  date: { type: string, required: false, label: Date }
+  meter: { type: float, required: false, label: Odometer }
+  meter_void: { type: bool, required: false, label: Meter void }
+  volume: { type: float, required: false, label: Litres }
+  price_per_litre: { type: float, required: false, label: Price per litre }
+  total: { type: float, required: false, label: Total }
+  fuel_type: { type: string, required: false, label: Fuel type }
+  vendor: { type: string, required: false, label: Vendor }
+  reference: { type: string, required: false, label: Reference }
+  is_partial: { type: bool, required: false, label: Partial fill-up }
+  is_reset: { type: bool, required: false, label: Reset usage }
+  is_personal: { type: bool, required: false, label: Personal }
+  comment: { type: string, required: false, label: Comment }
+returns:
+  fuel_entry: { type: string }
+body: |
+  import "fuel" as f;
+  import "meter" as m;
+  import "issue" as i;
+  if !(session.is_desktop() || ["admin", "manager", "driver"].contains(session.role)) {
+    fail(`Your role (${session.role}) can't add fuel entries`);
+  }
+  if i::blank(args.vehicle) { fail("Pick a vehicle"); }
+  let v = table("vehicle").get(args.vehicle);
+  if v == () { fail("That vehicle doesn't exist"); }
+  let entries = table("fuel_entry");
+  let editing = !i::blank(args.id);
+  let old = if editing { entries.get(args.id) } else { () };
+  if editing && old == () { fail("That fuel entry doesn't exist"); }
+  if !editing && v.archived_at != () { fail("This vehicle is archived"); }
+  let a = f::complete_amounts(args.volume, args.price_per_litre, args.total);
+  if a.error != "" { fail(a.error); }
+  if a.volume == () || a.volume <= 0.0 { fail("Enter the litres"); }
+  let when = if i::blank(args.date) { now().to_string() } else { args.date };
+  let entry = #{
+    vehicle: v.id, date: when, meter: args.meter, meter_void: args.meter_void == true,
+    volume: a.volume, price_per_litre: a.price, total: a.total,
+    fuel_type: if i::blank(args.fuel_type) { v.fuel_type } else { args.fuel_type },
+    vendor: if i::blank(args.vendor) { () } else { args.vendor },
+    reference: if i::blank(args.reference) { () } else { args.reference },
+    is_partial: args.is_partial == true, is_reset: args.is_reset == true, is_personal: args.is_personal == true,
+  };
+  // The odometer is a meter reading owned by this entry; check it before writing anything.
+  let readings = table("meter_entry");
+  let reading = if editing { readings.where("fuel_entry", old.id).first() } else { () };
+  if args.meter != () {
+    let r = #{ vehicle: v.id, date: f::day(when), value: args.meter.to_float(), is_secondary: false,
+               note: "Fuel entry", source: "fleeto" };
+    r["void"] = args.meter_void == true;
+    let problem = m::reading_problem(readings, r, if reading == () { () } else { reading.id });
+    if problem != "" { fail(problem); }
+  }
+  let id = ();
+  if editing {
+    id = old.id;
+    entries.patch(id, entry);
+  } else {
+    for k in entry.keys() { if entry[k] == () { entry.remove(k); } }
+    if session.contact_id != () && session.contact_id != "" { entry.recorded_by = session.contact_id; }
+    id = entries.insert(entry);
+  }
+  let r = ();
+  if args.meter != () {
+    r = #{ vehicle: v.id, date: f::day(when), value: args.meter.to_float(), is_secondary: false,
+           note: "Fuel entry", fuel_entry: id, source: "fleeto" };
+    r["void"] = args.meter_void == true;
+  }
+  let may_change = session.is_desktop() || session.role == "admin" || session.role == "manager";
+  let problem = f::sync_reading(readings, reading, r, may_change);
+  if problem != "" { fail(problem); }
+  if !i::blank(args.comment) { table("comment").insert(#{ fuel_entry: id, body: args.comment }); }
+  f::recalc_vehicle(entries, v.id, v.meter_unit, false);
+  if editing && old.vehicle.to_string() != v.id.to_string() {
+    let ov = table("vehicle").get(old.vehicle);
+    if ov != () { f::recalc_vehicle(entries, ov.id, ov.meter_unit, false); }
+  }
+  // the vehicle's current meter and averages are computed: touching it updates open screens
+  table("vehicle").patch(v.id, #{ updated_at: now() });
+  #{ fuel_entry: id.to_string() }

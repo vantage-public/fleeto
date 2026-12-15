@@ -1,0 +1,18 @@
+# yaml-language-server: $schema=./table-schema-1.json
+# Link: an issue resolved by a service entry (copied from its work order, or picked when the
+# entry is typed in). The pair is unique in the database.
+datasource: fleeto
+title: Service entry issue
+deny: { actions: [delete_all] }
+columns:
+  id: { type: string, flags: [id] }
+  service_entry: { type: string, label: Service entry, flags: [mandatory], references: { table: service_entry, kind: has_one, name: service_entry } }
+  issue: { type: string, flags: [mandatory], references: { table: issue, kind: has_one, name: issue } }
+  issue.number: { type: int, label: Issue }
+  issue.summary: { type: string, label: Summary, flags: [title] }
+  issue.status: { type: string, label: Issue status }
+  created_at: { type: timestamp, label: Linked, time_precision: minutes }
+hook:
+  normalise: |
+    if record.created_at == () { record.created_at = now(); }
+    record

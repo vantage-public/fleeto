@@ -30,6 +30,23 @@ surreal:
       area.call("fuel_types", "Fuel types", 4, "fuel_type"),
       area.call("vehicles", "Vehicles", 5, "vehicle"),
       area.call("meter_entries", "Meter entries", 6, "meter_entry"),
+      area.call("contacts", "Contacts", 7, "contact"),
+      area.call("vehicle_assignments", "Vehicle assignments", 8, "vehicle_assignment"),
+      area.call("vendors", "Vendors", 9, "vendor"),
+      area.call("places", "Places", 10, "place"),
+      area.call("expense_types", "Expense types", 11, "expense_type"),
+      area.call("expense_entries", "Expense entries", 12, "expense_entry"),
+      area.call("fuel_entries", "Fuel entries", 13, "fuel_entry"),
+      area.call("issue_priorities", "Issue priorities", 14, "issue_priority"),
+      area.call("faults", "Faults", 15, "fault"),
+      area.call("issues", "Issues", 16, "issue"),
+      area.call("vmrs_codes", "VMRS codes", 17, "vmrs_code"),
+      area.call("service_tasks", "Service tasks", 18, "service_task"),
+      area.call("work_order_statuses", "Work order statuses", 19, "work_order_status"),
+      area.call("service_reminders", "Service reminders", 20, "service_reminder"),
+      area.call("work_orders", "Work orders", 21, "work_order"),
+      area.call("service_entries", "Service entries", 22, "service_entry"),
+      area.call("comments", "Comments", 23, "comment"),
     ];
     surreal::select()
       .from(surreal::expr("[" + rows.reduce(|acc, r| if acc == () { r } else { acc + ", " + r }) + "]"))

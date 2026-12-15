@@ -1,0 +1,60 @@
+{
+  "vehicle": [
+    { "id": "vehicle:truck", "name": "TRUCK-01", "meter_unit": "km", "secondary_meter_unit": "none", "ownership": "owned", "current_meter": 50000.0, "source": "fleeto" },
+    { "id": "vehicle:van", "name": "VAN-01", "meter_unit": "km", "secondary_meter_unit": "none", "ownership": "owned", "current_meter": 20000.0, "source": "fleeto" }
+  ],
+  "meter_entry": [
+    { "id": "meter_entry:truck0", "vehicle": "vehicle:truck", "date": "2026-12-01", "value": 50000.0, "is_secondary": false, "void": false, "source": "fleeto" },
+    { "id": "meter_entry:van0", "vehicle": "vehicle:van", "date": "2026-12-01", "value": 20000.0, "is_secondary": false, "void": false, "source": "fleeto" }
+  ],
+  "contact": [
+    { "id": "contact:admin", "first_name": "Fleeto", "last_name": "Admin", "is_operator": false, "is_technician": false, "is_employee": true, "source": "fleeto" },
+    { "id": "contact:mira", "first_name": "Mira", "last_name": "Berzina", "is_operator": false, "is_technician": false, "is_employee": true, "source": "fleeto" },
+    { "id": "contact:alice", "first_name": "Alice", "last_name": "Rolfson", "is_operator": false, "is_technician": true, "is_employee": true, "hourly_labor_rate": 59.0, "source": "fleeto" },
+    { "id": "contact:jacob", "first_name": "Jacob", "last_name": "Silva", "is_operator": true, "is_technician": false, "is_employee": true, "source": "fleeto" }
+  ],
+  "app_user": [
+    { "id": "app_user:admin", "email": "admin@fleeto.test", "name": "Fleeto Admin", "contact": "contact:admin", "role": "admin", "status": "active" },
+    { "id": "app_user:mira", "email": "mira@fleeto.test", "name": "Mira Berzina", "contact": "contact:mira", "role": "manager", "status": "active" },
+    { "id": "app_user:alice", "email": "alice@fleeto.test", "name": "Alice Rolfson", "contact": "contact:alice", "role": "technician", "status": "active" },
+    { "id": "app_user:jacob", "email": "jacob@fleeto.test", "name": "Jacob Silva", "contact": "contact:jacob", "role": "driver", "status": "active" }
+  ],
+  "issue_priority": [
+    { "id": "issue_priority:none", "name": "No Priority", "description": "No Priority", "color": "grey", "position": 0, "is_default": true, "source": "fleeto" },
+    { "id": "issue_priority:high", "name": "High", "description": "Major functionality impaired", "color": "orange", "position": 3, "is_default": false, "source": "fleeto" }
+  ],
+  "issue": [
+    { "id": "issue:f21072181", "number": 4, "vehicle": "vehicle:truck", "priority": "issue_priority:high", "summary": "Brake light", "description": "Driver side brake light is out", "status": "open", "origin": "manual", "reported_at": "2026-12-10T08:00:00Z", "reported_by": "contact:jacob", "meter": 49900.0, "source": "fleetio", "fleetio_id": 21072181 },
+    { "id": "issue:f21072338", "number": 12, "vehicle": "vehicle:van", "priority": "issue_priority:none", "summary": "Air brake leak", "status": "open", "origin": "manual", "reported_at": "2026-12-11T08:00:00Z", "reported_by": "contact:jacob", "source": "fleetio", "fleetio_id": 21072338 }
+  ],
+  "issue_assignee": [
+    { "id": "issue_assignee:brake_alice", "issue": "issue:f21072181", "contact": "contact:alice" }
+  ],
+  "service_task": [
+    { "id": "service_task:def", "name": "Diesel Emissions Fluid Fill", "is_standard": true, "source": "fleetio", "fleetio_id": 52044832 },
+    { "id": "service_task:oil", "name": "Engine Oil & Filter Replacement", "is_standard": true, "source": "fleetio", "fleetio_id": 52044835 },
+    { "id": "service_task:tyres", "name": "Tire Rotation", "is_standard": true, "source": "fleetio", "fleetio_id": 52044836 },
+    { "id": "service_task:brakes", "name": "Brake Inspection", "is_standard": true, "source": "fleetio", "fleetio_id": 52044837 }
+  ],
+  "work_order_status": [
+    { "id": "work_order_status:open", "name": "Open", "color": "teal", "position": 1, "is_default": true, "is_completed": false, "source": "fleetio" },
+    { "id": "work_order_status:pending", "name": "Pending", "color": "orange", "position": 2, "is_default": false, "is_completed": false, "source": "fleetio" },
+    { "id": "work_order_status:completed", "name": "Completed", "color": "olive", "position": 3, "is_default": false, "is_completed": true, "source": "fleetio" }
+  ],
+  "work_order": [
+    { "id": "work_order:f22927586", "number": 103, "vehicle": "vehicle:van", "status": "work_order_status:completed", "issued_at": "2026-12-01T08:00:00Z", "started_at": "2026-12-01T08:00:00Z", "completed_at": "2026-12-01T12:00:00Z", "discount_type": "percent", "discount_value": 0.0, "tax_type": "percent", "tax_value": 0.0, "service_entry": "service_entry:f2", "source": "fleetio", "fleetio_id": 22927586 }
+  ],
+  "service_entry": [
+    { "id": "service_entry:f1", "vehicle": "vehicle:truck", "completed_at": "2026-10-17T12:00:00Z", "meter": 45000.0, "discount_type": "percent", "discount_value": 0.0, "tax_type": "percent", "tax_value": 0.0, "source": "fleetio", "fleetio_id": 1 },
+    { "id": "service_entry:f2", "vehicle": "vehicle:van", "work_order": "work_order:f22927586", "completed_at": "2026-12-01T12:00:00Z", "meter": 20000.0, "discount_type": "percent", "discount_value": 0.0, "tax_type": "percent", "tax_value": 0.0, "source": "fleetio", "fleetio_id": 2 }
+  ],
+  "service_entry_line": [
+    { "id": "service_entry_line:f11", "service_entry": "service_entry:f1", "service_task": "service_task:oil", "labor_cost": 30.0, "parts_cost": 45.0, "service_reminder": "service_reminder:oil", "on_time": true, "source": "fleetio", "fleetio_id": 11 }
+  ],
+  "service_reminder": [
+    { "id": "service_reminder:def", "vehicle": "vehicle:truck", "service_task": "service_task:def", "active": true, "notify": true, "time_interval": 1, "time_unit": "months", "time_due_soon": 2, "time_due_soon_unit": "weeks", "meter_interval": 6400.0, "meter_due_soon": 5.0, "base_date": "2026-11-24", "base_meter": 46000.0, "next_due_date": "2026-12-24", "due_soon_date": "2026-12-10", "next_due_meter": 52400.0, "due_soon_meter": 52395.0, "source": "fleetio", "fleetio_id": 17982545 },
+    { "id": "service_reminder:oil", "vehicle": "vehicle:truck", "service_task": "service_task:oil", "active": true, "notify": true, "time_interval": 5, "time_unit": "months", "time_due_soon": 2, "time_due_soon_unit": "weeks", "meter_interval": 15000.0, "meter_due_soon": 1000.0, "base_date": "2026-10-17", "base_meter": 45000.0, "last_service_entry": "service_entry:f1", "next_due_date": "2027-03-17", "due_soon_date": "2027-03-03", "next_due_meter": 60000.0, "due_soon_meter": 59000.0, "source": "fleetio", "fleetio_id": 17982547 },
+    { "id": "service_reminder:tyres", "vehicle": "vehicle:truck", "service_task": "service_task:tyres", "active": true, "notify": true, "meter_interval": 20000.0, "meter_due_soon": 1000.0, "base_date": "2026-06-01", "base_meter": 30000.0, "next_due_meter": 50000.0, "due_soon_meter": 49000.0, "source": "fleetio", "fleetio_id": 17982546 },
+    { "id": "service_reminder:vanoil", "vehicle": "vehicle:van", "service_task": "service_task:oil", "active": true, "notify": true, "time_interval": 5, "time_unit": "months", "time_due_soon": 2, "time_due_soon_unit": "weeks", "base_date": "2026-06-01", "next_due_date": "2026-11-01", "due_soon_date": "2026-10-18", "snooze_until": "2026-12-20T00:00:00Z", "source": "fleetio", "fleetio_id": 17982552 }
+  ]
+}

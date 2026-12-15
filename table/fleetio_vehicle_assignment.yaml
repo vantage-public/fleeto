@@ -1,0 +1,38 @@
+# yaml-language-server: $schema=./table-schema-1.json
+# Read-only, straight from the Fleetio API (import source only). Meter values are text in the
+# vehicle's own unit (mi, km or hr); lib/fleetio_import.rhai converts them.
+# Conditions: vehicle_id, updated_after (ISO time).
+datasource: fleetio
+title: Fleetio vehicle assignment
+columns:
+  id: { type: int, flags: [id] }
+  vehicle_id: { type: int }
+  contact_id: { type: int }
+  started_at: { type: string, flags: [title] }
+  ended_at: { type: string }
+  starting_meter_entry_value: { type: float }
+  ending_meter_entry_value: { type: float }
+  created_at: { type: string }
+  updated_at: { type: string }
+  updated_after: { type: string }
+cmd:
+  rhai: |
+    let params = [];
+    for c in conditions {
+      if c.field == "vehicle_id" {
+        let n = ();
+        try { n = parse_int(c.value.to_string()); } catch { return []; }
+        params += [`filter[vehicle_id][eq]=${n}`];
+      }
+      if c.field == "updated_after" && c.value != () { params += [`filter[updated_at][gt]=${c.value}`]; }
+    }
+    let out = run(["list", "vehicle_assignments"] + params);
+    if out.exit_code != 0 { throw out.stderr; }
+    let rows = parse_json(out.stdout);
+    for i in 0..rows.len() {
+      for k in ["starting_meter_entry_value", "ending_meter_entry_value"] {
+        let v = rows[i][k];
+        if type_of(v) == "string" { rows[i][k] = parse_float(v); }
+      }
+    }
+    rows

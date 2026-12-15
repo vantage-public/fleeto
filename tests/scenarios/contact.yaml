@@ -1,0 +1,126 @@
+# Chunk 02, agents/chunks/02-contacts/notes/contacts.md and users-and-roles.md
+# archive_contact / restore_contact / grant_user_access are row actions on contact; switching a
+# sign-in off is a desktop edit of app_user.status (the app_user hook keeps one active admin).
+fixtures: people
+vars:
+  bsa100: { record: vehicle, id: "vehicle:f6031747" }
+  jacob:  { record: contact, id: "contact:f3908338" }
+  carlos: { record: contact, id: "contact:f3908339" }
+  admin_contact: { record: contact, id: "contact:admin" }
+  jacob_assignments: { vista: vehicle_assignment, where: { contact: $jacob } }
+  users: { vista: app_user }
+
+scenarios:
+  archive:
+    session: desktop
+    clock: 2026-12-15T09:00:00Z
+    steps:
+      - step: Jacob drives BSA100TRNS and has a sign-in
+        do: |
+          actions.assign_vehicle(#{ vehicle: "vehicle:f6031747", contact: "contact:f3908338" });
+          actions.grant_user_access(#{ contact: "contact:f3908338", role: "driver", password: "drive-safe-26" });
+        assert:
+          - jacob_assignments.count() == 1
+          - users.where("contact", jacob.id).count() == 1
+
+      - step: The manager archives Jacob; his assignment ends and his sign-in is switched off
+        clock: +2h
+        do: { record: $jacob, action: archive_contact }
+        assert:
+          - jacob.archived_at != ()
+          - jacob_assignments.where("ended_at", "is", null()).count() == 0
+          - users.where("contact", jacob.id).list()[0].status == "disabled"
+        what_if: [archive-last-admin]
+
+      - step: An archived contact can't be edited
+        do: |
+          table("contact").patch("contact:f3908338", #{ job_title: "Senior driver" });
+        fails: "This contact is archived"
+
+      - step: Deleting Jacob is refused because he has assignment history
+        do: |
+          table("contact").delete("contact:f3908338");
+        fails: "has vehicle assignment history"
+
+      - step: Restoring Jacob makes him editable again but gives no sign-in back
+        do: { record: $jacob, action: restore_contact }
+        assert:
+          - jacob.archived_at == ()
+          - users.where("contact", jacob.id).list()[0].status == "disabled"
+
+      - step: Deleting a contact that isn't archived is refused
+        do: |
+          table("contact").delete("contact:f3908339");
+        fails: "Archive the contact before deleting it"
+
+  # Security review of chunk 02: a group-limited manager can't half-archive a contact who also
+  # drives a vehicle outside their groups (the action sees every assignment and refuses).
+  limited-manager-archive:
+    session: desktop
+    clock: 2026-12-15T09:00:00Z
+    steps:
+      - step: Jacob drives BSA100TRNS, which is in another region
+        do: |
+          actions.assign_vehicle(#{ vehicle: "vehicle:f6031747", contact: "contact:f3908338" });
+        assert:
+          - jacob_assignments.count() == 1
+      - step: A manager limited to another group tries to archive Jacob
+        as: { app: fleeto, role: manager, contact_id: "", user_name: "Region Manager", group_ids: "vehicle_group:elsewhere", limited: "yes" }
+        do: { record: $jacob, action: archive_contact }
+        fails: "drives vehicles outside your region"
+
+  archive-last-admin:
+    steps:
+      - step: The only admin's contact can't be archived
+        do: { record: $admin_contact, action: archive_contact }
+        fails: "Keep at least one active admin"
+
+  user-access:
+    session: desktop
+    clock: 2026-12-15T09:00:00Z
+    steps:
+      - step: The admin gives Carlos a manager sign-in
+        do: { record: $carlos, action: grant_user_access, args: { role: manager, password: "fleet-2026-ok" } }
+        assert:
+          - users.where("contact", carlos.id).count() == 1
+          - users.where("contact", carlos.id).list()[0].email == "cgarcia@example.com"
+          - users.where("contact", carlos.id).list()[0].role == "manager"
+        what_if: [no-email, short-password, email-taken]
+
+      - step: Giving Carlos a second sign-in is refused
+        do: { record: $carlos, action: grant_user_access, args: { role: driver, password: "another-pass-1" } }
+        fails: "This contact already has a sign-in"
+
+      # User admin is plain desktop editing of app_user (notes/users-and-roles.md, revised):
+      # switching a sign-in off is setting its status to disabled.
+      - step: The admin switches Carlos's sign-in off in Users
+        do: |
+          let u = table("app_user").where("contact", "contact:f3908339").first();
+          table("app_user").patch(u.id, #{ status: "disabled" });
+        assert:
+          - users.where("contact", carlos.id).list()[0].status == "disabled"
+
+      - step: The last active admin's sign-in can't be switched off
+        do: |
+          table("app_user").patch("app_user:admin", #{ status: "disabled" });
+        fails: "Keep at least one active admin"
+
+  no-email:
+    steps:
+      - step: A contact without an email can't get a sign-in
+        before: |
+          set(carlos, #{ email: () })
+        fails: "Add an email to this contact first"
+
+  short-password:
+    steps:
+      - step: A first password under 8 characters is refused
+        do: { record: $carlos, action: grant_user_access, args: { role: manager, password: "short" } }
+        fails: "Use at least 8 characters"
+
+  email-taken:
+    steps:
+      - step: Another sign-in already uses Carlos's email
+        before: |
+          set(carlos, #{ email: "admin@fleeto.test" })
+        fails: "already has a sign-in"

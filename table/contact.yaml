@@ -1,0 +1,90 @@
+# yaml-language-server: $schema=./table-schema-1.json
+# A person: driver (operator), technician, employee. Personal columns are removed for
+# technicians and drivers by the role rule (datasource/fleeto.yaml). Archived contacts are
+# read-only; archive_contact ends their assignments and switches off their sign-in.
+datasource: fleeto
+title: Contact
+columns:
+  id: { type: string, flags: [id] }
+  name:
+    type: string
+    label: Name
+    flags: [title]
+    expr: 'surreal::expr("array::join(array::filter([first_name, middle_name, last_name], |$v| $v != NONE AND $v != NULL AND $v != ''''), '' '')")'
+  first_name: { type: string, label: First name, flags: [mandatory, searchable] }
+  middle_name: { type: string, label: Middle name }
+  last_name: { type: string, label: Last name, flags: [searchable] }
+  email: { type: string, flags: [searchable] }
+  group: { type: string, references: { table: vehicle_group, kind: has_one, name: group } }
+  group.path: { type: string, label: Group }
+  image_url: { type: string, label: Photo }
+  is_operator: { type: bool, label: Operator, default: false }
+  is_technician: { type: bool, label: Technician, default: false }
+  is_employee: { type: bool, label: Employee, default: false }
+  mobile_phone: { type: string, label: Mobile phone }
+  home_phone: { type: string, label: Home phone }
+  work_phone: { type: string, label: Work phone }
+  other_phone: { type: string, label: Other phone }
+  street_address: { type: string, label: Address }
+  street_address_2: { type: string, label: Address line 2 }
+  city: { type: string }
+  region: { type: string, label: State / province / region }
+  postal_code: { type: string, label: Postal code }
+  country: { type: string, label: Country (ISO code) }
+  job_title: { type: string, label: Job title }
+  employee_number: { type: string, label: Employee number, flags: [searchable] }
+  birth_date: { type: date, label: Date of birth }
+  start_date: { type: date, label: Start date }
+  leave_date: { type: date, label: Leave date }
+  license_number: { type: string, label: Licence number }
+  license_class: { type: string, label: Licence class }
+  license_region: { type: string, label: Licence state / region }
+  hourly_labor_rate: { type: float, label: Hourly labour rate, unit: { currency: "€" } }
+  archived_at: { type: timestamp, label: Archived, time_precision: minutes }
+  is_archived:
+    type: bool
+    label: Archived
+    expr: 'surreal::expr("(archived_at != NONE AND archived_at != NULL)")'
+  user_role:
+    type: string
+    label: User role
+    expr: 'surreal::expr("(SELECT VALUE role FROM app_user WHERE contact = $parent.id AND status != ''disabled'' LIMIT 1)[0]")'
+  has_access:
+    type: bool
+    label: User access
+    expr: 'surreal::expr("count((SELECT VALUE id FROM app_user WHERE contact = $parent.id AND status != ''disabled'')) > 0")'
+  current_vehicles:
+    type: string
+    label: Assigned vehicles
+    expr: 'surreal::expr("array::join((SELECT VALUE vehicle.name FROM vehicle_assignment WHERE contact = $parent.id AND (started_at = NONE OR started_at = NULL OR started_at <= time::now()) AND (ended_at = NONE OR ended_at = NULL OR ended_at > time::now())), '', '')")'
+  # Basic details only: every role reads this column, so no personal field (employee number,
+  # phones, address, licence) goes in it; those are removed for technicians and drivers.
+  search_text:
+    type: string
+    label: Name or email
+    expr: 'surreal::expr("string::lowercase(string::concat(first_name ?? '''', '' '', middle_name ?? '''', '' '', last_name ?? '''', '' '', email ?? ''''))")'
+  fleetio_user_type: { type: string, label: Fleetio access, enum: [owner, admin, regular] }
+  source: { type: string, enum: [fleeto, fleetio], default: fleeto }
+  fleetio_id: { type: int, label: Fleetio ID }
+  fleetio_synced_at: { type: timestamp, label: Synced from Fleetio, time_precision: minutes }
+  created_at: { type: timestamp, label: Created, time_precision: minutes }
+  updated_at: { type: timestamp, label: Updated, time_precision: minutes }
+references:
+  assignments: { table: vehicle_assignment, kind: has_many, foreign_key: contact }
+  # chunk 06: work orders assigned to this person
+  work_orders: { table: work_order, kind: has_many, foreign_key: assigned_to }
+hook:
+  normalise: |
+    import "stamp" as s;
+    for k in ["is_operator", "is_technician", "is_employee"] { if record[k] == () { record[k] = false; } }
+    if record.email != () { record.email.trim(); if record.email == "" { record.email = (); } }
+    s::stamp(record, op, now())
+  validate: |
+    import "people" as p;
+    let problem = p::contact_problem(record, if op == "insert" { () } else { stored });
+    if problem != "" { throw problem; }
+  before_delete: |
+    if row.archived_at == () { throw "Archive the contact before deleting it"; }
+    if table("vehicle_assignment").where("contact", id).count() > 0 {
+      throw "This contact has vehicle assignment history; keep it archived instead";
+    }

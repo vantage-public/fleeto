@@ -1,0 +1,237 @@
+# Work orders and service entries (agents/chunks/06-service/notes/work-orders.md,
+# work-order-completion.md, service-entries.md; the reminder reset rule is in
+# agents/chunks/07-reminders/notes/service-reminders.md).
+# Totals: labour and parts subtotals are rollups (computed here); subtotal, discount, tax and
+# total are SurrealDB `expr:` columns, so the first step's `db:` callback states that formula.
+# The numbers are Fleetio's own test work order #103: 59 + 20 = 79, −10 % = 71.10, +21 % VAT
+# = 86.03. Dates are compared through to_string() so a date or a timestamp value both match.
+fixtures: service
+vars:
+  truck: { record: vehicle, id: "vehicle:truck" }
+  brake: { record: issue, id: "issue:f21072181" }
+  def: { record: service_reminder, id: "service_reminder:def" }
+  oil: { record: service_reminder, id: "service_reminder:oil" }
+  tyres: { record: service_reminder, id: "service_reminder:tyres" }
+  open_status: { record: work_order_status, id: "work_order_status:open" }
+  done_status: { record: work_order_status, id: "work_order_status:completed" }
+  alice: { record: contact, id: "contact:alice" }
+  jacob: { record: contact, id: "contact:jacob" }
+  mira: { record: contact, id: "contact:mira" }
+  truck_readings: { vista: meter_entry, where: { vehicle: $truck } }
+
+scenarios:
+  work-order:
+    session: { app: fleeto, role: manager, contact_id: $mira, user_name: "Mira Berzina" }
+    clock: 2026-12-15T09:00:00Z
+    steps:
+      - step: The manager opens a work order for the overdue DEF fill and the brake light, assigned to Alice
+        db: |
+          fn recompute_totals() {
+            for w in table("work_order").list() {
+              let labor = 0.0;
+              let parts = 0.0;
+              for i in table("work_order_item").where("work_order", w.id).list() {
+                if i.kind == "labor" { labor += i.amount; } else { parts += i.amount; }
+              }
+              let sub = labor + parts;
+              let disc = if w.discount_type == "fixed" { w.discount_value } else { (sub * w.discount_value).round() / 100.0 };
+              let tax = if w.tax_type == "fixed" { w.tax_value } else { ((sub - disc) * w.tax_value).round() / 100.0 };
+              set("work_order", w.id, #{ subtotal: sub, discount_amount: disc, tax_amount: tax, total: sub - disc + tax });
+            }
+          }
+          db.ensures("work_order_item", |item, id| recompute_totals());
+        do:
+          action: save_work_order
+          args:
+            vehicle: "vehicle:truck"
+            assigned_to: "contact:alice"
+            repair_priority: scheduled
+            started_at: "2026-12-15T08:00:00Z"
+            start_meter: 50100.0
+            discount_type: percent
+            discount_value: 10.0
+            tax_type: percent
+            tax_value: 21.0
+            issues: ["issue:f21072181"]
+            lines:
+              - service_task: "service_task:def"
+                service_reminder: "service_reminder:def"
+                items:
+                  # no rate given: Alice's hourly_labor_rate (59)
+                  - { kind: labor, contact: "contact:alice", quantity: 1.0 }
+                  - { kind: part, description: "AdBlue 10 L", quantity: 1.0, unit_cost: 20.0 }
+        assert:
+          # imported work orders keep Fleetio's numbers; ones made in Fleeto count from 10001,
+          # so both systems can create work orders during the migration
+          - result.number == 10001
+          - table("work_order").get(result.work_order).status == open_status.id
+          - table("work_order").get(result.work_order).issued_by == mira.id
+          - table("work_order_item").where("work_order", result.work_order).where("kind", "labor").first().unit_cost == 59.0
+          - table("work_order_item").where("work_order", result.work_order).where("kind", "labor").first().amount == 59.0
+          - table("work_order").get(result.work_order).labor_subtotal == 59.0
+          - table("work_order").get(result.work_order).parts_subtotal == 20.0
+          - table("work_order").get(result.work_order).discount_amount == 7.9
+          - table("work_order").get(result.work_order).tax_amount == 14.93
+          - table("work_order").get(result.work_order).total == 86.03
+          - truck_readings.where("value", 50100.0).first().work_order == result.work_order
+          - table("work_order_issue").where("work_order", result.work_order).count() == 1
+          - table("notification").where("recipient", alice.id).where("kind", "work_order_assigned").count() == 1
+          - table("notification").where("recipient", alice.id).first().work_order == result.work_order
+        vars:
+          job: { record: work_order, from: result.work_order }
+        what_if: [issue-on-other-vehicle, zero-hours, empty-work-order]
+
+      - step: Alice finishes the job four hours later and completes the work order
+        as: { app: fleeto, role: technician, contact_id: $alice, user_name: "Alice Rolfson" }
+        clock: +4h
+        # a record made in an earlier step reaches a row action as `actions.x(row)`
+        do: |
+          actions.complete_work_order(job)
+        assert:
+          - job.status == done_status.id
+          - job.completed_at != ()
+          # "use the start odometer for the completion meter" is the default
+          - job.completion_meter == 50100.0
+          - job.service_entry == result.service_entry
+          - table("service_entry").get(result.service_entry).work_order == job.id
+          - table("service_entry").get(result.service_entry).meter == 50100.0
+          - table("service_entry").get(result.service_entry).discount_value == 10.0
+          - table("service_entry").get(result.service_entry).tax_value == 21.0
+          - table("service_entry").get(result.service_entry).labor_subtotal == 59.0
+          - table("service_entry").get(result.service_entry).parts_subtotal == 20.0
+          - table("service_entry_line").where("service_entry", result.service_entry).count() == 1
+          - table("service_entry_line").where("service_entry", result.service_entry).first().service_reminder == def.id
+          - table("service_entry_line").where("service_entry", result.service_entry).first().reminder_due_date.to_string().starts_with("2026-12-24")
+          - table("service_entry_line").where("service_entry", result.service_entry).first().on_time == true
+          - table("service_entry_issue").where("service_entry", result.service_entry).count() == 1
+          # the linked issue is resolved, with a note saying how
+          - brake.status == "resolved"
+          - brake.resolved_by == alice.id
+          - 'brake.resolution_note == "Resolved by work order #10001"'
+          - brake.resolved_by_service_entry == result.service_entry
+          # the reminder counts again from the completion: date + 1 month, meter + 6,400 km
+          - def.base_date.to_string().starts_with("2026-12-15")
+          - def.base_meter == 50100.0
+          - def.next_due_date.to_string().starts_with("2027-01-15")
+          - def.due_soon_date.to_string().starts_with("2027-01-01")
+          - def.next_due_meter == 56500.0
+          - def.due_soon_meter == 56495.0
+          - def.last_service_entry == result.service_entry
+          # the start reading already says 50,100 km today: no second reading
+          - truck_readings.where("value", 50100.0).count() == 1
+          # the reporter hears the issue is resolved; Alice, who resolved it, doesn't
+          - table("notification").where("recipient", jacob.id).where("kind", "issue_resolved").count() == 1
+          - table("notification").where("recipient", alice.id).where("kind", "issue_resolved").count() == 0
+        what_if: [complete-twice, edit-completed]
+
+  issue-on-other-vehicle:
+    steps:
+      - step: The manager links the van's air brake leak to the truck's work order
+        do:
+          action: save_work_order
+          args:
+            vehicle: "vehicle:truck"
+            issues: ["issue:f21072338"]
+            lines: [ { service_task: "service_task:def", items: [ { kind: part, description: "AdBlue", quantity: 1.0, unit_cost: 20.0 } ] } ]
+        fails: "Issue #12 is on another vehicle"
+
+  zero-hours:
+    steps:
+      - step: The manager adds labour with no hours
+        do:
+          action: save_work_order
+          args:
+            vehicle: "vehicle:truck"
+            lines: [ { service_task: "service_task:def", items: [ { kind: labor, contact: "contact:alice", quantity: 0.0 } ] } ]
+        fails: "Enter hours above 0"
+
+  empty-work-order:
+    steps:
+      - step: The manager saves a work order with no service tasks yet
+        do: { action: save_work_order, args: { vehicle: "vehicle:truck" } }
+        assert:
+          - table("work_order_line").where("work_order", result.work_order).count() == 0
+        vars:
+          empty: { record: work_order, from: result.work_order }
+      - step: Someone tries to complete it
+        do: |
+          actions.complete_work_order(empty)
+        fails: "Add at least one service task before completing"
+
+  # A what-if starts before the step that names it, so each first completes the job again.
+  complete-twice:
+    steps:
+      - step: Alice completes the work order
+        do: |
+          actions.complete_work_order(job)
+        assert:
+          - job.service_entry != ()
+      - step: The completion is clicked a second time
+        do: |
+          actions.complete_work_order(job)
+        fails: "is already completed"
+
+  edit-completed:
+    steps:
+      - step: Alice completes the work order
+        do: |
+          actions.complete_work_order(job)
+        assert:
+          - job.service_entry != ()
+      - step: Someone changes the description of the completed work order
+        do: |
+          actions.save_work_order(#{ id: job.id, vehicle: "vehicle:truck", description: "changed later" })
+        fails: "Work order #10001 is completed"
+
+  service-entry:
+    session: { app: fleeto, role: manager, contact_id: $mira, user_name: "Mira Berzina" }
+    clock: 2026-12-16T10:00:00Z
+    steps:
+      - step: The manager records a tyre rotation done at an outside shop at 50,200 km
+        before: |
+          set(tyres, #{ snooze_until: "2026-12-20T00:00:00Z", notified_status: "overdue", notified_at: "2026-12-15T07:00:00Z" });
+        do:
+          action: save_service_entry
+          args:
+            vehicle: "vehicle:truck"
+            completed_at: "2026-12-16T09:00:00Z"
+            meter: 50200.0
+            reference: "INV-77"
+            lines: [ { service_task: "service_task:tyres", labor_cost: 40.0, parts_cost: 0.0 } ]
+        assert:
+          - truck_readings.where("value", 50200.0).first().service_entry == result.service_entry
+          # matched by task: the line is linked to the tyre reminder and records what it answered
+          - table("service_entry_line").where("service_entry", result.service_entry).first().service_reminder == tyres.id
+          - table("service_entry_line").where("service_entry", result.service_entry).first().reminder_due_meter == 50000.0
+          - table("service_entry_line").where("service_entry", result.service_entry).first().on_time == false
+          # meter-only reminder: counts again from 50,200 km; snooze and the last notice cleared
+          - tyres.base_meter == 50200.0
+          - tyres.next_due_meter == 70200.0
+          - tyres.due_soon_meter == 69200.0
+          - tyres.next_due_date == ()
+          - tyres.snooze_until == ()
+          - tyres.notified_status == ()
+          - tyres.last_service_entry == result.service_entry
+        what_if: [older-entry, no-lines]
+
+  older-entry:
+    steps:
+      - step: An oil change from September is typed in late
+        do:
+          action: save_service_entry
+          args:
+            vehicle: "vehicle:truck"
+            completed_at: "2026-09-01T09:00:00Z"
+            meter: 40000.0
+            lines: [ { service_task: "service_task:oil", labor_cost: 30.0, parts_cost: 40.0 } ]
+        assert:
+          # the reminder already counts from 17 Oct: an older entry doesn't pull it back
+          - oil.base_date.to_string().starts_with("2026-10-17")
+          - oil.next_due_meter == 60000.0
+          - oil.last_service_entry == "service_entry:f1"
+
+  no-lines:
+    steps:
+      - step: The manager saves a service entry without any task
+        do: { action: save_service_entry, args: { vehicle: "vehicle:truck", completed_at: "2026-12-16T09:00:00Z" } }
+        fails: "Add at least one service task"

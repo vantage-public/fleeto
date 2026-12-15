@@ -1,0 +1,24 @@
+# yaml-language-server: $schema=./table-schema-1.json
+# One schedule of a service program: a task with time and/or meter intervals, checked like a
+# reminder's (lib/reminder.rhai). agents/chunks/07-reminders/notes/service-programs.md
+datasource: fleeto
+title: Program schedule
+columns:
+  id: { type: string, flags: [id] }
+  program: { type: string, flags: [mandatory], references: { table: service_program, kind: has_one, name: program } }
+  program.name: { type: string, label: Program }
+  service_task: { type: string, label: Service task, flags: [mandatory], references: { table: service_task, kind: has_one, name: service_task } }
+  service_task.name: { type: string, label: Service task, flags: [title] }
+  time_interval: { type: int, label: Every (time) }
+  time_unit: { type: string, label: Time unit, enum: [days, weeks, months, years] }
+  time_due_soon: { type: int, label: Due soon (time) }
+  time_due_soon_unit: { type: string, label: Due soon unit, enum: [days, weeks, months, years] }
+  meter_interval: { type: float, label: Every (meter) }
+  meter_due_soon: { type: float, label: Due soon (meter) }
+  source: { type: string, enum: [fleeto, fleetio], default: fleeto }
+  created_at: { type: timestamp, label: Created, time_precision: minutes }
+  updated_at: { type: timestamp, label: Updated, time_precision: minutes }
+hook:
+  normalise: |
+    import "stamp" as s;
+    s::stamp(record, op, now())

@@ -1,0 +1,43 @@
+# yaml-language-server: $schema=./page-schema-1.json
+title: Contacts
+body:
+  - kind: binder
+    name: contacts
+    observe: contact
+    params:
+      default_sort: { column: first_name, direction: asc }
+      filter: [is_operator, is_technician, is_employee, group, is_archived, has_access, fleetio_user_type, "~email"]
+      columns:
+        name: { label: Name, pin: true, width: 180 }
+        email: { label: Email, width: 200 }
+        group.path: { label: Group }
+        is_operator: { label: Operator, width: 70 }
+        is_technician: { label: Technician, width: 80 }
+        is_employee: { label: Employee, width: 70 }
+        user_role:
+          label: User role
+          labels: { admin: Admin, manager: Fleet manager, technician: Technician, driver: Driver }
+        current_vehicles: { label: Assigned vehicles }
+        fleetio_user_type:
+          label: Fleetio access
+          labels: { owner: Owner, admin: Administrator, regular: Regular user }
+        archived_at: { label: Archived }
+      toolbar:
+        - import_contacts
+      row_actions:
+        - label: Assign vehicle
+          icon: UserPlus
+          when: 'row.archived_at == () && row.is_operator == true'
+          action: |
+            let f = actions.assignment_form(#{ contact: row.id });
+            actions.assign_vehicle(f);
+            toast("Vehicle assigned");
+        - label: Give sign-in
+          icon: Lock
+          when: 'row.archived_at == () && row.has_access != true'
+          action: |
+            let f = actions.user_access_form(row);
+            actions.grant_user_access(#{ contact: row.id, role: f.role, password: f.password });
+            toast("Sign-in given; pass the password on");
+        - archive_contact
+        - restore_contact

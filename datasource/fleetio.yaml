@@ -3,5 +3,7 @@ type: cmd
 description: >-
   Fleetio API, read-only, for importing. scripts/fleetio sends the API key and account token
   from .env (Fleetio needs two headers, which api-client can't send), follows cursor paging
-  and waits out rate limits. Tables: table/fleetio_*.yaml.
+  and waits out rate limits. Older endpoints (work orders, service entries, reminders) page by
+  number and filter with q[...]. Tables: table/fleetio_*.yaml. The wrapper accepts only known
+  paths and parameters; the tables pass only integer ids and known list paths.
 command: ./scripts/fleetio

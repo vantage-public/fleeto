@@ -1,0 +1,13 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# Restores an archived contact. Their sign-in stays off: an admin switches it back on in Users.
+kind: script
+table: contact
+label: Restore
+icon: RotateCcw
+when: 'row.archived_at != ()'
+body: |
+  if !(session.is_desktop() || session.role == "admin" || session.role == "manager") {
+    fail("Only an admin or a fleet manager can restore contacts");
+  }
+  table("contact").patch(row.id, #{ archived_at: () });
+  #{ restored: row.id.to_string() }

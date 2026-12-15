@@ -1,0 +1,31 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# The desktop "Assign vehicle" dialog; its values go to assign_vehicle. Pass #{ vehicle } or
+# #{ contact } to prefill one side.
+kind: form
+dialog:
+  title: Add vehicle assignment
+  description: Blank start means the assignment has always existed. Times as YYYY-MM-DD HH:MM.
+  confirm_label: Save assignment
+  size: md
+form:
+  fields:
+    - name: vehicle
+      label: Vehicle
+      widget: dropdown
+      default: "${row.vehicle}"
+      options: |
+        table("vehicle").where("is_archived", false).sort("name", "asc")
+      option_label: name
+    - name: contact
+      label: Operator
+      widget: dropdown
+      default: "${row.contact}"
+      options: |
+        table("contact").where("is_operator", true).where("is_archived", false).sort("first_name", "asc")
+      option_label: name
+    - { name: started_at, type: string, label: Start, required: false, placeholder: "YYYY-MM-DD HH:MM" }
+    - { name: start_meter, type: float, label: Starting odometer, required: false }
+    - { name: ended_at, type: string, label: End, required: false, placeholder: "YYYY-MM-DD HH:MM" }
+    - { name: end_meter, type: float, label: Ending odometer, required: false }
+    - { name: comment, type: string, label: Comment, required: false, multiline: true }
+    - { name: end_current, type: bool, label: End the current assignment at this start, required: false, default: "false" }

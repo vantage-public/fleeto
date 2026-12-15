@@ -1,0 +1,57 @@
+# yaml-language-server: $schema=./table-schema-1.json
+# One charge of an electric vehicle: kWh and EUR. total = energy_cost + fees. usage, economy
+# (kWh/100 km), cost_per_usage and economy_note are written by save_charging_entry through
+# lib/fuel.rhai charging_chain. agents/chunks/04-fuel-expenses/notes/charging.md
+datasource: fleeto
+title: Charging entry
+columns:
+  id: { type: string, flags: [id] }
+  vehicle: { type: string, flags: [mandatory], references: { table: vehicle, kind: has_one, name: vehicle } }
+  vehicle.name: { type: string, label: Vehicle }
+  vehicle.meter_unit: { type: string, label: Unit }
+  started_at: { type: timestamp, label: Started, flags: [mandatory, title], time_precision: minutes }
+  ended_at: { type: timestamp, label: Ended, time_precision: minutes }
+  duration_min:
+    type: int
+    label: Duration (min)
+    expr: 'surreal::expr("IF ended_at != NONE AND ended_at != NULL THEN math::round(duration::mins(ended_at - started_at)) END")'
+  vendor: { type: string, references: { table: vendor, kind: has_one, name: vendor } }
+  vendor.name: { type: string, label: Vendor }
+  meter: { type: float, label: Meter }
+  meter_void: { type: bool, label: Meter void, default: false }
+  energy_kwh: { type: float, label: Energy (kWh), flags: [mandatory] }
+  price_per_kwh: { type: float, label: Price per kWh, unit: { currency: "€" } }
+  energy_cost: { type: float, label: Energy cost, unit: { currency: "€" } }
+  fees: { type: float, label: Fees or discounts, unit: { currency: "€" } }
+  total: { type: float, label: Total, unit: { currency: "€" } }
+  is_personal: { type: bool, label: Personal, default: false }
+  reference: { type: string, flags: [searchable] }
+  recorded_by: { type: string, label: Recorded by, references: { table: contact, kind: has_one, name: recorded_by } }
+  usage: { type: float, label: Usage }
+  economy: { type: float, label: kWh/100 km }
+  cost_per_usage: { type: float, label: Cost per km, unit: { currency: "€" } }
+  economy_note: { type: string, label: No economy because }
+  source: { type: string, enum: [fleeto, fleetio], default: fleeto }
+  fleetio_id: { type: int, label: Fleetio ID }
+  fleetio_synced_at: { type: timestamp, label: Synced from Fleetio, time_precision: minutes }
+  created_at: { type: timestamp, label: Created, time_precision: minutes }
+  updated_at: { type: timestamp, label: Updated, time_precision: minutes }
+references:
+  comments: { table: comment, kind: has_many, foreign_key: charging_entry }
+hook:
+  normalise: |
+    import "stamp" as s;
+    import "fuel" as f;
+    for k in ["meter_void", "is_personal"] { if record[k] == () { record[k] = false; } }
+    let r = f::complete_amounts(record.energy_kwh, record.price_per_kwh, record.energy_cost);
+    if r.error != "" { let m = r.error; m.replace("Volume", "Energy"); throw m; }
+    record.energy_kwh = r.volume;
+    record.price_per_kwh = r.price;
+    record.energy_cost = r.total;
+    record.total = f::round_to((r.total ?? 0.0) + (f::num(record.fees) ?? 0.0), 2);
+    s::stamp(record, op, now())
+  validate: |
+    if record.energy_kwh == () || record.energy_kwh.to_float() <= 0.0 { throw "Enter the energy in kWh"; }
+    if record.ended_at != () && record.ended_at.to_string() < record.started_at.to_string() {
+      throw "The charge can't end before it starts";
+    }

@@ -1,0 +1,17 @@
+# yaml-language-server: $schema=./page-schema-1.json
+title: Places
+body:
+  - kind: binder
+    name: places
+    observe: place
+    params:
+      default_sort: { column: name, direction: asc }
+      columns:
+        name: { label: Name, pin: true, width: 200 }
+        address: { label: Address, width: 320 }
+        latitude: { label: Latitude }
+        longitude: { label: Longitude }
+        radius_m: { label: Geofence radius (m) }
+        description: { label: Description, width: 240 }
+      toolbar:
+        - import_places

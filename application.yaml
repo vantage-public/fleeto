@@ -1,13 +1,29 @@
 # Fleeto. Sign-in for the API and web: password against app_user, one session row per sign-in.
 # Native roles: admin, manager, technician, driver (app_user.role, copied into session.role);
-# their rules come in chunk 02. The desktop never signs in; it acts as the support admin.
+# what each role may do is the `id` rule in datasource/fleeto.yaml. A disabled sign-in or a
+# changed role signs the person out on their next request (`valid:`). contact_id is the
+# person's contact ("My vehicles"); group_ids limits a manager to their group (comma-joined
+# vehicle_group ids, empty = every group); `limited` is "yes" when the
+# person's sign-in carries a group, and a limited session with no group ids sees no vehicles.
+# The desktop never signs in; it is the unlimited
+# support admin.
+profiles:
+  # local: true starts the `start: auto` workflows (chunk 07's notifications) when the desktop
+  # opens the project on this machine
+  local: { env_file: .env, local: true }
 session:
   table: session
   identity: app_user
-  valid: 'session.assumed || session.expires_at > now()'
+  valid: >-
+    (session.assumed || session.expires_at > now())
+    && (identity == () || (identity.status != "disabled" && identity.role == session.role))
   fields:
     user_id: {}
     user_name: {}
     role: {}
+    contact_id: {}
+    group_ids: {}
+    limited: {}
+    expires_at: {}
   signed_out: [sign_in]
-  desktop: '#{ user_name: "desktop", role: "admin" }'
+  desktop: '#{ user_name: "desktop", role: "admin", contact_id: "", group_ids: "", limited: "" }'

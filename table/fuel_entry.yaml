@@ -1,0 +1,55 @@
+# yaml-language-server: $schema=./table-schema-1.json
+# One fill-up: litres, EUR, the odometer (km, or hours for an hour meter). usage, economy
+# (L/100 km, L/h for hour meters), cost_per_usage and economy_note are written only by
+# recalc_fuel_economy (lib/fuel.rhai), which every write path calls. Writes go through the
+# save_fuel_entry / delete_fuel_entry actions. agents/chunks/04-fuel-expenses/notes/fuel-entries.md
+datasource: fleeto
+title: Fuel entry
+columns:
+  id: { type: string, flags: [id] }
+  vehicle: { type: string, flags: [mandatory], references: { table: vehicle, kind: has_one, name: vehicle } }
+  vehicle.name: { type: string, label: Vehicle }
+  vehicle.meter_unit: { type: string, label: Unit }
+  vehicle.group: { type: string, label: Group id }
+  date: { type: timestamp, flags: [mandatory, title], time_precision: minutes }
+  meter: { type: float, label: Meter }
+  meter_void: { type: bool, label: Meter void, default: false }
+  volume: { type: float, label: Litres, flags: [mandatory] }
+  price_per_litre: { type: float, label: Price per litre, unit: { currency: "€" } }
+  total: { type: float, label: Total, unit: { currency: "€" } }
+  fuel_type: { type: string, label: Fuel type, references: { table: fuel_type, kind: has_one, name: fuel_type } }
+  fuel_type.name: { type: string, label: Fuel type }
+  vendor: { type: string, references: { table: vendor, kind: has_one, name: vendor } }
+  vendor.name: { type: string, label: Vendor }
+  reference: { type: string, flags: [searchable] }
+  is_partial: { type: bool, label: Partial, default: false }
+  is_reset: { type: bool, label: Reset usage, default: false }
+  is_personal: { type: bool, label: Personal, default: false }
+  recorded_by: { type: string, label: Recorded by, references: { table: contact, kind: has_one, name: recorded_by } }
+  usage: { type: float, label: Usage }
+  economy: { type: float, label: Fuel economy }
+  cost_per_usage: { type: float, label: Cost per km, unit: { currency: "€" } }
+  economy_note: { type: string, label: No economy because }
+  # the full-tank chain distance economy and cost per km were computed over (reports weight by it)
+  economy_distance: { type: float, label: Economy distance }
+  source: { type: string, enum: [fleeto, fleetio], default: fleeto }
+  fleetio_id: { type: int, label: Fleetio ID }
+  fleetio_synced_at: { type: timestamp, label: Synced from Fleetio, time_precision: minutes }
+  created_at: { type: timestamp, label: Created, time_precision: minutes }
+  updated_at: { type: timestamp, label: Updated, time_precision: minutes }
+references:
+  comments: { table: comment, kind: has_many, foreign_key: fuel_entry }
+hook:
+  normalise: |
+    import "stamp" as s;
+    import "fuel" as f;
+    for k in ["meter_void", "is_partial", "is_reset", "is_personal"] { if record[k] == () { record[k] = false; } }
+    let r = f::complete_amounts(record.volume, record.price_per_litre, record.total);
+    if r.error != "" { throw r.error; }
+    record.price_per_litre = r.price;
+    record.total = r.total;
+    s::stamp(record, op, now())
+  validate: |
+    if record.volume == () || record.volume.to_float() <= 0.0 { throw "Enter the litres"; }
+    if record.total != () && record.total.to_float() < 0.0 { throw "The total can't be negative"; }
+    if record.meter != () && record.meter.to_float() < 0.0 { throw "A meter reading can't be negative"; }

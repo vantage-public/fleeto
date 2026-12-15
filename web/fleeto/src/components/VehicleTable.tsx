@@ -1,0 +1,137 @@
+// The vehicle list: a dense table on wide screens, cards on a phone. Plain data in, so the
+// gallery shows it with sample rows. Rows arrive in the server's order and are shown as they are.
+import { cn } from "@/lib/utils";
+import { meter, vehicleLine } from "@/lib/format";
+import { Table, TBody, TD, TH, THead, TR } from "./ui/table";
+import { Empty, ErrorNote, Loading, StatusDot, VehicleMark } from "./fleet";
+
+export interface VehicleRow {
+  id: string;
+  name: string | null;
+  year: number | null;
+  make: string | null;
+  model: string | null;
+  vin: string | null;
+  license_plate: string | null;
+  statusName: string | null;
+  statusColor: string | null;
+  typeName: string | null;
+  groupPath: string | null;
+  meter: number | null;
+  meterUnit: string | null;
+  archived: boolean;
+  /** chunk 02: the current operator's name and contact id */
+  operator?: string | null;
+  operatorId?: string | null;
+}
+
+export function VehicleTable({
+  rows,
+  loading,
+  error,
+  selected,
+  onSelect,
+  onOpen,
+  emptyText = "No vehicles match.",
+}: {
+  rows: VehicleRow[];
+  loading?: boolean;
+  error?: string | null;
+  selected?: number;
+  onSelect?: (index: number) => void;
+  onOpen?: (row: VehicleRow) => void;
+  emptyText?: string;
+}) {
+  if (error) return <ErrorNote message={error} />;
+  if (loading && rows.length === 0) return <Loading label="Loading vehicles…" />;
+  if (rows.length === 0) return <Empty>{emptyText}</Empty>;
+
+  return (
+    <>
+      <div className="hidden md:block">
+        <Table>
+          <THead>
+            <TR>
+              <TH className="w-[30%]">Vehicle</TH>
+              <TH>VIN / Plate</TH>
+              <TH>Status</TH>
+              <TH>Type</TH>
+              <TH>Group</TH>
+              <TH>Operator</TH>
+              <TH className="text-right">Current meter</TH>
+            </TR>
+          </THead>
+          <TBody>
+            {rows.map((r, i) => (
+              <TR
+                key={r.id}
+                aria-selected={selected === i}
+                onClick={() => {
+                  onSelect?.(i);
+                  onOpen?.(r);
+                }}
+                className={cn("cursor-pointer hover:bg-muted/60", selected === i && "bg-brand/5 outline outline-brand/40")}
+              >
+                <TD>
+                  <div className="flex items-center gap-2.5">
+                    <VehicleMark name={r.name} />
+                    <div className="min-w-0">
+                      <div className="truncate font-medium text-brand">
+                        {r.name ?? "—"}
+                        {r.archived && <span className="ml-2 text-xs font-normal text-muted-foreground">archived</span>}
+                      </div>
+                      <div className="truncate text-xs text-muted-foreground">{vehicleLine(r)}</div>
+                    </div>
+                  </div>
+                </TD>
+                <TD>
+                  <div className="font-mono text-xs">{r.vin ?? "—"}</div>
+                  <div className="text-xs text-muted-foreground">{r.license_plate ?? ""}</div>
+                </TD>
+                <TD>
+                  <StatusDot name={r.statusName} color={r.statusColor} />
+                </TD>
+                <TD className="whitespace-nowrap">{r.typeName ?? "—"}</TD>
+                <TD className="max-w-48 truncate" title={r.groupPath ?? undefined}>
+                  {r.groupPath ?? "—"}
+                </TD>
+                <TD className="max-w-40 truncate">{r.operator || <span className="text-muted-foreground">Unassigned</span>}</TD>
+                <TD className="text-right whitespace-nowrap tabular-nums">{meter(r.meter, r.meterUnit)}</TD>
+              </TR>
+            ))}
+          </TBody>
+        </Table>
+      </div>
+
+      <ul className="divide-y divide-border md:hidden">
+        {rows.map((r, i) => (
+          <li key={r.id}>
+            <button
+              type="button"
+              onClick={() => {
+                onSelect?.(i);
+                onOpen?.(r);
+              }}
+              className={cn("flex w-full items-start gap-3 px-4 py-3 text-left", selected === i && "bg-brand/5")}
+            >
+              <VehicleMark name={r.name} />
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="truncate font-medium text-brand">{r.name ?? "—"}</span>
+                  <span className="text-xs whitespace-nowrap tabular-nums">{meter(r.meter, r.meterUnit)}</span>
+                </div>
+                <div className="truncate text-xs text-muted-foreground">{vehicleLine(r)}</div>
+                <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+                  <StatusDot name={r.statusName} color={r.statusColor} />
+                  <span className="text-muted-foreground">{r.typeName}</span>
+                  <span className="truncate text-muted-foreground">{r.groupPath}</span>
+                  {r.operator && <span className="truncate">{r.operator}</span>}
+                </div>
+              </div>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}

@@ -1,0 +1,31 @@
+# yaml-language-server: $schema=./table-schema-1.json
+# Read-only, straight from the Fleetio API (import source only): comments on any record type
+# (commentable_type + commentable_id); author_id is the author's contact. Condition:
+# updated_after.
+datasource: fleetio
+title: Fleetio comment
+columns:
+  id: { type: int, flags: [id] }
+  title: { type: string }
+  comment: { type: string, flags: [title] }
+  html_content: { type: string }
+  commentable_type: { type: string }
+  commentable_id: { type: int }
+  author_id: { type: int }
+  created_at: { type: string }
+  updated_at: { type: string }
+  updated_after: { type: string }
+cmd:
+  rhai: |
+    let params = [];
+    for c in conditions {
+      if c.field == "updated_after" && c.value != () { params += [`filter[updated_at][gt]=${c.value}`]; }
+    }
+    let out = run(["list", "comments"] + params);
+    if out.exit_code != 0 { throw out.stderr; }
+    let rows = parse_json(out.stdout);
+    for i in 0..rows.len() {
+      let a = rows[i].author;
+      if a != () { rows[i].author_id = a.id; }
+    }
+    rows

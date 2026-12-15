@@ -15,16 +15,23 @@ the endpoints listed in its `features.md`.
 | 01 | vehicles (list, profile, groups, statuses, types, meter history; sign-in at minimum; migration page and "Pull from Fleetio") | not started | 0/27 | | 6 / 9 / 1,700 + 2,300 | |
 | 02 | contacts, users and vehicle assignments (operators, technicians, basic roles) | specced | 0/18 (17 specced, 1 postponed) | 01 | 4 / 4 / 900 + 1,400 | |
 | 03 | vendors and places | specced | 0/12 (11 specced, 1 postponed) | 01 | 4 / 2 / 500 + 900 | |
-| 04 | fuel, charging and expenses (fuel types, expense types, cost per mile) | not started | 0/18 | 01, 03 | 5 / 5 / 1,100 + 1,600 | |
-| 05 | issues, faults and recalls (priorities, assignees, comments, labels) | not started | 0/20 | 01, 02 | 5 / 8 / 1,300 + 1,900 | |
-| 06 | service: work orders, service history, service tasks (VMRS codes, labor and parts lines, totals) | not started | 0/24 | 01-03, 05 | 6 / 11 / 2,400 + 3,000 | |
-| 07 | service reminders and service programs (time/meter intervals, due soon, overdue, snooze) | not started | 0/15 | 01, 06 | 4 / 4 / 1,300 + 1,500 | |
-| 08 | renewals: vehicle renewal reminders and contact renewal reminders, their types | not started | 0/11 | 01, 02 | 3 / 4 / 600 + 900 | |
-| 09 | inspections: forms builder, submissions, item failures, schedules | not started | 0/18 | 01, 02, 05 | 6 / 6 / 1,800 + 2,800 | |
-| 10 | parts and inventory: parts, locations, stock, adjustments, purchase orders | not started | 0/21 | 03, 06 | 6 / 9 / 2,000 + 2,600 | |
-| 11 | documents and photos on any record | not started | 0/9 | 01-10 | 2 / 2 / 700 + 1,100 | |
-| 12 | dashboard (fleet overview tiles) and the import cut-over check | not started | 0/10 | 01-11 | 2 / 0 (query tables) / 700 + 1,100 | |
-| 13 | standard reports (cost, fuel economy, service history, utilisation), and notifications delivery hook-up | not started | 0/? | 01-12 | ~6 / 0 (query tables) / 900 + 1,500 | |
+| 04 | fuel, charging and expenses (fuel types, expense types, cost per mile) | specced | 0/18 (18 specced; charging import postponed inside one row) | 01, 03 | 5 / 5 / 1,100 + 1,600 | |
+| 05 | issues, faults and recalls (priorities, assignees, comments, labels) | specced | 0/20 (16 specced, 4 postponed) | 01, 02 | 5 / 9 / 1,300 + 1,900 | |
+| 06 | service: work orders, service history, service tasks (VMRS codes, labor and parts lines, totals) | specced | 0/23 (23 specced) | 01-03, 05 | 6 / 14 / 2,200 + 3,000 | |
+| 07 | service reminders and service programs (time/meter intervals, due soon, overdue, snooze), and the `notification` table | specced | 0/20 (19 specced, 1 postponed) | 01, 06 | 5 / 5 / 1,300 + 1,600 | |
+| 08 | renewals: vehicle renewal reminders and contact renewal reminders, their types | specced | 0/12 (12 specced; one `renewal` + one `renewal_type` table) | 01, 02, 04 | 3 / 2 / 600 + 900 | |
+| 09 | inspections: forms builder, submissions, item failures, schedules | specced | 0/20 (19 specced, 1 postponed) | 01, 02, 05, 07 | 6 / 5 / 1,800 + 2,800 | |
+| 10 | parts and inventory: parts, locations, stock, adjustments, purchase orders | specced | 0/23 (23 specced; Premium features specced from Fleetio's API schema) | 03, 06, 07 | 6 / 10 (`part_category`, `part_manufacturer`, `part_location`, `part`, `part_stock`, `inventory_reason`, `inventory_entry`, `purchase_order`, `purchase_order_line`; 06's `work_order_item` gains `stock`) / 2,000 + 2,600 | |
+| 11 | documents and photos on any record | specced | 0/11 (11 specced; one `attachment` table, files in the database) | 01-10 | 2 / 1 (+ `file_scratch`) / 700 + 1,100 | |
+| 12 | dashboard (role-aware home: fleet overview, technician "My work", driver "My vehicles") and the import cut-over check | specced | 0/14 (13 specced, 1 postponed) | 01-09 (10-11 optional) | 3 / 0 (2 query tables: `fleet_status_count`, `group_cost_month`; `import_run.full`) / 500 + 1,000 | |
+| 13 | standard reports: ten summaries (operating costs, cost trend, expenses by type, fuel, utilisation, service history, service by vehicle, reminder compliance, issues, inspections), one `run_report` action, CSV export and print; Export CSV on list screens | specced | 0/21 (18 specced, 3 postponed) | 01-09, 12 (shared query-table rule) | 2 / 0 (10 `report_*` query tables + `vehicle_cost_month` args) / 1,100 + 1,800 | |
+
+Chunk 13's reports (specced 2026-12-15, user away, defaults in its questions.md): R1 Operating
+costs, R2 Cost trend (total / per km by month), R3 Expenses by type, R4 Fuel summary, R5
+Utilisation, R6 Service history, R7 Service by vehicle, R8 Service reminder compliance, R9
+Issues summary, R10 Inspections summary and failures. All admin and manager only, read through
+`run_report`; the other 29 Fleetio reports postponed (list-type ones become Export CSV on list
+screens). Notifications delivery moved out of 13 (postponed, no channel chosen).
 
 Added 2026-12-15 by the user's choice: chunk 13 (reports); global search goes in 01's web shell;
 the `notification` table (channel-neutral) is built in 07 with the first reminders that need it.
@@ -83,6 +90,17 @@ the recommendation is "leave it out" unless marked otherwise.
 - Watchers on vehicles and vendors (Watch / Unwatch); notifications reach a vehicle's current
   operator through the assignment instead (02).
 - Geofence alert policies on places (needs telematics location entries) (03).
+- Fuel cards: Fuel Card flag, Alerts, Capacity Exception Volume, Location Exception Distance on
+  fuel entries (a fuel-card integration can write fuel entries with its own `source`) (04).
+- Fleetio's AI "Auto-assign" issue priority and the Automations builder ("Create a work order
+  when an issue is created") (05). Vantage can run a model from a workflow if wanted.
+- Recall feeds by VIN (Fleetio uses the US NHTSA database; EU has no VIN feed) (05).
+- Auto Integrate repair orders and the AI "Assessment" card on work orders (06).
+- Notification preferences and watch lists, comment / @mention / status-change / "created"
+  notices, daily and weekly summary emails (Overdue Issues Summary, Vehicle Summary), the
+  inbox's Archived folder; the email and SMS channels themselves plug into 07's
+  `send_notification` (07).
+- Reminder forecasting from usage per day (07, postponed Q-07-3).
 - User invitations by email, Language per user, Login Count, user statuses Invited / Dormant (02).
 - Motor pool reservations (`motor_pool_reservations`), accidents (`accidents`), linked vehicles
   (trailers, `vehicles/{id}/linked_vehicles`).

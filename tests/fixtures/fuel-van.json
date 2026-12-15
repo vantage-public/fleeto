@@ -1,0 +1,33 @@
+{
+  "fuel_type": [
+    { "id": "fuel_type:diesel", "name": "Diesel", "source": "fleeto" }
+  ],
+  "vendor": [
+    { "id": "vendor:shell", "name": "Shell Riga", "is_fuel": true, "is_service": false, "is_vehicle": false, "is_charging": false, "is_parts": false, "source": "fleeto" }
+  ],
+  "expense_type": [
+    { "id": "expense_type:insurance", "name": "Insurance", "source": "fleeto" },
+    { "id": "expense_type:tolls", "name": "Tolls", "source": "fleeto" }
+  ],
+  "contact": [
+    { "id": "contact:admin", "first_name": "Fleeto", "last_name": "Admin", "is_operator": false, "is_technician": false, "is_employee": true, "source": "fleeto" },
+    { "id": "contact:jacob", "first_name": "Jacob", "last_name": "Silva", "is_operator": true, "is_technician": false, "is_employee": true, "source": "fleeto" }
+  ],
+  "vehicle": [
+    { "id": "vehicle:van", "name": "VAN-01", "meter_unit": "km", "secondary_meter_unit": "none", "fuel_type": "fuel_type:diesel", "ownership": "owned", "source": "fleeto" },
+    { "id": "vehicle:digger", "name": "DIG-01", "meter_unit": "hr", "secondary_meter_unit": "none", "fuel_type": "fuel_type:diesel", "ownership": "owned", "source": "fleeto" },
+    { "id": "vehicle:ev", "name": "EV-01", "meter_unit": "km", "secondary_meter_unit": "none", "ownership": "leased", "source": "fleeto" }
+  ],
+  "meter_entry": [
+    { "id": "meter_entry:van0", "vehicle": "vehicle:van", "date": "2026-11-01", "value": 10000.0, "is_secondary": false, "void": false, "note": "Fuel entry", "fuel_entry": "fuel_entry:van0", "source": "fleeto" },
+    { "id": "meter_entry:dig0", "vehicle": "vehicle:digger", "date": "2026-11-01", "value": 1200.0, "is_secondary": false, "void": false, "note": "Fuel entry", "fuel_entry": "fuel_entry:dig0", "source": "fleeto" },
+    { "id": "meter_entry:ev0", "vehicle": "vehicle:ev", "date": "2026-11-01", "value": 5000.0, "is_secondary": false, "void": false, "note": "Charging entry", "charging_entry": "charging_entry:ev0", "source": "fleeto" }
+  ],
+  "charging_entry": [
+    { "id": "charging_entry:ev0", "vehicle": "vehicle:ev", "started_at": "2026-11-01T18:00:00Z", "ended_at": "2026-11-01T22:00:00Z", "meter": 5000.0, "meter_void": false, "energy_kwh": 40.0, "price_per_kwh": 0.3, "energy_cost": 12.0, "fees": 0.0, "total": 12.0, "is_personal": false, "reference": "C0", "economy_note": "First entry", "source": "fleeto" }
+  ],
+  "fuel_entry": [
+    { "id": "fuel_entry:van0", "vehicle": "vehicle:van", "date": "2026-11-01T08:00:00Z", "meter": 10000.0, "meter_void": false, "volume": 50.0, "price_per_litre": 1.6, "total": 80.0, "fuel_type": "fuel_type:diesel", "vendor": "vendor:shell", "reference": "R0", "is_partial": false, "is_reset": false, "is_personal": false, "economy_note": "First entry", "source": "fleeto" },
+    { "id": "fuel_entry:dig0", "vehicle": "vehicle:digger", "date": "2026-11-01T08:00:00Z", "meter": 1200.0, "meter_void": false, "volume": 100.0, "price_per_litre": 1.5, "total": 150.0, "fuel_type": "fuel_type:diesel", "reference": "D0", "is_partial": false, "is_reset": false, "is_personal": false, "economy_note": "First entry", "source": "fleeto" }
+  ]
+}

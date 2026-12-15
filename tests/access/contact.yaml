@@ -1,0 +1,47 @@
+# Contacts: admin and manager read and write everything; technicians and drivers read basic
+# details only (personal columns removed) and change nothing. agents/chunks/02-contacts/notes/users-and-roles.md
+app: fleeto
+table: contact
+cases:
+  - name: the office reads personal details
+    as: office.*
+    record: { first_name: Jacob, last_name: Silva }
+    read: { visible: true, columns: { first_name: shown, email: shown, license_number: shown, mobile_phone: shown, hourly_labor_rate: shown } }
+
+  - name: technicians and drivers read basic details only
+    as: field.*
+    record: { first_name: Jacob, last_name: Silva }
+    read: { visible: true, columns: { first_name: shown, email: shown, group: shown, is_operator: shown, license_number: hidden, mobile_phone: hidden, birth_date: hidden, hourly_labor_rate: hidden } }
+
+  - name: managers edit contacts
+    as: office.manager
+    record: { first_name: Jacob, last_name: Silva }
+    patch: { job_title: Senior driver }
+    expect: allowed
+
+  - name: technicians and drivers can't edit contacts
+    as: field.*
+    record: { first_name: Jacob, last_name: Silva }
+    patch: { middle_name: J }
+    expect: { refused: "can't change contacts" }
+
+  - name: a driver searching for an employee number finds nothing
+    as: field.driver
+    list: { count: 0, where: { search_text: { like: d101 } } }
+
+  - name: drivers can't add contacts
+    as: field.driver
+    insert: { first_name: Nobody }
+    expect: refused
+
+  # Security review of chunk 02: current_vehicles reads assignments past the row scope, so a
+  # group-limited manager does not get it; an unlimited admin does.
+  - name: the limited manager does not get the assigned vehicles column
+    as: office.manager
+    record: { first_name: Jacob, last_name: Silva }
+    read: { visible: true, columns: { first_name: shown, current_vehicles: hidden } }
+
+  - name: the admin gets the assigned vehicles column
+    as: office.admin
+    record: { first_name: Jacob, last_name: Silva }
+    read: { visible: true, columns: { current_vehicles: shown } }

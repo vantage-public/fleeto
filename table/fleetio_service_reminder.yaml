@@ -1,0 +1,47 @@
+# yaml-language-server: $schema=./table-schema-1.json
+# Read-only, straight from the Fleetio API (import source only). Conditions: vehicle_id
+# (filtered here: Fleetio ignores the filter), updated_after.
+datasource: fleetio
+title: Fleetio service reminder
+columns:
+  id: { type: int, flags: [id] }
+  vehicle_id: { type: int }
+  service_task_id: { type: int }
+  service_task_name: { type: string, flags: [title] }
+  active: { type: bool }
+  time_interval: { type: int }
+  time_frequency: { type: string }
+  due_soon_time_threshold_interval: { type: int }
+  due_soon_time_threshold_frequency: { type: string }
+  meter_interval: { type: float }
+  due_soon_meter_threshold: { type: float }
+  next_due_at: { type: string }
+  next_due_meter_value: { type: float }
+  snooze_until: { type: string }
+  secondary_meter: { type: bool }
+  latest_occurrence_id: { type: int }
+  service_reminder_status_name: { type: string }
+  created_at: { type: string }
+  updated_at: { type: string }
+  updated_after: { type: string }
+cmd:
+  rhai: |
+    let params = [];
+    let only = ();
+    for c in conditions {
+      // This page-numbered endpoint filters with q[<field>_<predicate>]; filter[...] is ignored.
+      if c.field == "vehicle_id" { only = c.value.to_string(); params += [`q[vehicle_id_eq]=${parse_int(only)}`]; }
+      if c.field == "updated_after" && c.value != () { params += [`q[updated_at_gt]=${c.value}`]; }
+    }
+    let out = run(["list", "service_reminders"] + params);
+    if out.exit_code != 0 { throw out.stderr; }
+    let num = |v| if v == () { () } else if type_of(v) == "string" { parse_float(v) } else { v.to_float() };
+    let rows = [];
+    for r in parse_json(out.stdout) {
+      if only != () && r.vehicle_id.to_string() != only { continue; }
+      for k in ["meter_interval", "due_soon_meter_threshold", "next_due_meter_value"] { r[k] = num.call(r[k]); }
+      let o = r.latest_occurrence;
+      r.latest_occurrence_id = if type_of(o) == "map" { o.id } else { () };
+      rows += [r];
+    }
+    rows

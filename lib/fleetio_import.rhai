@@ -6,9 +6,23 @@
 //
 // `t` is a map of table handles built by the action (helpers have no table() of their own):
 //   runs, errors, vehicle_group, vehicle_status, vehicle_type, fuel_type, vehicle, meter_entry,
-//   f_vehicle_group, f_vehicle_status, f_vehicle_type, f_fuel_type, f_vehicle, f_meter_entry
+//   f_vehicle_group, f_vehicle_status, f_vehicle_type, f_fuel_type, f_vehicle, f_meter_entry,
+//   contact, vehicle_assignment, f_contact, f_vehicle_assignment (02),
+//   vendor, place, f_vendor, f_place (03),
+//   expense_type, expense_entry, fuel_entry, f_expense_type, f_expense_entry, f_fuel_entry (04),
+//   issue_priority, issue, issue_assignee, issue_label, label, fault, comment, f_issue_priority,
+//   f_issue, f_fault, f_comment (05),
+//   service_task, service_task_category, vmrs_code, work_order_status, work_order,
+//   work_order_line, work_order_item, work_order_issue, service_entry, service_entry_line,
+//   service_entry_issue, service_reminder, f_service_task, f_vmrs_reason, f_work_order_status,
+//   f_work_order, f_service_entry, f_service_reminder (06, 07)
 
-fn areas() { ["vehicle_groups", "vehicle_statuses", "vehicle_types", "fuel_types", "vehicles", "meter_entries"] }
+fn areas() { ["vehicle_groups", "vehicle_statuses", "vehicle_types", "fuel_types", "vehicles", "meter_entries",
+               "contacts", "vehicle_assignments", "vendors", "places",
+               "expense_types", "expense_entries", "fuel_entries",
+               "issue_priorities", "faults", "issues",
+               "vmrs_codes", "service_tasks", "work_order_statuses", "service_reminders", "work_orders", "service_entries",
+               "comments"] }
 
 fn area_label(area) {
     switch area {
@@ -18,6 +32,23 @@ fn area_label(area) {
         "fuel_types" => "Fuel types",
         "vehicles" => "Vehicles",
         "meter_entries" => "Meter entries",
+        "contacts" => "Contacts",
+        "vehicle_assignments" => "Vehicle assignments",
+        "vendors" => "Vendors",
+        "places" => "Places",
+        "expense_types" => "Expense types",
+        "expense_entries" => "Expense entries",
+        "fuel_entries" => "Fuel entries",
+        "issue_priorities" => "Issue priorities",
+        "faults" => "Faults",
+        "issues" => "Issues",
+        "comments" => "Comments",
+        "vmrs_codes" => "VMRS codes",
+        "service_tasks" => "Service tasks",
+        "work_order_statuses" => "Work order statuses",
+        "service_reminders" => "Service reminders",
+        "work_orders" => "Work orders",
+        "service_entries" => "Service entries",
         "pull_vehicle" => "Pull one vehicle",
         _ => area
     }
@@ -32,6 +63,23 @@ fn fleetio_path(area) {
         "fuel_types" => "fuel_types",
         "vehicles" => "vehicles",
         "meter_entries" => "meter_entries",
+        "contacts" => "contacts",
+        "vehicle_assignments" => "vehicle_assignments",
+        "vendors" => "vendors",
+        "places" => "places",
+        "expense_types" => "expense_entry_types",
+        "expense_entries" => "expense_entries",
+        "fuel_entries" => "fuel_entries",
+        "issue_priorities" => "issue_priorities",
+        "faults" => "faults",
+        "issues" => "issues",
+        "comments" => "comments",
+        "vmrs_codes" => "vmrs_reason_for_repairs",
+        "service_tasks" => "service_tasks",
+        "work_order_statuses" => "work_order_statuses",
+        "service_reminders" => "service_reminders",
+        "work_orders" => "work_orders",
+        "service_entries" => "service_entries",
         _ => ()
     }
 }
@@ -135,6 +183,255 @@ fn map_meter_entry(f, units, at) {
     m
 }
 
+// chunk 02: contacts. `archived_at` is set for rows read from contacts/archived (Fleetio's
+// own archive time isn't in its API) unless Fleeto already has one.
+fn map_contact(f, at) {
+    let m = common(f, at);
+    m.first_name = if f.first_name == () || f.first_name == "" { f.name } else { f.first_name };
+    m.middle_name = f.middle_name;
+    m.last_name = f.last_name;
+    m.email = f.email;
+    m.group = link("vehicle_group", f.group_id);
+    m.image_url = f.default_image_url;
+    m.is_operator = f.vehicle_operator == true;
+    m.is_technician = f.technician == true;
+    m.is_employee = f.employee == true;
+    m.mobile_phone = f.mobile_phone_number;
+    m.home_phone = f.home_phone_number;
+    m.work_phone = f.work_phone_number;
+    m.other_phone = f.other_phone_number;
+    m.street_address = f.street_address;
+    m.street_address_2 = f.street_address_line_2;
+    m.city = f.city;
+    m.region = f.region;
+    m.postal_code = f.postal_code;
+    m.country = f.country;
+    m.job_title = f.job_title;
+    let num_ = f.employee_number;
+    if num_ != () && num_.starts_with("#") { num_ = num_.sub_string(1); }
+    m.employee_number = num_;
+    m.birth_date = date_only(f.birth_date);
+    m.start_date = date_only(f.start_date);
+    m.leave_date = date_only(f.leave_date);
+    m.license_number = f.license_number;
+    m.license_class = f.license_class;
+    m.license_region = f.license_state;
+    m.hourly_labor_rate = num(f.hourly_labor_rate);
+    m.fleetio_user_type = f.user_type;
+    m
+}
+
+// `units` maps a Fleetio vehicle id (text) to #{ primary, secondary } meter units.
+fn map_assignment(f, units, at) {
+    let u = units[f.vehicle_id.to_string()];
+    let unit = if u == () { "km" } else { u.primary };
+    let m = common(f, at);
+    m.vehicle = link("vehicle", f.vehicle_id);
+    m.contact = link("contact", f.contact_id);
+    m.started_at = f.started_at;
+    m.ended_at = f.ended_at;
+    m.start_meter = meter(f.starting_meter_entry_value, unit);
+    m.end_meter = meter(f.ending_meter_entry_value, unit);
+    m
+}
+
+// chunk 03: vendors and places
+fn map_vendor(f, at) {
+    let m = common(f, at);
+    m.name = f.name;
+    m.phone = f.phone;
+    m.website = f.website;
+    m.notes = f.notes;
+    m.street_address = f.street_address;
+    m.street_address_2 = f.street_address_line_2;
+    m.city = f.city;
+    m.region = f.region;
+    m.postal_code = f.postal_code;
+    m.country = f.country;
+    m.latitude = num(f.latitude);
+    m.longitude = num(f.longitude);
+    m.contact_name = f.contact_name;
+    m.contact_phone = f.contact_phone;
+    m.contact_email = f.contact_email;
+    m.is_fuel = f.fuel == true;
+    m.is_service = f.service == true;
+    m.is_vehicle = f.vehicle == true;
+    m.is_parts = f.parts == true;
+    m.is_charging = false;
+    m.archived_at = if f.archived_at != () { f.archived_at } else if f.archived == true { at } else { () };
+    m
+}
+
+fn map_place(f, at) {
+    let m = common(f, at);
+    m.name = f.name;
+    m.description = f.description;
+    m.address = f.address;
+    m.latitude = num(f.latitude);
+    m.longitude = num(f.longitude);
+    m.radius_m = f.radius_in_meters;
+    m.polygon = f.polygon;
+    m
+}
+
+// chunk 04: fuel and expenses. Litres from Fleetio's litres or US/UK gallons; the total from
+// cents, else volume × unit price; the price per litre from the two (unrounded, so the
+// fuel_entry hook's "any two give the third" check always agrees).
+fn map_fuel_entry(f, units, at) {
+    let u = units[f.vehicle_id.to_string()];
+    let unit = if u == () { "km" } else { u.primary };
+    let m = common(f, at);
+    m.vehicle = link("vehicle", f.vehicle_id);
+    m.date = f.date;
+    m.fuel_type = link("fuel_type", f.fuel_type_id);
+    m.vendor = link("vendor", f.vendor_id);
+    m.reference = f.reference;
+    m.is_partial = f.partial == true;
+    m.is_reset = f.reset == true;
+    m.is_personal = f.personal == true;
+    let l = num(f.liters);
+    let us = num(f.us_gallons);
+    let uk = num(f.uk_gallons);
+    let litres = if l != () { l } else if us != () { us * 3.785411784 } else if uk != () { uk * 4.54609 } else { () };
+    if litres != () { litres = (litres * 1000.0).round() / 1000.0; }
+    let in_units = if us != () { us } else if uk != () { uk } else { l };
+    let cents = num(f.total_amount_cents);
+    let price = num(f.price_per_volume_unit);
+    let total = if cents != () { cents / 100.0 } else if in_units != () && price != () { ((in_units * price) * 100.0).round() / 100.0 } else { () };
+    m.volume = litres;
+    m.total = total;
+    m.price_per_litre = if total != () && litres != () && litres > 0.0 { total / litres } else { () };
+    m.meter = meter(f.meter_value, unit);
+    m.meter_void = f.meter_void == true;
+    m
+}
+
+// The fuel entry's (or issue's) embedded meter entry, owned by it.
+fn map_owned_reading(f, units, at, owner_col, owner_id) {
+    let u = units[f.vehicle_id.to_string()];
+    let unit = if u == () { "km" } else { u.primary };
+    let m = #{ fleetio_id: f.meter_entry_id, fleetio_synced_at: at, source: "fleetio" };
+    m.vehicle = link("vehicle", f.vehicle_id);
+    m.date = date_only(if f.date != () { f.date } else { f.reported_at });
+    m.value = meter(f.meter_value, unit);
+    m.is_secondary = false;
+    m["void"] = f.meter_void == true;
+    m[owner_col] = owner_id;
+    m
+}
+
+fn map_expense_entry(f, at) {
+    let m = common(f, at);
+    m.vehicle = link("vehicle", f.vehicle_id);
+    m.expense_type = link("expense_type", f.expense_entry_type_id);
+    m.vendor = link("vendor", f.vendor_id);
+    let cents = num(f.total_amount_cents);
+    m.amount = if cents == () { () } else { cents / 100.0 };
+    m.date = date_only(f.occurred_at);
+    m.notes = f.notes;
+    m
+}
+
+// chunk 05: issues, faults, comments
+fn map_fault(f, at) {
+    let m = common(f, at);
+    m.vehicle = link("vehicle", f.vehicle_id);
+    m.code = f.code;
+    m.name = f.name;
+    m.description = f.description;
+    m.is_critical = false;
+    m.status = if f.status == () { "open" } else { f.status };
+    m.occurrences = f.count;
+    m.first_occurred_at = f.created_at;
+    m.last_occurred_at = f.last_occurred_at;
+    m.external_id = f.external_id;
+    m.provider = f.source;
+    m
+}
+
+fn map_issue(f, units, at, default_priority) {
+    let u = units[f.vehicle_id.to_string()];
+    let unit = if u == () { "km" } else { u.primary };
+    let m = common(f, at);
+    let digits = f.number.to_string();
+    digits.replace("#", "");
+    m.number = parse_int(digits);
+    m.vehicle = link("vehicle", f.vehicle_id);
+    m.priority = default_priority;
+    m.summary = if f.summary == () || f.summary == "" { f.name } else { f.summary };
+    m.description = f.description;
+    let state = if f.state == () { "open" } else { f.state.to_string() };
+    state.make_lower();
+    m.status = state;
+    let s = m.summary.to_string();
+    m.origin = if f.fault_id != () || s.starts_with("[Fault]") { "fault" }
+               else if s.starts_with("[Recall]") { "recall" }
+               else if f.submitted_inspection_form_id != () { "inspection" } else { "manual" };
+    m.reported_at = f.reported_at;
+    m.reported_by = link("contact", f.reported_by_id);
+    m.meter = meter(f.meter_value, unit);
+    m.due_date = date_only(f.due_date);
+    m.due_meter = meter(f.due_meter_value, unit);
+    m.resolved_at = f.resolved_at;
+    m.closed_at = f.closed_at;
+    m
+}
+
+// Fleetio commentable type -> Fleeto's comment column (later chunks add theirs).
+fn comment_parent(kind) {
+    switch kind {
+        "Issue" => "issue",
+        "Vehicle" => "vehicle",
+        "FuelEntry" => "fuel_entry",
+        "ChargingEntry" => "charging_entry",
+        "ExpenseEntry" => "expense_entry",
+        "Contact" => "contact",
+        "Vendor" => "vendor",
+        "WorkOrder" => "work_order",
+        "ServiceEntry" => "service_entry",
+        "ServiceReminder" => "service_reminder",
+        _ => ()
+    }
+}
+
+fn map_comment(f, at) {
+    let col = comment_parent(f.commentable_type);
+    let m = common(f, at);
+    m.kind = "comment";
+    m.body = if f.comment != () && f.comment != "" { f.comment } else { f.html_content };
+    m.title = if f.title == "" { () } else { f.title };
+    m.author = link("contact", f.author_id);
+    m[col] = link(col, f.commentable_id);
+    m
+}
+
+// Links the issue to its assignees and labels (adding the missing ones) and its fault.
+fn link_issue(t, run_id, f, issue_id, c) {
+    for cid in (if f.assignee_ids == () { "" } else { f.assignee_ids }).split(",") {
+        if cid == "" { continue; }
+        let contact = link("contact", cid);
+        if t.contact.get(key(cid)) == () { continue; }
+        if t.issue_assignee.where("issue", issue_id).where("contact", contact).count() == 0 {
+            t.issue_assignee.insert(#{ issue: issue_id, contact: contact });
+        }
+    }
+    for pair in (if f.label_list == () { "" } else { f.label_list }).split("|") {
+        if pair == "" { continue; }
+        let i = pair.index_of(":");
+        let lid = pair.sub_string(0, i);
+        let name = pair.sub_string(i + 1);
+        c = put(t.label, t.errors, run_id, "issues", parse_int(lid), #{ fleetio_id: parse_int(lid), fleetio_synced_at: now(), source: "fleetio", name: name }, c);
+        let label = link("label", lid);
+        if t.issue_label.where("issue", issue_id).where("label", label).count() == 0 {
+            t.issue_label.insert(#{ issue: issue_id, label: label });
+        }
+    }
+    if f.fault_id != () && t.fault.get(key(f.fault_id)) != () {
+        t.fault.patch(key(f.fault_id), #{ issue: issue_id });
+    }
+    c
+}
+
 fn units_of(fleetio_vehicles) {
     let units = #{};
     for v in fleetio_vehicles {
@@ -179,6 +476,19 @@ fn compact(m) {
 fn put(dst, errors, run_id, area, fid, row, c) {
     try {
         let k = key(fid);
+        let existed = dst.get(k) != ();
+        dst.upsert(k, compact(row));
+        if existed { c.updated += 1; } else { c.created += 1; }
+    } catch (e) {
+        c.failed += 1;
+        errors.insert(#{ run: run_id, area: area, fleetio_id: fid, message: e.to_string(), created_at: now() });
+    }
+    c
+}
+
+// Upserts one row under a key of its own (vmrs codes "fr<id>", fill-in items "fl<id>").
+fn put_keyed(dst, errors, run_id, area, fid, k, row, c) {
+    try {
         let existed = dst.get(k) != ();
         dst.upsert(k, compact(row));
         if existed { c.updated += 1; } else { c.created += 1; }
@@ -247,6 +557,181 @@ fn run_area(t, area, full) {
                     c = put(t.meter_entry, t.errors, run_id, area, f.id, map_meter_entry(f, units, at), c);
                 }
             }
+            "contacts" => {
+                // active ones changed since the last run, plus the (short) archived list whole
+                let src = if after == () { t.f_contact.list() } else { t.f_contact.where("updated_after", after).list() };
+                let archived = t.f_contact.where("archived", true).list();
+                c.fetched = src.len() + archived.len();
+                c = put_all(t.contact, t.errors, run_id, area, src.map(|f| map_contact(f, at)), c);
+                for f in archived {
+                    let m = map_contact(f, at);
+                    let had = t.contact.get(key(f.id));
+                    if had == () || had.archived_at == () { m.archived_at = at; }
+                    c = put(t.contact, t.errors, run_id, area, f.id, m, c);
+                }
+            }
+            "vehicle_assignments" => {
+                let units = units_of(t.f_vehicle.list());
+                let src = if after == () { t.f_vehicle_assignment.list() } else { t.f_vehicle_assignment.where("updated_after", after).list() };
+                c.fetched = src.len();
+                for f in src {
+                    let missing = if t.vehicle.get(key(f.vehicle_id)) == () { `Vehicle ${f.vehicle_id} isn't imported yet; import vehicles first` }
+                                  else if t.contact.get(key(f.contact_id)) == () { `Contact ${f.contact_id} isn't imported yet; import contacts first` }
+                                  else { "" };
+                    if missing != "" {
+                        c.failed += 1;
+                        t.errors.insert(#{ run: run_id, area: area, fleetio_id: f.id, created_at: now(), message: missing });
+                        continue;
+                    }
+                    c = put(t.vehicle_assignment, t.errors, run_id, area, f.id, map_assignment(f, units, at), c);
+                }
+            }
+            "vendors" => {
+                let src = if after == () { t.f_vendor.list() } else { t.f_vendor.where("updated_after", after).list() };
+                let archived = t.f_vendor.where("archived", true).list();
+                c.fetched = src.len() + archived.len();
+                c = put_all(t.vendor, t.errors, run_id, area, (src + archived).map(|f| map_vendor(f, at)), c);
+            }
+            "places" => {
+                let src = if after == () { t.f_place.list() } else { t.f_place.where("updated_after", after).list() };
+                c.fetched = src.len();
+                c = put_all(t.place, t.errors, run_id, area, src.map(|f| map_place(f, at)), c);
+            }
+            // ---------- chunk 04 ----------
+            "expense_types" => {
+                let src = t.f_expense_type.list();
+                c.fetched = src.len();
+                c = put_all(t.expense_type, t.errors, run_id, area, src.map(|f| map_named(f, at)), c);
+            }
+            "expense_entries" => {
+                let src = if after == () { t.f_expense_entry.list() } else { t.f_expense_entry.where("updated_after", after).list() };
+                c.fetched = src.len();
+                c = import_expenses(t, run_id, area, src, at, c);
+            }
+            "fuel_entries" => {
+                let units = units_of(t.f_vehicle.list());
+                let src = if after == () { t.f_fuel_entry.list() } else { t.f_fuel_entry.where("updated_after", after).list() };
+                c.fetched = src.len();
+                c = import_fuel(t, run_id, area, src, units, at, c);
+            }
+            // ---------- chunk 05 ----------
+            "issue_priorities" => {
+                // Fleetio's rows replace the seeded ones of the same name (their colour stays)
+                let src = t.f_issue_priority.list();
+                c.fetched = src.len();
+                for f in src {
+                    let mine = t.issue_priority.where("name", f.name).first();
+                    let k = if mine == () { key(f.id) } else { bare(mine.id) };
+                    let row = #{ fleetio_id: f.id, fleetio_synced_at: at, name: f.name, description: f.description,
+                                 position: f.position, is_default: f["default"] == true };
+                    try {
+                        if mine == () { t.issue_priority.upsert(k, compact(row)); c.created += 1; }
+                        else { t.issue_priority.patch(mine.id, compact(row)); c.updated += 1; }
+                    } catch (e) {
+                        c.failed += 1;
+                        t.errors.insert(#{ run: run_id, area: area, fleetio_id: f.id, message: e.to_string(), created_at: now() });
+                    }
+                }
+            }
+            "faults" => {
+                let src = if after == () { t.f_fault.list() } else { t.f_fault.where("updated_after", after).list() };
+                c.fetched = src.len();
+                c = put_all(t.fault, t.errors, run_id, area, src.map(|f| map_fault(f, at)), c);
+            }
+            "issues" => {
+                let units = units_of(t.f_vehicle.list());
+                let src = if after == () { t.f_issue.list() } else { t.f_issue.where("updated_after", after).list() };
+                c.fetched = src.len();
+                c = import_issues(t, run_id, area, src, units, at, c);
+            }
+            "comments" => {
+                let src = if after == () { t.f_comment.list() } else { t.f_comment.where("updated_after", after).list() };
+                c.fetched = src.len();
+                let kept = #{};
+                for f in src {
+                    let col = comment_parent(f.commentable_type);
+                    if col == () {
+                        kept[f.commentable_type] = (kept[f.commentable_type] ?? 0) + 1;
+                        continue;
+                    }
+                    c = put(t.comment, t.errors, run_id, area, f.id, map_comment(f, at), c);
+                }
+                for k in kept.keys() { message += `${kept[k]} comments on ${k} kept for a later chunk. `; }
+            }
+            // ---------- chunks 06 / 07 ----------
+            "vmrs_codes" => {
+                let src = t.f_vmrs_reason.list();
+                c.fetched = src.len();
+                for f in src {
+                    c = put_keyed(t.vmrs_code, t.errors, run_id, area, f.id, `fr${f.id}`,
+                        #{ fleetio_id: f.id, fleetio_synced_at: at, source: "fleetio", kind: "reason",
+                           code: f.code, name: f.name, repair_type: f.repair_type }, c);
+                }
+            }
+            "service_tasks" => {
+                let src = if after == () { t.f_service_task.list() } else { t.f_service_task.where("updated_after", after).list() };
+                c.fetched = src.len();
+                let merged = 0;
+                for f in src {
+                    if f.merged_service_task_id != () { merged += 1; continue; }
+                    if f.category_id != () {
+                        try {
+                            t.service_task_category.upsert(key(f.category_id), compact(#{ name: f.category_name,
+                                parent: if f.category_parent_id == () || t.service_task_category.get(key(f.category_parent_id)) == () { () } else { link("service_task_category", f.category_parent_id) },
+                                fleetio_id: f.category_id, fleetio_synced_at: at, source: "fleetio" }));
+                        } catch (e) { }
+                    }
+                    let m = common(f, at);
+                    m.name = f.name;
+                    m.description = f.description;
+                    m.category = link("service_task_category", f.category_id);
+                    m.is_standard = f.standard == true;
+                    m.archived_at = f.archived_at;
+                    if f.vmrs_reason_id != () && t.vmrs_code.get(`fr${f.vmrs_reason_id}`) != () { m.vmrs_reason = `vmrs_code:fr${f.vmrs_reason_id}`; }
+                    if f.vmrs_system_id != () && t.vmrs_code.get(`fs${f.vmrs_system_id}`) != () { m.vmrs_system = `vmrs_code:fs${f.vmrs_system_id}`; }
+                    c = put(t.service_task, t.errors, run_id, area, f.id, m, c);
+                }
+                if merged > 0 { message = `${merged} merged tasks skipped`; }
+            }
+            "work_order_statuses" => {
+                // Fleetio's rows replace the seeded ones of the same name (their keys stay)
+                let src = t.f_work_order_status.list();
+                c.fetched = src.len();
+                let colours = ["teal", "orange", "olive", "grey", "blue", "yellow", "red", "green", "purple"];
+                for f in src {
+                    let mine = t.work_order_status.where("name", f.name).first();
+                    let row = #{ fleetio_id: f.id, fleetio_synced_at: at, name: f.name, description: f.description,
+                                 color: if colours.contains(f.color) { f.color } else { "grey" }, position: f.position,
+                                 is_default: f["default"] == true, is_completed: f.completed == true };
+                    try {
+                        if mine == () { t.work_order_status.upsert(key(f.id), compact(row)); c.created += 1; }
+                        else { t.work_order_status.patch(mine.id, compact(row)); c.updated += 1; }
+                    } catch (e) {
+                        c.failed += 1;
+                        t.errors.insert(#{ run: run_id, area: area, fleetio_id: f.id, message: e.to_string(), created_at: now() });
+                    }
+                }
+            }
+            "service_reminders" => {
+                let units = units_of(t.f_vehicle.list());
+                let src = if after == () { t.f_service_reminder.list() } else { t.f_service_reminder.where("updated_after", after).list() };
+                c.fetched = src.len();
+                let r = import_reminders(t, run_id, area, src, units, at, c);
+                c = r.c;
+                message = r.message;
+            }
+            "work_orders" => {
+                let units = units_of(t.f_vehicle.list());
+                let src = if after == () { t.f_work_order.list() } else { t.f_work_order.where("updated_after", after).list() };
+                c.fetched = src.len();
+                c = import_work_orders(t, run_id, area, src, units, at, c);
+            }
+            "service_entries" => {
+                let units = units_of(t.f_vehicle.list());
+                let src = if after == () { t.f_service_entry.list() } else { t.f_service_entry.where("updated_after", after).list() };
+                c.fetched = src.len();
+                c = import_service_entries(t, run_id, area, src, units, at, c);
+            }
             _ => { message = `Unknown import area ${area}`; }
         }
     } catch (e) {
@@ -255,6 +740,379 @@ fn run_area(t, area, full) {
     let status = finish(t.runs, run_id, c, message);
     #{ area: area, run: run_id.to_string(), status: status, fetched: c.fetched, created: c.created,
        updated: c.updated, failed: c.failed, message: message }
+}
+
+fn bare(id) {
+    let s = id.to_string();
+    let i = s.index_of(":");
+    if i < 0 { s } else { s.sub_string(i + 1) }
+}
+
+fn import_expenses(t, run_id, area, src, at, c) {
+    for f in src {
+        if t.vehicle.get(key(f.vehicle_id)) == () {
+            c.failed += 1;
+            t.errors.insert(#{ run: run_id, area: area, fleetio_id: f.id, created_at: now(),
+                message: `Vehicle ${f.vehicle_id} isn't imported yet; import vehicles first` });
+            continue;
+        }
+        c = put(t.expense_entry, t.errors, run_id, area, f.id, map_expense_entry(f, at), c);
+    }
+    c
+}
+
+// Fuel entries with their meter readings; then each touched vehicle's economy is recomputed.
+fn import_fuel(t, run_id, area, src, units, at, c) {
+    import "fuel" as fl;
+    let touched = #{};
+    for f in src {
+        if t.vehicle.get(key(f.vehicle_id)) == () {
+            c.failed += 1;
+            t.errors.insert(#{ run: run_id, area: area, fleetio_id: f.id, created_at: now(),
+                message: `Vehicle ${f.vehicle_id} isn't imported yet; import vehicles first` });
+            continue;
+        }
+        let before = c.failed;
+        c = put(t.fuel_entry, t.errors, run_id, area, f.id, map_fuel_entry(f, units, at), c);
+        if c.failed == before && f.meter_entry_id != () {
+            try { t.meter_entry.upsert(key(f.meter_entry_id), compact(map_owned_reading(f, units, at, "fuel_entry", link("fuel_entry", f.id)))); }
+            catch (e) { t.errors.insert(#{ run: run_id, area: area, fleetio_id: f.id, created_at: now(), message: `Meter reading: ${e}` }); }
+        }
+        touched[f.vehicle_id.to_string()] = true;
+    }
+    for vid in touched.keys() {
+        let v = t.vehicle.get(key(vid));
+        if v != () { fl::recalc_vehicle(t.fuel_entry, v.id, v.meter_unit, false); }
+    }
+    c
+}
+
+fn import_issues(t, run_id, area, src, units, at, c) {
+    let d = t.issue_priority.where("is_default", true).first();
+    let default_priority = if d == () { () } else { d.id };
+    for f in src {
+        if t.vehicle.get(key(f.vehicle_id)) == () {
+            c.failed += 1;
+            t.errors.insert(#{ run: run_id, area: area, fleetio_id: f.id, created_at: now(),
+                message: `Vehicle ${f.vehicle_id} isn't imported yet; import vehicles first` });
+            continue;
+        }
+        let had = t.issue.get(key(f.id));
+        let m = map_issue(f, units, at, if had != () && had.priority != () { had.priority } else { default_priority });
+        if t.contact.get(key(f.reported_by_id)) == () { m.reported_by = (); }
+        let before = c.failed;
+        c = put(t.issue, t.errors, run_id, area, f.id, m, c);
+        if c.failed > before { continue; }
+        let issue_id = link("issue", f.id);
+        if f.meter_entry_id != () && num(f.meter_value) != () {
+            try { t.meter_entry.upsert(key(f.meter_entry_id), compact(map_owned_reading(f, units, at, "issue", issue_id))); }
+            catch (e) { t.errors.insert(#{ run: run_id, area: area, fleetio_id: f.id, created_at: now(), message: `Meter reading: ${e}` }); }
+        }
+        c = link_issue(t, run_id, f, issue_id, c);
+    }
+    c
+}
+
+// ---------- chunks 06 / 07: service ----------
+
+fn repair_priority(code) {
+    switch code { "1" => "scheduled", "2" => "non_scheduled", "3" => "emergency", _ => () }
+}
+
+// Fleetio's discount, two taxes and warranty credits folded into one discount and one tax:
+// tax 2 makes the tax a fixed tax 1 + tax 2; credits make the discount a fixed discount + credits.
+fn money_of(f) {
+    let m = #{};
+    let credits = num(f.warranty_credits) ?? 0.0;
+    if f.discount_type == "fixed" || credits != 0.0 {
+        m.discount_type = "fixed";
+        m.discount_value = (num(f.discount) ?? 0.0) + credits;
+    } else {
+        m.discount_type = "percent";
+        m.discount_value = num(f.discount_percentage) ?? 0.0;
+    }
+    // service entries' fees and markups ride on the tax line too (fixed), so the total matches
+    let tax2 = (num(f.tax_2) ?? 0.0) + (num(f.fees) ?? 0.0) + (num(f.parts_markup) ?? 0.0) + (num(f.labor_markup) ?? 0.0);
+    if f.tax_1_type == "fixed" || tax2 != 0.0 {
+        m.tax_type = "fixed";
+        m.tax_value = (num(f.tax_1) ?? 0.0) + tax2;
+    } else {
+        m.tax_type = "percent";
+        m.tax_value = num(f.tax_1_percentage) ?? 0.0;
+    }
+    m
+}
+
+// The VMRS system code of an embedded line (the deepest level given) as vmrs_code:fs<id>,
+// created on first sight; and the reason for repair as vmrs_code:fr<id>.
+fn vmrs_links(t, l, at) {
+    let out = #{ system: (), reason: () };
+    let deepest = ();
+    for k in ["vmrs_component", "vmrs_assembly", "vmrs_system", "vmrs_system_group"] {
+        if deepest == () && type_of(l[k]) == "map" { deepest = l[k]; }
+    }
+    if deepest != () {
+        let codes = [deepest.system_group_code, deepest.system_code, deepest.assembly_code, deepest.component_code];
+        while codes.len() > 1 && (codes[codes.len() - 1] == () || codes[codes.len() - 1] == "000") { codes.pop(); }
+        let names = [];
+        for n in [deepest.system_group_name, deepest.system_name, deepest.assembly_name, deepest.component_name] {
+            if n != () && n != "" { names.push(n); }
+        }
+        let k = `fs${deepest.id}`;
+        try {
+            if t.vmrs_code.get(k) == () {
+                t.vmrs_code.upsert(k, #{ kind: "system", code: codes.reduce(|a, x| if a == () { x } else { a + "-" + x }),
+                    name: names.reduce(|a, x| if a == () { x } else { a + " › " + x }) ?? "VMRS",
+                    fleetio_id: deepest.id, fleetio_synced_at: at, source: "fleetio" });
+            }
+            out.system = `vmrs_code:${k}`;
+        } catch (e) { }
+    }
+    let r = l.vmrs_reason_for_repair;
+    if type_of(r) == "map" {
+        let k = `fr${r.id}`;
+        try {
+            if t.vmrs_code.get(k) == () {
+                t.vmrs_code.upsert(k, compact(#{ kind: "reason", code: r.code, name: r.name, repair_type: r.repair_type,
+                    fleetio_id: r.id, fleetio_synced_at: at, source: "fleetio" }));
+            }
+            out.reason = `vmrs_code:${k}`;
+        } catch (e) { }
+    }
+    out
+}
+
+fn err_row(t, run_id, area, fid, msg) {
+    t.errors.insert(#{ run: run_id, area: area, fleetio_id: fid, created_at: now(), message: msg });
+}
+
+fn cents(x) { (x * 100.0).round() / 100.0 }
+
+// Our total with the formula of lib/service.rhai; a difference from Fleetio's total over a cent
+// is written to import_error (the row is kept).
+fn check_total(t, run_id, area, fid, labor, parts, money, fleetio_total) {
+    import "service" as sv;
+    let tot = sv::totals(labor, parts, money.discount_type, money.discount_value, money.tax_type, money.tax_value);
+    let theirs = num(fleetio_total);
+    // Fleetio's sample totals round each line on its own, so a few cents apart is not reported
+    if theirs != () && (tot.total - theirs).abs() > 0.05 {
+        err_row(t, run_id, area, fid, `Totals differ: Fleetio ${theirs}, Fleeto ${tot.total}`);
+    }
+}
+
+fn import_reminders(t, run_id, area, src, units, at, c) {
+    import "reminder" as rm;
+    let secondary = 0;
+    for f in src {
+        if t.vehicle.get(key(f.vehicle_id)) == () { c.failed += 1; err_row(t, run_id, area, f.id, `Vehicle ${f.vehicle_id} isn't imported yet; import vehicles first`); continue; }
+        if t.service_task.get(key(f.service_task_id)) == () { c.failed += 1; err_row(t, run_id, area, f.id, `Service task ${f.service_task_id} isn't imported yet; import service tasks first`); continue; }
+        let u = units[f.vehicle_id.to_string()];
+        let unit = if u == () { "km" } else { u.primary };
+        let m = common(f, at);
+        m.vehicle = link("vehicle", f.vehicle_id);
+        m.service_task = link("service_task", f.service_task_id);
+        m.active = f.active != false;
+        m.notify = true;
+        let ti = f.time_interval;
+        if ti != () && ti > 0 {
+            m.time_interval = ti;
+            m.time_unit = f.time_frequency ?? "months";
+            m.time_due_soon = f.due_soon_time_threshold_interval;
+            m.time_due_soon_unit = f.due_soon_time_threshold_frequency ?? "weeks";
+        }
+        let mi = meter(f.meter_interval, unit);
+        if mi != () && mi > 0.0 {
+            m.meter_interval = mi;
+            m.meter_due_soon = meter(f.due_soon_meter_threshold, unit);
+        }
+        // the base taken back from Fleetio's own due points, so ours match
+        if f.next_due_at != () {
+            if m.time_interval != () { m.base_date = rm::add(date_only(f.next_due_at), -m.time_interval, m.time_unit); }
+            else { m.next_due_date_override = date_only(f.next_due_at); }
+        }
+        if m.base_date == () { m.base_date = date_only(f.created_at); }
+        let nm = meter(f.next_due_meter_value, unit);
+        if nm != () {
+            if m.meter_interval != () { m.base_meter = nm - m.meter_interval; } else { m.next_due_meter_override = nm; }
+        }
+        if f.snooze_until != () { m.snooze_until = f.snooze_until; }
+        m.last_service_entry = link("service_entry", f.latest_occurrence_id);
+        if f.secondary_meter == true { secondary += 1; }
+        c = put(t.service_reminder, t.errors, run_id, area, f.id, m, c);
+    }
+    #{ c: c, message: if secondary > 0 { `${secondary} reminders kept their primary schedule only (no secondary meter)` } else { "" } }
+}
+
+fn import_work_orders(t, run_id, area, src, units, at, c) {
+    let statuses = #{};
+    let default_status = ();
+    for s in t.work_order_status.list() {
+        if s.fleetio_id != () { statuses[s.fleetio_id.to_string()] = s.id; }
+        if s.is_default == true { default_status = s.id; }
+    }
+    for f in src {
+        if t.vehicle.get(key(f.vehicle_id)) == () { c.failed += 1; err_row(t, run_id, area, f.id, `Vehicle ${f.vehicle_id} isn't imported yet; import vehicles first`); continue; }
+        let u = units[f.vehicle_id.to_string()];
+        let unit = if u == () { "km" } else { u.primary };
+        let m = common(f, at);
+        let digits = f.number.to_string();
+        digits.replace("#", "");
+        m.number = parse_int(digits);
+        m.vehicle = link("vehicle", f.vehicle_id);
+        m.status = statuses[f.work_order_status_id.to_string()] ?? default_status;
+        m.repair_priority = repair_priority(f.priority_code);
+        m.issued_at = f.issued_at ?? f.created_at;
+        if f.issued_by_id != () && t.contact.get(key(f.issued_by_id)) != () { m.issued_by = link("contact", f.issued_by_id); }
+        if f.contact_id != () && t.contact.get(key(f.contact_id)) != () { m.assigned_to = link("contact", f.contact_id); }
+        if f.vendor_id != () && t.vendor.get(key(f.vendor_id)) != () { m.vendor = link("vendor", f.vendor_id); }
+        m.scheduled_start_at = f.scheduled_at;
+        m.started_at = f.started_at;
+        m.expected_completion_at = f.expected_completed_at;
+        m.completed_at = f.completed_at;
+        m.invoice_number = f.invoice_number;
+        m.po_number = f.purchase_order_number;
+        m.description = f.description;
+        let money = money_of(f);
+        m += money;
+        m.start_meter = if f.start_meter_id != () { meter(f.start_meter_value, unit) } else { () };
+        let end = if f.end_meter_id != () { meter(f.end_meter_value, unit) } else { () };
+        m.completion_meter = if end != () { end } else if f.completed_at != () { m.start_meter } else { () };
+        let before = c.failed;
+        c = put(t.work_order, t.errors, run_id, area, f.id, m, c);
+        if c.failed > before { continue; }
+        let wid = link("work_order", f.id);
+        if f.start_meter_id != () && m.start_meter != () {
+            try {
+                t.meter_entry.upsert(key(f.start_meter_id), compact(#{ vehicle: m.vehicle, date: date_only(f.start_meter_date ?? f.started_at ?? f.issued_at),
+                    value: m.start_meter, is_secondary: false, "void": f.start_meter_void == true, work_order: wid,
+                    note: `Work order #${m.number}`, fleetio_id: f.start_meter_id, fleetio_synced_at: at, source: "fleetio" }));
+            } catch (e) { err_row(t, run_id, area, f.id, `Meter reading: ${e}`); }
+        }
+        // lines and their labour and part items; amounts Fleetio typed on a line without items
+        // become one fill-in item, so the line adds up
+        let labor_total = 0.0;
+        let parts_total = 0.0;
+        let pos = 0;
+        for l in parse_json(f.lines_json ?? "{\"items\":[]}").items {
+            if l.item_type != "ServiceTask" { continue; }
+            if t.service_task.get(key(l.item_id)) == () { c.failed += 1; err_row(t, run_id, area, f.id, `Service task ${l.item_id} (${l.item_name}) isn't imported; import service tasks first`); continue; }
+            let v = vmrs_links(t, l, at);
+            let lid = link("work_order_line", l.id);
+            try {
+                t.work_order_line.upsert(key(l.id), compact(#{ work_order: wid, service_task: link("service_task", l.item_id),
+                    description: if l.description == "" { () } else { l.description }, position: l.position ?? pos,
+                    vmrs_system: v.system, vmrs_reason: v.reason, fleetio_id: l.id, fleetio_synced_at: at, source: "fleetio" }));
+            } catch (e) { c.failed += 1; err_row(t, run_id, area, f.id, `Line ${l.id}: ${e}`); continue; }
+            pos += 1;
+            let lab = 0.0;
+            let par = 0.0;
+            for s in l.work_order_sub_line_items ?? [] {
+                let q = num(s.quantity) ?? 0.0;
+                let uc = num(s.unit_cost) ?? 0.0;
+                let row = #{ work_order: wid, line: lid, quantity: q, unit_cost: uc, amount: q * uc,
+                             fleetio_id: s.id, fleetio_synced_at: at, source: "fleetio" };
+                if s.item_type == "Contact" {
+                    row.kind = "labor";
+                    if t.contact.get(key(s.item_id)) != () { row.contact = link("contact", s.item_id); }
+                    else { row.description = s.item_name; }
+                    lab += row.amount;
+                } else {
+                    row.kind = "part";
+                    row.description = if s.item_name != () && s.item_name != "" { s.item_name } else { s.description };
+                    par += row.amount;
+                }
+                if q <= 0.0 { err_row(t, run_id, area, f.id, `Sub-line ${s.id} has no quantity; skipped`); continue; }
+                try { t.work_order_item.upsert(key(s.id), compact(row)); }
+                catch (e) { err_row(t, run_id, area, f.id, `Item ${s.id}: ${e}`); }
+            }
+            for x in [["labor", "fl", num(l.labor_cost) ?? 0.0, lab, "Labour"], ["part", "fp", num(l.parts_cost) ?? 0.0, par, "Parts"]] {
+                let diff = cents(x[2] - x[3]);
+                let k = `${x[1]}${l.id}`;
+                if diff > 0.0 {
+                    try {
+                        t.work_order_item.upsert(k, #{ work_order: wid, line: lid, kind: x[0], description: x[4], quantity: 1.0,
+                            unit_cost: diff, amount: diff, fleetio_synced_at: at, source: "fleetio" });
+                    } catch (e) { err_row(t, run_id, area, f.id, `Line ${l.id} amount: ${e}`); }
+                    if x[0] == "labor" { lab += diff; } else { par += diff; }
+                } else if t.work_order_item.get(k) != () { t.work_order_item.delete(k); }
+            }
+            labor_total += lab;
+            parts_total += par;
+        }
+        for iid in (f.issue_ids ?? "").split(",") {
+            if iid == "" || t.issue.get(key(iid)) == () { continue; }
+            let isl = link("issue", iid);
+            if t.work_order_issue.where("work_order", wid).where("issue", isl).count() == 0 {
+                try { t.work_order_issue.insert(#{ work_order: wid, issue: isl, created_at: now() }); } catch (e) { }
+            }
+        }
+        check_total(t, run_id, area, f.id, labor_total, parts_total, money, f.total_amount);
+    }
+    c
+}
+
+fn import_service_entries(t, run_id, area, src, units, at, c) {
+    for f in src {
+        if t.vehicle.get(key(f.vehicle_id)) == () { c.failed += 1; err_row(t, run_id, area, f.id, `Vehicle ${f.vehicle_id} isn't imported yet; import vehicles first`); continue; }
+        let u = units[f.vehicle_id.to_string()];
+        let unit = if u == () { "km" } else { u.primary };
+        let m = common(f, at);
+        m.vehicle = link("vehicle", f.vehicle_id);
+        m.completed_at = f.completed_at ?? f.created_at;
+        m.started_at = f.started_at;
+        m.reference = f.reference;
+        m.general_notes = f.general_notes;
+        if f.vendor_id != () && t.vendor.get(key(f.vendor_id)) != () { m.vendor = link("vendor", f.vendor_id); }
+        let has_wo = f.work_order_id != () && t.work_order.get(key(f.work_order_id)) != ();
+        if has_wo { m.work_order = link("work_order", f.work_order_id); }
+        m.repair_priority = repair_priority(f.priority_code);
+        let money = money_of(f);
+        m += money;
+        m.meter = if f.meter_id != () { meter(f.meter_value, unit) } else { () };
+        let before = c.failed;
+        c = put(t.service_entry, t.errors, run_id, area, f.id, m, c);
+        if c.failed > before { continue; }
+        let eid = link("service_entry", f.id);
+        if has_wo {
+            try { t.work_order.patch(m.work_order, #{ service_entry: eid, fleetio_synced_at: at }); }
+            catch (e) { err_row(t, run_id, area, f.id, `Work order link: ${e}`); }
+        }
+        if f.meter_id != () && m.meter != () {
+            try {
+                t.meter_entry.upsert(key(f.meter_id), compact(#{ vehicle: m.vehicle, date: date_only(f.meter_date ?? m.completed_at),
+                    value: m.meter, is_secondary: false, "void": f.meter_void == true, service_entry: eid, note: "Service entry",
+                    fleetio_id: f.meter_id, fleetio_synced_at: at, source: "fleetio" }));
+            } catch (e) { err_row(t, run_id, area, f.id, `Meter reading: ${e}`); }
+        }
+        let labor = 0.0;
+        let parts = 0.0;
+        for l in parse_json(f.lines_json ?? "{\"items\":[]}").items {
+            // child labour and part lines are already inside their task line's amounts
+            if l.type != "ServiceEntryServiceTaskLineItem" { continue; }
+            let task = if type_of(l.service_task) == "map" { l.service_task.id } else { () };
+            if task == () || t.service_task.get(key(task)) == () { c.failed += 1; err_row(t, run_id, area, f.id, `Service task ${task} isn't imported; import service tasks first`); continue; }
+            let v = vmrs_links(t, l, at);
+            let row = #{ service_entry: eid, service_task: link("service_task", task),
+                description: if l.description == "" { () } else { l.description },
+                labor_cost: num(l.labor_cost) ?? 0.0, parts_cost: num(l.parts_cost) ?? 0.0,
+                vmrs_system: v.system, vmrs_reason: v.reason, fleetio_id: l.id, fleetio_synced_at: at, source: "fleetio" };
+            if l.service_reminder_id != () && t.service_reminder.get(key(l.service_reminder_id)) != () { row.service_reminder = link("service_reminder", l.service_reminder_id); }
+            try { t.service_entry_line.upsert(key(l.id), compact(row)); }
+            catch (e) { err_row(t, run_id, area, f.id, `Line ${l.id}: ${e}`); }
+            labor += row.labor_cost;
+            parts += row.parts_cost;
+        }
+        for iid in (f.issue_ids ?? "").split(",") {
+            if iid == "" || t.issue.get(key(iid)) == () { continue; }
+            let isl = link("issue", iid);
+            if t.service_entry_issue.where("service_entry", eid).where("issue", isl).count() == 0 {
+                try { t.service_entry_issue.insert(#{ service_entry: eid, issue: isl, created_at: now() }); } catch (e) { }
+            }
+            try { t.issue.patch(isl, #{ resolved_by_service_entry: eid, fleetio_synced_at: at }); } catch (e) { }
+        }
+        check_total(t, run_id, area, f.id, labor, parts, money, f.total_amount);
+    }
+    c
 }
 
 // ---------- one vehicle ----------
@@ -278,6 +1136,33 @@ fn pull_vehicle(t, vehicle_id, fid) {
             for e in src {
                 c = put(t.meter_entry, t.errors, run_id, "meter_entries", e.id, map_meter_entry(e, units, at), c);
             }
+            // chunk 02: the vehicle's assignments, and their operators when Fleeto lacks them
+            let asg = t.f_vehicle_assignment.where("vehicle_id", fid).list();
+            c.fetched += asg.len();
+            for a in asg {
+                if t.contact.get(key(a.contact_id)) == () {
+                    let fc = t.f_contact.where("id", a.contact_id).first();
+                    if fc != () { c = put(t.contact, t.errors, run_id, "contacts", fc.id, map_contact(fc, at), c); }
+                }
+                c = put(t.vehicle_assignment, t.errors, run_id, "vehicle_assignments", a.id, map_assignment(a, units, at), c);
+            }
+            // chunks 04/05: the vehicle's fuel entries, expenses and issues
+            let fuel = t.f_fuel_entry.where("vehicle_id", fid).list();
+            let exp = t.f_expense_entry.where("vehicle_id", fid).list();
+            let iss = t.f_issue.where("vehicle_id", fid).list();
+            c.fetched += fuel.len() + exp.len() + iss.len();
+            c = import_fuel(t, run_id, "fuel_entries", fuel, units, at, c);
+            c = import_expenses(t, run_id, "expense_entries", exp, at, c);
+            c = import_issues(t, run_id, "issues", iss, units, at, c);
+            // chunks 06/07: its reminders, work orders and service entries (statuses and tasks
+            // come from their own areas)
+            let rem = t.f_service_reminder.where("vehicle_id", fid).list();
+            let wos = t.f_work_order.where("vehicle_id", fid).list();
+            let ses = t.f_service_entry.where("vehicle_id", fid).list();
+            c.fetched += rem.len() + wos.len() + ses.len();
+            c = import_reminders(t, run_id, "service_reminders", rem, units, at, c).c;
+            c = import_work_orders(t, run_id, "work_orders", wos, units, at, c);
+            c = import_service_entries(t, run_id, "service_entries", ses, units, at, c);
         }
     } catch (e) {
         message = e.to_string();

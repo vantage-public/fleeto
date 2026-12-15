@@ -1,0 +1,76 @@
+# yaml-language-server: $schema=./table-schema-1.json
+# Read-only, straight from the Fleetio API (import source only). The nested `user` object is
+# flattened to `user_type` (owner, admin, regular, or empty: no Fleetio access).
+# Conditions: id (one contact), archived (true: contacts/archived, read whole), updated_after.
+datasource: fleetio
+title: Fleetio contact
+columns:
+  id: { type: int, flags: [id] }
+  name: { type: string, flags: [title, searchable] }
+  first_name: { type: string }
+  middle_name: { type: string }
+  last_name: { type: string }
+  email: { type: string }
+  group_id: { type: int }
+  technician: { type: bool }
+  vehicle_operator: { type: bool }
+  employee: { type: bool }
+  birth_date: { type: string }
+  street_address: { type: string }
+  street_address_line_2: { type: string }
+  city: { type: string }
+  region: { type: string }
+  postal_code: { type: string }
+  country: { type: string }
+  home_phone_number: { type: string }
+  mobile_phone_number: { type: string }
+  work_phone_number: { type: string }
+  other_phone_number: { type: string }
+  job_title: { type: string }
+  employee_number: { type: string }
+  start_date: { type: string }
+  leave_date: { type: string }
+  license_class: { type: string }
+  license_number: { type: string }
+  license_state: { type: string }
+  hourly_labor_rate: { type: float }
+  default_image_url: { type: string }
+  user_type: { type: string }
+  archived: { type: bool }
+  created_at: { type: string }
+  updated_at: { type: string }
+  updated_after: { type: string }
+cmd:
+  rhai: |
+    let archived = false;
+    let one = ();
+    let params = [];
+    for c in conditions {
+      if c.field == "archived" && c.value == true { archived = true; }
+      if c.field == "updated_after" && c.value != () { params += [`filter[updated_at][gt]=${c.value}`]; }
+      if c.field == "id" {
+        // Only a Fleetio integer id reaches the command line.
+        let n = ();
+        try { n = parse_int(c.value.to_string()); } catch { return []; }
+        if type_of(n) != "i64" || n <= 0 { return []; }
+        one = n.to_string();
+      }
+    }
+    let rows = [];
+    if one != () {
+      let out = run(["get", `contacts/${one}`]);
+      if out.exit_code != 0 { throw out.stderr; }
+      rows = [parse_json(out.stdout)];
+    } else {
+      let out = if archived { run(["list", "contacts/archived"]) } else { run(["list", "contacts"] + params) };
+      if out.exit_code != 0 { throw out.stderr; }
+      rows = parse_json(out.stdout);
+    }
+    for i in 0..rows.len() {
+      let u = rows[i].user;
+      rows[i].user_type = if u == () { () } else { u.user_type };
+      rows[i].archived = archived;
+      let r = rows[i].hourly_labor_rate;
+      if type_of(r) == "string" { rows[i].hourly_labor_rate = parse_float(r); }
+    }
+    rows

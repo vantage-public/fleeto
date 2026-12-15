@@ -1,0 +1,32 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# Closes an open issue without fixing it ("won't fix"), with an optional note; its faults become
+# ignored and its recall acknowledged. Admin, manager and technician.
+kind: script
+table: issue
+label: Close
+icon: CircleX
+when: 'row.status == "open"'
+atomic: true
+params:
+  id: { type: string, required: false }
+  note: { type: string, required: false, label: Why are you closing it? }
+returns:
+  issue: { type: string }
+body: |
+  import "issue" as i;
+  if !(session.is_desktop() || ["admin", "manager", "technician"].contains(session.role)) {
+    fail(`Your role (${session.role}) can't close issues`);
+  }
+  let issue = if is_def_var("row") { row } else { table("issue").get(args.id) };
+  if issue == () { fail("That issue doesn't exist"); }
+  if issue.status != "open" { fail(`Issue #${issue.number} is already ${issue.status}`); }
+  let who = i::actor(session);
+  let note = if i::blank(args.note) { () } else { args.note };
+  table("issue").patch(issue.id, #{ status: "closed", closed_at: now(), closed_by: who, close_note: note });
+  table("comment").insert(i::event(issue.id, if note == () { "closed this issue" } else { `closed this issue: ${note}` }, who));
+  i::move_linked(table("fault"), table("recall"), issue.id, "close");
+  // chunk 07: the reporter and assignees are told
+  import "notify" as nt;
+  nt::issue_changed(#{ notifications: table("notification"), contacts: table("contact"), assignees: table("issue_assignee") },
+                    issue, "issue_closed", note, who);
+  #{ issue: issue.id.to_string() }

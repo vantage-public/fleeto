@@ -1,0 +1,27 @@
+# yaml-language-server: $schema=./action-schema-1.json
+# Deletes an open work order with its lines, items, issue links, comments and start reading. A
+# completed one is refused: delete its service entry first. Admin and manager.
+kind: script
+table: work_order
+label: Delete
+icon: Trash2
+when: 'row.is_completed != true'
+# atomic: the work order goes with all its rows or not at all
+atomic: true
+params:
+  id: { type: string, required: false }
+returns:
+  deleted: { type: string }
+body: |
+  import "service" as sv;
+  if !(session.is_desktop() || ["admin", "manager"].contains(session.role)) {
+    fail(`Your role (${session.role}) can't delete work orders`);
+  }
+  let wo = if is_def_var("row") { row } else { sv::find(table("work_order"), args.id) };
+  if wo == () { fail("That work order doesn't exist"); }
+  let t = #{ work_orders: table("work_order"), statuses: table("work_order_status"), lines: table("work_order_line"),
+             items: table("work_order_item"), wo_issues: table("work_order_issue"), comments: table("comment"),
+             readings: table("meter_entry") };
+  let p = sv::delete_work_order(t, wo);
+  if p != "" { fail(p); }
+  #{ deleted: wo.id.to_string() }

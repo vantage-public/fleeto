@@ -1,0 +1,63 @@
+# yaml-language-server: $schema=./table-schema-1.json
+# Read-only, straight from the Fleetio API (import source only). Flattened like
+# fleetio_work_order: the meter entry, the priority class code, issue ids, and the line items as
+# JSON text (`lines_json`). Conditions: vehicle_id (reads vehicles/{id}/service_entries),
+# updated_after.
+datasource: fleetio
+title: Fleetio service entry
+columns:
+  id: { type: int, flags: [id] }
+  vehicle_id: { type: int }
+  work_order_id: { type: int }
+  started_at: { type: string }
+  completed_at: { type: string }
+  reference: { type: string }
+  vendor_id: { type: int }
+  general_notes: { type: string, flags: [title] }
+  priority_code: { type: string }
+  discount_type: { type: string }
+  discount_percentage: { type: float }
+  discount: { type: float }
+  tax_1_type: { type: string }
+  tax_1_percentage: { type: float }
+  tax_1: { type: float }
+  tax_2: { type: float }
+  warranty_credits: { type: float }
+  fees: { type: float }
+  parts_markup: { type: float }
+  labor_markup: { type: float }
+  total_amount: { type: float }
+  meter_id: { type: int }
+  meter_value: { type: float }
+  meter_date: { type: string }
+  meter_void: { type: bool }
+  issue_ids: { type: string }
+  lines_json: { type: string }
+  created_at: { type: string }
+  updated_at: { type: string }
+  updated_after: { type: string }
+cmd:
+  rhai: |
+    let params = [];
+    let path = "service_entries";
+    for c in conditions {
+      if c.field == "vehicle_id" { path = `vehicles/${parse_int(c.value.to_string())}/service_entries`; }
+      if c.field == "updated_after" && c.value != () { params += [`q[updated_at_gt]=${c.value}`]; }
+    }
+    let out = run(["list", path] + params);
+    if out.exit_code != 0 { throw out.stderr; }
+    let num = |v| if v == () { () } else if type_of(v) == "string" { parse_float(v) } else { v.to_float() };
+    let rows = [];
+    for r in parse_json(out.stdout) {
+      let p = r.vmrs_repair_priority_class;
+      r.priority_code = if type_of(p) == "map" { p.code } else { () };
+      for k in ["discount_percentage", "discount", "tax_1_percentage", "tax_1", "tax_2", "warranty_credits", "fees", "parts_markup", "labor_markup", "total_amount"] { r[k] = num.call(r[k]); }
+      let m = r.meter_entry;
+      if type_of(m) == "map" { r.meter_id = m.id; r.meter_value = num.call(m.value); r.meter_date = m.date; r.meter_void = m["void"] == true; }
+      let ids = [];
+      for i in r.issues ?? [] { ids += [i.id.to_string()]; }
+      r.issue_ids = ids.reduce(|acc, x| if acc == () { x } else { acc + "," + x }) ?? "";
+      r.lines_json = #{ items: r.service_entry_line_items ?? [] }.to_json();
+      rows += [r];
+    }
+    rows

@@ -1,0 +1,16 @@
+# yaml-language-server: $schema=./page-schema-1.json
+# Settings > Work Order Statuses: one default, at least one that completes the work order.
+title: Work Order Statuses
+body:
+  - kind: binder
+    name: work_order_statuses
+    observe: work_order_status
+    params:
+      default_sort: { column: position, direction: asc }
+      columns:
+        position: { label: Order, width: 60 }
+        name: { label: Name }
+        color: { label: Colour }
+        is_default: { label: Default }
+        is_completed: { label: Completes the work order }
+        description: { label: Description, width: 320 }

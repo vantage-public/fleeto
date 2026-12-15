@@ -1,0 +1,91 @@
+# Work orders and service history (chunk 06): admin and manager everything; technicians read,
+# create, edit and complete, never delete; drivers see none. The demo manager is limited to
+# Tennessee: #96 (open) and #1 are on BSA100TRNS (Nashville), #20 on BSA104TRNS (Georgia).
+app: fleeto
+table: work_order
+cases:
+  - name: admins read work orders
+    as: office.admin
+    list: { count: { min: 100 } }
+
+  - name: technicians read work orders
+    as: field.technician
+    list: { count: { min: 100 } }
+
+  - name: drivers see no work orders
+    as: field.driver
+    list: { count: 0 }
+
+  - name: drivers see no service history
+    as: field.driver
+    table: service_entry
+    list: { count: 0 }
+
+  - name: drivers see no work order lines or items
+    as: field.driver
+    table: work_order_item
+    list: { count: 0 }
+
+  - name: the Tennessee manager sees a Nashville work order
+    as: office.manager
+    record: { number: 96 }
+    read: { visible: true }
+
+  - name: the Tennessee manager doesn't see a Georgia work order
+    as: office.manager
+    record: { number: 20 }
+    read: { visible: false }
+
+  - name: the Tennessee manager doesn't see a Georgia service entry
+    as: office.manager
+    table: service_entry
+    record: { fleetio_id: 59928711 }
+    read: { visible: false }
+
+  - name: technicians edit an open work order
+    as: field.technician
+    record: { number: 96 }
+    patch: { description: Checked the brakes }
+    expect: allowed
+
+  - name: technicians can't delete work orders
+    as: field.technician
+    record: { number: 96 }
+    delete: true
+    expect: { refused: "can't delete work orders" }
+
+  - name: technicians can't delete service entries
+    as: field.technician
+    table: service_entry
+    record: { fleetio_id: 59928691 }
+    delete: true
+    expect: { refused: "can't delete service entries" }
+
+  - name: a completed work order is read-only
+    as: office.admin
+    record: { number: 1 }
+    patch: { description: Changed later }
+    expect: { refused: "is completed" }
+
+  - name: drivers can't change service tasks
+    as: field.driver
+    table: service_task
+    record: { name: Tire Rotation }
+    patch: { description: Rotate them }
+    expect: { refused: "can't change service settings" }
+
+  - name: technicians add a service task but can't change one
+    as: field.technician
+    table: service_task
+    record: { name: Tire Rotation }
+    patch: { description: Rotate them }
+    expect: { refused: "can't change service tasks" }
+
+  - name: a limited manager without resolvable groups sees no work orders
+    as: limits.broken_manager
+    list: { count: 0 }
+
+  - name: a limited manager without resolvable groups sees no work order lines
+    as: limits.broken_manager
+    table: work_order_line
+    list: { count: 0 }
