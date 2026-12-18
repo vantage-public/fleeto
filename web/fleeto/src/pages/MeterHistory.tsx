@@ -1,31 +1,27 @@
-// Meter History for every vehicle, newest first; filters are server-side conditions.
+// Meter History for every vehicle, newest first; filters, sorting and paging are server-side.
 import { useState } from "react";
-import { observer, useWindow } from "@vantage-ui/client/react";
-import { Button } from "@/components/ui/button";
+import { observer } from "@vantage-ui/client/react";
 import { meterRow, useDb } from "@/data";
 import { PageHeader, QuickFilter } from "@/components/fleet";
 import { MeterTable } from "@/components/MeterTable";
+import { DataTable, useServerList } from "@/components/DataTable";
 import { Card } from "@/components/ui/card";
-
-const PAGE = 100;
 
 export const MeterHistory = observer(() => {
   const db = useDb();
   const [source, setSource] = useState("");
   const [kind, setKind] = useState("");
-  const [count, setCount] = useState(PAGE);
   const where: Record<string, unknown> = {};
   if (source) where.source = source;
   if (kind) where.void = kind === "void";
-  const page = useWindow(db.meter_entries.where(where).sort("date", "desc"), 0, count);
-  const rows = page.items.flatMap((m) => (m ? [meterRow(m)] : []));
+  const list = useServerList(db.meter_entries.where(where), { column: "date", direction: "desc" });
   return (
     <div className="pb-6">
       <PageHeader title="Meter History">
         <QuickFilter
           label="Source"
           value={source}
-          onChange={(v) => (setSource(v), setCount(PAGE))}
+          onChange={setSource}
           options={[
             { value: "fleeto", label: "Fleeto" },
             { value: "fleetio", label: "Imported" },
@@ -34,7 +30,7 @@ export const MeterHistory = observer(() => {
         <QuickFilter
           label="Entries"
           value={kind}
-          onChange={(v) => (setKind(v), setCount(PAGE))}
+          onChange={setKind}
           options={[
             { value: "valid", label: "Counted" },
             { value: "void", label: "Void" },
@@ -42,16 +38,10 @@ export const MeterHistory = observer(() => {
         />
       </PageHeader>
       <Card className="mx-0 rounded-none border-x-0 md:mx-6 md:rounded-lg md:border-x">
-        <MeterTable rows={rows} loading={!page.settled} error={page.error} />
+        <DataTable list={list} noun="readings">
+          <MeterTable rows={list.rows.map(meterRow)} loading={!list.settled} error={list.error} />
+        </DataTable>
       </Card>
-      <div className="flex items-center justify-between px-4 pt-3 text-xs text-muted-foreground md:px-6">
-        <span>{page.lengthExact ? `${page.length} readings` : `${rows.length} shown`}</span>
-        {!page.lengthExact && page.settled && (
-          <Button variant="outline" size="sm" onClick={() => setCount((c) => c + PAGE)}>
-            Show more
-          </Button>
-        )}
-      </div>
     </div>
   );
 });

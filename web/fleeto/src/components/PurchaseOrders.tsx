@@ -11,6 +11,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "./ui/card";
 import { Button } from "./ui/button";
 import { Input, Label } from "./ui/input";
 import { Table, TBody, TD, TH, THead, TR } from "./ui/table";
+import { SortTH } from "./DataTable";
 
 export function PoStatusChip({ status }: { status: string | null | undefined }) {
   const s = PO_STATUS[(status ?? "") as PoStatus];
@@ -63,16 +64,16 @@ export function PoTable({
     <Table>
       <THead>
         <TR>
-          <TH>PO number</TH>
-          <TH>Status</TH>
-          <TH>Location</TH>
-          {showVendor && <TH>Vendor</TH>}
+          <SortTH column="number">PO number</SortTH>
+          <SortTH column="status">Status</SortTH>
+          <SortTH column="location.name">Location</SortTH>
+          {showVendor && <SortTH column="vendor.name">Vendor</SortTH>}
           <TH>Parts</TH>
           <TH>Description</TH>
-          <TH>Created by</TH>
-          <TH>Created</TH>
-          <TH>Expected</TH>
-          <TH className="text-right">Total</TH>
+          <SortTH column="created_by_name">Created by</SortTH>
+          <SortTH column="created_at">Created</SortTH>
+          <SortTH column="expected_at">Expected</SortTH>
+          <SortTH column="total" className="text-right">Total</SortTH>
         </TR>
       </THead>
       <TBody>

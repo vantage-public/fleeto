@@ -3,6 +3,7 @@
 import { cn } from "@/lib/utils";
 import { Table, TBody, TD, TH, THead, TR } from "./ui/table";
 import { Chips, Empty, ErrorNote, Loading } from "./fleet";
+import { SortTH } from "./DataTable";
 
 export interface VendorRow {
   id: string;
@@ -46,12 +47,12 @@ export function VendorTable({
         <Table>
           <THead>
             <TR>
-              <TH className="w-[22%]">Name</TH>
+              <SortTH column="name" className="w-[22%]">Name</SortTH>
               <TH>Full Address</TH>
               <TH>Phone</TH>
               <TH>Website</TH>
-              <TH>Contact Name</TH>
-              <TH>Contact Email</TH>
+              <SortTH column="contact_name">Contact Name</SortTH>
+              <SortTH column="contact_email">Contact Email</SortTH>
             </TR>
           </THead>
           <TBody>

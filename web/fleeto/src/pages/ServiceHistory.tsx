@@ -3,7 +3,7 @@
 // form. Writes: save_service_entry and delete_service_entry. Also the Service Tasks list.
 import { useMemo, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
-import { observer, useAction, useCollection, useRecord, useWindow } from "@vantage-ui/client/react";
+import { observer, useAction, useCollection, useRecord } from "@vantage-ui/client/react";
 import { ArrowLeft, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { canManage, canService, useUser } from "@/auth";
 import { serviceEntryRow, timelineItem, useDb } from "@/data";
@@ -18,6 +18,7 @@ import { Badge, Card, CardContent, CardHeader, CardTitle } from "@/components/ui
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { useServicePickers } from "./WorkOrders";
 import { useVehicleOptions } from "./Fuel";
+import { DataTable, SortTH, sumLabel, useServerList } from "@/components/DataTable";
 
 export const ServiceEntryList = observer(() => {
   const db = useDb();
@@ -41,8 +42,8 @@ export const ServiceEntryList = observer(() => {
   if (vendor) where.vendor = vendor;
   if (task) where.task_ids = { like: task };
   if (from) where.completed_at = { gte: from };
-  const page = useWindow(db.service_entries.where(where).sort("completed_at", "desc"), 0, 300);
-  const rows = page.items.flatMap((e) => (e ? [serviceEntryRow(e)] : []));
+  const list = useServerList(db.service_entries.where(where), { column: "completed_at", direction: "desc" });
+  const rows = list.rows.map(serviceEntryRow);
   const vehicles = useVehicleOptions();
   const groups = useCollection(db.vehicle_groups.all).items;
   const vendors = useCollection(db.vendors.where({ is_service: true }).sort("name", "asc")).items;
@@ -67,7 +68,16 @@ export const ServiceEntryList = observer(() => {
         </label>
       </div>
       <div className="border-y border-border bg-card md:mx-6 md:rounded-lg md:border">
-        <ServiceEntryTable rows={rows} loading={!page.settled} error={page.error} onOpen={(r) => navigate(`/service-history/${encodeURIComponent(r.id)}`)} emptyText="No service matches these filters." />
+        <DataTable list={list} noun="service entries">
+          <ServiceEntryTable
+            rows={rows}
+            loading={!list.settled}
+            error={list.error}
+            onOpen={(r) => navigate(`/service-history/${encodeURIComponent(r.id)}`)}
+            emptyText="No service matches these filters."
+            summary={sumLabel(list, "entries")}
+          />
+        </DataTable>
       </div>
     </div>
   );
@@ -325,8 +335,8 @@ export const ServiceTaskList = observer(() => {
   const where: Record<string, unknown> = { is_archived: archived };
   if (custom) where.is_standard = false;
   if (q.trim()) where.search_text = { like: q.trim().toLowerCase() };
-  const page = useWindow(db.service_tasks.where(where).sort("name", "asc"), 0, 500);
-  const rows = page.items.flatMap((t) => (t ? [t] : []));
+  const list = useServerList(db.service_tasks.where(where), { column: "name", direction: "asc" });
+  const rows = list.rows;
   return (
     <div>
       <PageHeader title="Service Tasks">
@@ -361,9 +371,10 @@ export const ServiceTaskList = observer(() => {
         </label>
       </div>
       <div className="border-y border-border bg-card md:mx-6 md:rounded-lg md:border">
-        {page.error ? (
-          <ErrorNote message={page.error} />
-        ) : !page.settled && rows.length === 0 ? (
+        <DataTable list={list} noun="service tasks">
+        {list.error ? (
+          <ErrorNote message={list.error} />
+        ) : !list.settled && rows.length === 0 ? (
           <Loading label="Loading service tasks…" />
         ) : rows.length === 0 ? (
           <Empty>No service tasks match.</Empty>
@@ -371,9 +382,9 @@ export const ServiceTaskList = observer(() => {
           <Table>
             <THead>
               <TR>
-                <TH>Name</TH>
-                <TH>Category</TH>
-                <TH>VMRS system</TH>
+                <SortTH column="name">Name</SortTH>
+                <SortTH column="category.name">Category</SortTH>
+                <SortTH column="vmrs_system.name">VMRS system</SortTH>
                 <TH>Kind</TH>
                 {canManage(user) && <TH />}
               </TR>
@@ -397,6 +408,7 @@ export const ServiceTaskList = observer(() => {
             </TBody>
           </Table>
         )}
+        </DataTable>
       </div>
     </div>
   );

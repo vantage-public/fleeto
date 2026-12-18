@@ -11,6 +11,7 @@ import { Badge } from "./ui/card";
 import { Button } from "./ui/button";
 import { Input, Label } from "./ui/input";
 import { Table, TBody, TD, TH, THead, TR } from "./ui/table";
+import { SortTH } from "./DataTable";
 
 export interface ExpenseRow {
   id: string;
@@ -32,6 +33,7 @@ export function ExpenseTable({
   showVehicle = true,
   onDelete,
   emptyText = "No expenses match these filters.",
+  summary,
 }: {
   rows: ExpenseRow[];
   loading?: boolean;
@@ -39,6 +41,8 @@ export function ExpenseTable({
   showVehicle?: boolean;
   onDelete?: (r: ExpenseRow, series: boolean) => void;
   emptyText?: string;
+  /** What the total row covers (a paged list's `sumLabel`); else "<n> entries". */
+  summary?: string;
 }) {
   if (error) return <ErrorNote message={error} />;
   if (loading && rows.length === 0) return <Loading label="Loading expenses…" />;
@@ -48,11 +52,11 @@ export function ExpenseTable({
     <Table>
       <THead>
         <TR>
-          {showVehicle && <TH>Vehicle</TH>}
-          <TH>Date</TH>
-          <TH>Type</TH>
-          <TH className="hidden sm:table-cell">Vendor</TH>
-          <TH className="text-right">Amount</TH>
+          {showVehicle && <SortTH column="vehicle.name">Vehicle</SortTH>}
+          <SortTH column="date">Date</SortTH>
+          <SortTH column="expense_type.name">Type</SortTH>
+          <SortTH column="vendor.name" className="hidden sm:table-cell">Vendor</SortTH>
+          <SortTH column="amount" className="text-right">Amount</SortTH>
           <TH className="hidden md:table-cell">Notes</TH>
           {onDelete && <TH />}
         </TR>
@@ -102,7 +106,7 @@ export function ExpenseTable({
         ))}
         <TR className="bg-muted/40 font-medium">
           {showVehicle && <TD />}
-          <TD colSpan={3}>{rows.length} entries</TD>
+          <TD colSpan={3}>{summary ?? `${rows.length} entries`}</TD>
           <TD className="text-right tabular-nums">{eur2(total)}</TD>
           <TD className="hidden md:table-cell" />
           {onDelete && <TD />}

@@ -13,6 +13,7 @@ import { Button } from "./ui/button";
 import { Input, Label } from "./ui/input";
 import { Table, TBody, TD, TH, THead, TR } from "./ui/table";
 import { Tabs, TabsList, TabsTrigger } from "./ui/tabs";
+import { SortTH } from "./DataTable";
 
 // ---------- marks and chips ----------
 
@@ -83,15 +84,15 @@ export function PartTable({
     <Table>
       <THead>
         <TR>
-          <TH>Part</TH>
-          <TH>Description</TH>
-          <TH>Category</TH>
-          <TH>Manufacturer</TH>
-          <TH>Mfr. part #</TH>
+          <SortTH column="number">Part</SortTH>
+          <SortTH column="description">Description</SortTH>
+          <SortTH column="category.name">Category</SortTH>
+          <SortTH column="manufacturer.name">Manufacturer</SortTH>
+          <SortTH column="manufacturer_part_number">Mfr. part #</SortTH>
           <TH>Unit</TH>
-          <TH className="text-right">Unit cost</TH>
-          <TH className="text-right">On hand</TH>
-          <TH className="text-right">Value</TH>
+          <SortTH column="unit_cost" className="text-right">Unit cost</SortTH>
+          <SortTH column="on_hand" className="text-right">On hand</SortTH>
+          <SortTH column="inventory_value" className="text-right">Value</SortTH>
         </TR>
       </THead>
       <TBody>
@@ -158,13 +159,13 @@ export function LocationStockTable({ rows, loading, error, onOpen, emptyText = "
     <Table>
       <THead>
         <TR>
-          <TH>Part</TH>
+          <SortTH column="part.number">Part</SortTH>
           <TH>Description</TH>
           <TH>Aisle / row / bin</TH>
-          <TH className="text-right">On hand</TH>
-          <TH className="text-right">Available</TH>
-          <TH className="text-right">Reorder point</TH>
-          <TH className="text-right">Unit cost</TH>
+          <SortTH column="on_hand" className="text-right">On hand</SortTH>
+          <SortTH column="available" className="text-right">Available</SortTH>
+          <SortTH column="reorder_point" className="text-right">Reorder point</SortTH>
+          <SortTH column="part.unit_cost" className="text-right">Unit cost</SortTH>
         </TR>
       </THead>
       <TBody>
@@ -215,12 +216,12 @@ export function LowStockTable({
       <THead>
         <TR>
           <TH className="w-8" />
-          <TH>Part</TH>
-          <TH>Location</TH>
-          <TH className="text-right">On hand</TH>
-          <TH className="text-right">Reorder point</TH>
-          <TH className="text-right">Max</TH>
-          <TH className="text-right">Suggested order</TH>
+          <SortTH column="part.number">Part</SortTH>
+          <SortTH column="location.name">Location</SortTH>
+          <SortTH column="on_hand" className="text-right">On hand</SortTH>
+          <SortTH column="reorder_point" className="text-right">Reorder point</SortTH>
+          <SortTH column="max_quantity" className="text-right">Max</SortTH>
+          <SortTH column="suggested_order" className="text-right">Suggested order</SortTH>
         </TR>
       </THead>
       <TBody>
@@ -553,12 +554,12 @@ export function InventoryHistoryTable({ rows, loading, error, showPart = false, 
     <Table>
       <THead>
         <TR>
-          <TH>Date</TH>
-          {showPart && <TH>Part</TH>}
-          <TH>Location</TH>
-          <TH>Kind</TH>
+          <SortTH column="occurred_at">Date</SortTH>
+          {showPart && <SortTH column="part.number">Part</SortTH>}
+          <SortTH column="location.name">Location</SortTH>
+          <SortTH column="kind">Kind</SortTH>
           <TH>Reason</TH>
-          <TH className="text-right">Quantity</TH>
+          <SortTH column="quantity" className="text-right">Quantity</SortTH>
           <TH className="text-right">Balance after</TH>
           <TH>Work order / PO</TH>
           <TH>Note</TH>
@@ -638,11 +639,11 @@ export function PartUseTable({ rows, loading, error }: { rows: PartUseRow[]; loa
     <Table>
       <THead>
         <TR>
-          <TH>Work order</TH>
+          <SortTH column="work_order.number">Work order</SortTH>
           <TH>Vehicle</TH>
-          <TH>Issued</TH>
+          <SortTH column="work_order.issued_at">Issued</SortTH>
           <TH>From</TH>
-          <TH className="text-right">Quantity</TH>
+          <SortTH column="quantity" className="text-right">Quantity</SortTH>
           <TH className="text-right">Unit cost</TH>
           <TH className="text-right">Amount</TH>
           <TH>Stock</TH>

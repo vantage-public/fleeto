@@ -1,7 +1,8 @@
 // Vehicle profile: header, Overview (details and lifecycle) and Meter History tabs.
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router";
-import { observer, useAction, useRecord, useWindow } from "@vantage-ui/client/react";
+import { observer, useAction, useCount, useRecord, useWindow } from "@vantage-ui/client/react";
+import { DataTable, sumLabel, useServerList } from "@/components/DataTable";
 import { ArrowLeft, CircleAlert, ClipboardCheck, Fuel, RefreshCw, UserMinus, UserPlus } from "lucide-react";
 import { FailureBadge, VehicleInspections } from "./Inspections";
 import { RenewalOverdueBadge, SubjectRenewals } from "./Renewals";
@@ -39,42 +40,51 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
 const OWNERSHIP: Record<string, string> = { owned: "Owned", leased: "Leased", rented: "Rented", customer: "Customer" };
 
 const MeterHistoryTab = observer(({ v }: { v: Vehicles }) => {
-  const page = useWindow(v.meter_entries.sort("date", "desc"), 0, 100);
-  const rows = page.items.flatMap((m) => (m ? [meterRow(m)] : []));
-  return <MeterTable rows={rows} loading={!page.settled} error={page.error} showVehicle={false} />;
+  const list = useServerList(v.meter_entries, { column: "date", direction: "desc" });
+  return (
+    <DataTable list={list} noun="readings">
+      <MeterTable rows={list.rows.map(meterRow)} loading={!list.settled} error={list.error} showVehicle={false} />
+    </DataTable>
+  );
 });
 
 // chunk 02: the vehicle's assignments, newest first.
 const AssignmentsTab = observer(({ v, onUnassign }: { v: Vehicles; onUnassign?: (r: AssignmentRow) => void }) => {
-  const page = useWindow(v.assignments.sort("started_at", "desc"), 0, 100);
-  const rows = page.items.flatMap((a) => (a ? [assignmentRow(a)] : []));
-  return <AssignmentTable rows={rows} loading={!page.settled} error={page.error} show="contact" onUnassign={onUnassign} />;
+  const list = useServerList(v.assignments, { column: "started_at", direction: "desc" });
+  return (
+    <DataTable list={list} noun="assignments">
+      <AssignmentTable rows={list.rows.map(assignmentRow)} loading={!list.settled} error={list.error} show="contact" onUnassign={onUnassign} />
+    </DataTable>
+  );
 });
 
 // chunk 04: the vehicle's fuel entries with its 90-day averages; its expenses; its cost card.
 const FuelTab = observer(({ v }: { v: Vehicles }) => {
   const navigate = useNavigate();
-  const page = useWindow(v.fuel_entries.sort("date", "desc"), 0, 200);
-  const rows = page.items.flatMap((f) => (f ? [fuelRow(f, v.avg_economy)] : []));
+  const list = useServerList(v.fuel_entries, { column: "date", direction: "desc" });
+  const rows = list.rows.map((f) => fuelRow(f, v.avg_economy));
   return (
     <>
       <p className="px-4 pt-3 text-[13px] text-muted-foreground">
         Last 90 days: {economy(v.avg_economy, v.meter_unit)} on average, {costPer(v.avg_cost_per_km, v.meter_unit)}. Amber: more than 25% off the average.
       </p>
-      <FuelTable rows={rows} loading={!page.settled} error={page.error} showVehicle={false} onOpen={(r) => navigate(`/fuel/${encodeURIComponent(r.id)}`)} />
+      <DataTable list={list} noun="fuel entries">
+        <FuelTable rows={rows} loading={!list.settled} error={list.error} showVehicle={false} onOpen={(r) => navigate(`/fuel/${encodeURIComponent(r.id)}`)} />
+      </DataTable>
     </>
   );
 });
 
 const ExpensesTab = observer(({ v }: { v: Vehicles }) => {
-  const page = useWindow(v.expense_entries.sort("date", "desc"), 0, 200);
+  const list = useServerList(v.expense_entries, { column: "date", direction: "desc" });
   const del = useExpenseDelete();
-  const rows = page.items.flatMap((e) => (e ? [expenseRow(e)] : []));
   return (
     <>
       {del.problem && <ErrorNote message={del.problem} />}
       {del.dialog}
-      <ExpenseTable rows={rows} loading={!page.settled} error={page.error} showVehicle={false} onDelete={(r, s) => del.run(r, s)} />
+      <DataTable list={list} noun="expense entries">
+        <ExpenseTable rows={list.rows.map(expenseRow)} loading={!list.settled} error={list.error} showVehicle={false} onDelete={(r, s) => del.run(r, s)} summary={sumLabel(list, "entries")} />
+      </DataTable>
     </>
   );
 });
@@ -100,45 +110,55 @@ function CostSummary({ vehicle }: { vehicle: string }) {
   return <CostCard months={state.months} loading={state.loading} error={state.error} />;
 }
 
-// chunk 05: the vehicle's issues, open ones first.
+// chunk 05: the vehicle's issues, newest first (the server's order; the Status column sorts).
 const IssuesTab = observer(({ v }: { v: Vehicles }) => {
   const navigate = useNavigate();
-  const page = useWindow(v.issues.sort("number", "desc"), 0, 200);
-  const rows = page.items.flatMap((i) => (i ? [issueRow(i)] : []));
-  rows.sort((a, b) => Number(b.status === "open") - Number(a.status === "open"));
-  return <IssueTable rows={rows} loading={!page.settled} error={page.error} showVehicle={false} onOpen={(r) => navigate(`/issues/${encodeURIComponent(r.id)}`)} emptyText="No issues reported for this vehicle." />;
+  const list = useServerList(v.issues, { column: "number", direction: "desc" });
+  return (
+    <DataTable list={list} noun="issues">
+      <IssueTable rows={list.rows.map(issueRow)} loading={!list.settled} error={list.error} showVehicle={false} onOpen={(r) => navigate(`/issues/${encodeURIComponent(r.id)}`)} emptyText="No issues reported for this vehicle." />
+    </DataTable>
+  );
 });
 
-// chunks 06/07: the vehicle's reminders (overdue first), service history and work orders.
+// chunks 06/07: the vehicle's reminders (soonest due first), service history and work orders.
 const RemindersTab = observer(({ vehicle }: { vehicle: string }) => {
   const db = useDb();
   const navigate = useNavigate();
-  const page = useWindow(db.service_reminders.where({ vehicle, active: true }).sort("next_due_date", "asc"), 0, 200);
-  const order: Record<string, number> = { overdue: 0, due_soon: 1, ok: 2, snoozed: 3 };
-  const rows = page.items.flatMap((r) => (r ? [reminderRow(r)] : [])).sort((a, b) => (order[a.status ?? ""] ?? 9) - (order[b.status ?? ""] ?? 9));
-  return <ReminderTable rows={rows} loading={!page.settled} error={page.error} showVehicle={false} onOpen={(r) => navigate(`/service-reminders/${encodeURIComponent(r.id)}`)} emptyText="No service reminders for this vehicle." />;
+  const list = useServerList(db.service_reminders.where({ vehicle, active: true }), { column: "next_due_date", direction: "asc" });
+  return (
+    <DataTable list={list} noun="service reminders">
+      <ReminderTable rows={list.rows.map(reminderRow)} loading={!list.settled} error={list.error} showVehicle={false} onOpen={(r) => navigate(`/service-reminders/${encodeURIComponent(r.id)}`)} emptyText="No service reminders for this vehicle." />
+    </DataTable>
+  );
 });
 
 const OverdueBadge = observer(({ vehicle }: { vehicle: string }) => {
   const db = useDb();
-  const n = useWindow(db.service_reminders.where({ vehicle, status: "overdue", active: true }), 0, 50).items.length;
+  const n = useCount(db.service_reminders.where({ vehicle, status: "overdue", active: true })).count ?? 0;
   return n > 0 ? <Badge tone="danger" className="ml-1.5">{n}</Badge> : null;
 });
 
 const ServiceTab = observer(({ vehicle }: { vehicle: string }) => {
   const db = useDb();
   const navigate = useNavigate();
-  const page = useWindow(db.service_entries.where({ vehicle }).sort("completed_at", "desc"), 0, 200);
-  const rows = page.items.flatMap((e) => (e ? [serviceEntryRow(e)] : []));
-  return <ServiceEntryTable rows={rows} loading={!page.settled} error={page.error} showVehicle={false} onOpen={(r) => navigate(`/service-history/${encodeURIComponent(r.id)}`)} emptyText="No service recorded for this vehicle." />;
+  const list = useServerList(db.service_entries.where({ vehicle }), { column: "completed_at", direction: "desc" });
+  return (
+    <DataTable list={list} noun="service entries">
+      <ServiceEntryTable rows={list.rows.map(serviceEntryRow)} loading={!list.settled} error={list.error} showVehicle={false} onOpen={(r) => navigate(`/service-history/${encodeURIComponent(r.id)}`)} emptyText="No service recorded for this vehicle." summary={sumLabel(list, "entries")} />
+    </DataTable>
+  );
 });
 
 const WorkOrdersTab = observer(({ vehicle }: { vehicle: string }) => {
   const db = useDb();
   const navigate = useNavigate();
-  const page = useWindow(db.work_orders.where({ vehicle }).sort("number", "desc"), 0, 200);
-  const rows = page.items.flatMap((w) => (w ? [workOrderRow(w)] : []));
-  return <WorkOrderTable rows={rows} loading={!page.settled} error={page.error} showVehicle={false} onOpen={(r) => navigate(`/work-orders/${encodeURIComponent(r.id)}`)} emptyText="No work orders for this vehicle." />;
+  const list = useServerList(db.work_orders.where({ vehicle }), { column: "number", direction: "desc" });
+  return (
+    <DataTable list={list} noun="work orders">
+      <WorkOrderTable rows={list.rows.map(workOrderRow)} loading={!list.settled} error={list.error} showVehicle={false} onOpen={(r) => navigate(`/work-orders/${encodeURIComponent(r.id)}`)} emptyText="No work orders for this vehicle." />
+    </DataTable>
+  );
 });
 
 // chunk 02: the current assignment as a row, for "Unassign" in the header.

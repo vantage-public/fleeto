@@ -13,6 +13,7 @@ import { Badge } from "./ui/card";
 import { Button } from "./ui/button";
 import { Input, Label } from "./ui/input";
 import { Table, TBody, TD, TH, THead, TR } from "./ui/table";
+import { SortTH } from "./DataTable";
 
 export function ReminderStatusChip({ status }: { status: string | null | undefined }) {
   const s = REMINDER_STATUS[status ?? ""];
@@ -74,14 +75,14 @@ export function ReminderTable({
     <Table>
       <THead>
         <TR>
-          {showVehicle && <TH>Vehicle</TH>}
-          <TH>Service task</TH>
-          <TH>Status</TH>
-          <TH>Next due</TH>
+          {showVehicle && <SortTH column="vehicle.name">Vehicle</SortTH>}
+          <SortTH column="service_task.name">Service task</SortTH>
+          <SortTH column="status">Status</SortTH>
+          <SortTH column="next_due_date">Next due</SortTH>
           <TH>Open work order</TH>
-          <TH>Last completed</TH>
+          <SortTH column="last_service_entry.completed_at">Last completed</SortTH>
           <TH>Compliance</TH>
-          <TH>Program</TH>
+          <SortTH column="program.name">Program</SortTH>
         </TR>
       </THead>
       <TBody>

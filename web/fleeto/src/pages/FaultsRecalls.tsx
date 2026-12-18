@@ -3,7 +3,7 @@
 // status actions the server offers this person.
 import { useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
-import { observer, useAction, useWindow } from "@vantage-ui/client/react";
+import { observer, useAction } from "@vantage-ui/client/react";
 import { useDb } from "@/data";
 import { date, dateTime } from "@/lib/format";
 import { fullId } from "@/lib/fuel";
@@ -13,6 +13,7 @@ import { Badge } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { DataTable, SortTH, useServerList } from "@/components/DataTable";
 
 const FAULT_TONE: Record<string, "danger" | "warning" | "success" | "neutral"> = { open: "danger", pending: "warning", resolved: "success", ignored: "neutral" };
 const RECALL: Record<string, { label: string; tone: "danger" | "warning" | "success" | "neutral" }> = {
@@ -65,8 +66,8 @@ const FaultRowActions = observer(({ f }: { f: Faults }) => {
 export const FaultList = observer(() => {
   const db = useDb();
   const [tab, setTab] = useTab(["all", "open", "pending", "resolved", "ignored"], "open");
-  const page = useWindow(db.faults.where(tab === "all" ? {} : { status: tab }).sort("last_occurred_at", "desc"), 0, 300);
-  const rows = page.items.flatMap((f) => (f ? [f] : []));
+  const list = useServerList(db.faults.where(tab === "all" ? {} : { status: tab }), { column: "last_occurred_at", direction: "desc" });
+  const rows = list.rows;
   return (
     <div>
       <PageHeader title="Faults" />
@@ -82,9 +83,10 @@ export const FaultList = observer(() => {
         </Tabs>
       </div>
       <div className="border-y border-border bg-card md:mx-6 md:rounded-lg md:border">
-        {page.error ? (
-          <ErrorNote message={page.error} />
-        ) : !page.settled && rows.length === 0 ? (
+        <DataTable list={list} noun="faults">
+        {list.error ? (
+          <ErrorNote message={list.error} />
+        ) : !list.settled && rows.length === 0 ? (
           <Loading label="Loading faults…" />
         ) : rows.length === 0 ? (
           <Empty>No faults here. Faults come from the vehicles' telematics devices.</Empty>
@@ -92,12 +94,12 @@ export const FaultList = observer(() => {
           <Table>
             <THead>
               <TR>
-                <TH>Vehicle</TH>
-                <TH>Code</TH>
-                <TH>Name</TH>
+                <SortTH column="vehicle.name">Vehicle</SortTH>
+                <SortTH column="code">Code</SortTH>
+                <SortTH column="name">Name</SortTH>
                 <TH className="hidden lg:table-cell">Description</TH>
-                <TH>Last occurred</TH>
-                <TH>Status</TH>
+                <SortTH column="last_occurred_at">Last occurred</SortTH>
+                <SortTH column="status">Status</SortTH>
                 <TH>Issue</TH>
                 <TH />
               </TR>
@@ -135,6 +137,7 @@ export const FaultList = observer(() => {
             </TBody>
           </Table>
         )}
+        </DataTable>
       </div>
     </div>
   );
@@ -170,8 +173,8 @@ const RecallRowActions = observer(({ r }: { r: Recalls }) => {
 export const RecallList = observer(() => {
   const db = useDb();
   const [tab, setTab] = useTab(["all", "needs_action", "open", "resolved", "acknowledged"], "needs_action");
-  const page = useWindow(db.recalls.where(tab === "all" ? {} : { status: tab }).sort("issued_at", "desc"), 0, 300);
-  const rows = page.items.flatMap((r) => (r ? [r] : []));
+  const list = useServerList(db.recalls.where(tab === "all" ? {} : { status: tab }), { column: "issued_at", direction: "desc" });
+  const rows = list.rows;
   return (
     <div>
       <PageHeader title="Recalls" />
@@ -189,9 +192,10 @@ export const RecallList = observer(() => {
         </p>
       </div>
       <div className="border-y border-border bg-card md:mx-6 md:rounded-lg md:border">
-        {page.error ? (
-          <ErrorNote message={page.error} />
-        ) : !page.settled && rows.length === 0 ? (
+        <DataTable list={list} noun="recalls">
+        {list.error ? (
+          <ErrorNote message={list.error} />
+        ) : !list.settled && rows.length === 0 ? (
           <Loading label="Loading recalls…" />
         ) : rows.length === 0 ? (
           <Empty>No recalls here.</Empty>
@@ -199,12 +203,12 @@ export const RecallList = observer(() => {
           <Table>
             <THead>
               <TR>
-                <TH>Vehicle</TH>
-                <TH>Issued</TH>
+                <SortTH column="vehicle.name">Vehicle</SortTH>
+                <SortTH column="issued_at">Issued</SortTH>
                 <TH>Summary</TH>
-                <TH>Status</TH>
+                <SortTH column="status">Status</SortTH>
                 <TH>Issue</TH>
-                <TH>Campaign</TH>
+                <SortTH column="campaign_number">Campaign</SortTH>
                 <TH />
               </TR>
             </THead>
@@ -223,6 +227,7 @@ export const RecallList = observer(() => {
             </TBody>
           </Table>
         )}
+        </DataTable>
       </div>
     </div>
   );

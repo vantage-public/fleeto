@@ -14,6 +14,7 @@ import { Input, Label } from "./ui/input";
 import { Dialog, DialogContent, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "./ui/dialog";
 import { Table, TBody, TD, TH, THead, TR } from "./ui/table";
 import { Tabs, TabsList, TabsTrigger } from "./ui/tabs";
+import { SortTH } from "./DataTable";
 
 export interface FileRow {
   id: string;
@@ -466,12 +467,12 @@ export function DocumentsTable({
       <THead>
         <TR>
           <TH className="w-12" />
-          <TH>Name</TH>
-          <TH>Type</TH>
-          <TH className="text-right">Size</TH>
-          <TH>Attached to</TH>
-          <TH>Uploaded by</TH>
-          <TH>Uploaded</TH>
+          <SortTH column="name">Name</SortTH>
+          <SortTH column="kind">Type</SortTH>
+          <SortTH column="size" className="text-right">Size</SortTH>
+          <SortTH column="subject_label">Attached to</SortTH>
+          <SortTH column="uploaded_by_name">Uploaded by</SortTH>
+          <SortTH column="uploaded_at">Uploaded</SortTH>
           <TH className="w-10" />
         </TR>
       </THead>

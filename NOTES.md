@@ -53,7 +53,34 @@ background-query warnings on `api:fleeto`.
 | (d) import_runs / import_errors | ~64 background queries/min | no warning during a pull with /migration open |
 | (e) pull_vehicle, meter_entries | 118 (411 measured) queries/min | no warning |
 
-## Web screens (admin, warm, settled = last DOM change)
+## Web lists after paging (architecture fix PR A, 2026-12-15)
+
+Every web list now reads one server window of 50 rows (`components/DataTable.tsx`
+`useServerList`), sorted by the header the user clicks, plus one `count` for "1–50 of N".
+Nothing loads 200–500 rows any more. Measured with `query_log` on, admin, warm, settled =
+last DOM change after an in-app navigation:
+
+| screen | settled ms | queries for the list | slowest | rows / total |
+|---|---|---|---|---|
+| /meter-history | 73 | window 50 + count; Next: window `START 50` | 6.0 ms | 50 / 580 |
+| /service-tasks | 4 | window 50 + count | 2.2 ms | 50 / 400 |
+| /work-orders | 97 | window 50 + count; Next: window `START 50` | 21.9 ms | 50 / 106 |
+| /service-history | 94 | window + count | 11 ms | 50 / 105 |
+| /service-reminders | 109 | window + count | 19.5 ms | 50 / 120 |
+| /contact-renewals | 76 | window + count | 5.7 ms | 50 / 84 |
+| /fuel | 69 | window + count | 3.2 ms | 50 / 58 |
+| /documents | 96 | window + count | 13.4 ms | 50 / 51 |
+| /contacts | 81 | window + count | — | 50 / 53 |
+| /issues | 82 | window + count | 5.3 ms | 29 / 29 |
+| /vehicles | 9 | window + count | — | 20 / 20 |
+| every other list (17) | 4–89 | window + count | < 15 ms | all |
+
+No per-row queries, no repeats, every list settled under 110 ms. The count is a second query
+per list: the window's own total is only exact once the whole set is sent, so it can't give
+"of N" for page 1. The work order page's service-task picker still loads its 400 tasks in one
+window (a dropdown, not a list).
+
+## Web screens (phase 7, admin, warm, settled = last DOM change)
 
 Sign-in (admin demo button → home): 74 ms.
 

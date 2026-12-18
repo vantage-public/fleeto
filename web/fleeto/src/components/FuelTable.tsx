@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils";
 import { Badge } from "./ui/card";
 import { Table, TBody, TD, TH, THead, TR } from "./ui/table";
 import { Empty, ErrorNote, Loading } from "./fleet";
+import { SortTH } from "./DataTable";
 
 export interface FuelRow {
   id: string;
@@ -79,15 +80,15 @@ export function FuelTable({
         <Table>
           <THead>
             <TR>
-              {showVehicle && <TH>Vehicle</TH>}
-              <TH>Date</TH>
-              <TH>Vendor</TH>
-              <TH className="text-right">Meter</TH>
+              {showVehicle && <SortTH column="vehicle.name">Vehicle</SortTH>}
+              <SortTH column="date">Date</SortTH>
+              <SortTH column="vendor.name">Vendor</SortTH>
+              <SortTH column="meter" className="text-right">Meter</SortTH>
               <TH className="text-right">Usage</TH>
-              <TH className="text-right">Volume</TH>
-              <TH className="text-right">Total</TH>
-              <TH>Fuel economy</TH>
-              <TH className="text-right">Cost per km</TH>
+              <SortTH column="volume" className="text-right">Volume</SortTH>
+              <SortTH column="total" className="text-right">Total</SortTH>
+              <SortTH column="economy">Fuel economy</SortTH>
+              <SortTH column="cost_per_usage" className="text-right">Cost per km</SortTH>
             </TR>
           </THead>
           <TBody>

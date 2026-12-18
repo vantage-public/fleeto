@@ -1,15 +1,14 @@
 // Vehicle List: quick filters, search and the All / Archived tabs are all server-side
 // conditions; ↑ ↓ move, Enter opens, `/` focuses the search.
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
-import { observer, useCollection, useWindow } from "@vantage-ui/client/react";
+import { observer, useCollection } from "@vantage-ui/client/react";
 import { Search } from "lucide-react";
 import { useDb, vehicleRow } from "@/data";
 import { PageHeader, QuickFilter } from "@/components/fleet";
 import { VehicleTable } from "@/components/VehicleTable";
+import { DataTable, useListKeys, useServerList } from "@/components/DataTable";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-
-const PAGE = 200;
 
 export const VehicleList = observer(() => {
   const db = useDb();
@@ -41,45 +40,26 @@ export const VehicleList = observer(() => {
   if (group) where.group = group;
   const term = q.trim().toLowerCase();
   if (term) where.search_text = { like: term };
-  const page = useWindow(db.vehicles.where(where).sort("name", "asc"), 0, PAGE);
-  const rows = page.items.flatMap((v) => (v ? [vehicleRow(v)] : []));
+  const list = useServerList(db.vehicles.where(where), { column: "name", direction: "asc" });
+  const rows = list.rows.map(vehicleRow);
 
   const statuses = useCollection(db.vehicle_statuses.all).items;
   const types = useCollection(db.vehicle_types.all).items;
   const groups = useCollection(db.vehicle_groups.all).items;
 
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) {
-      const t = e.target as HTMLElement;
-      const typing = t.tagName === "INPUT" || t.tagName === "SELECT" || t.tagName === "TEXTAREA";
-      if (e.key === "/" && !typing) {
-        e.preventDefault();
-        searchBox.current?.focus();
-        return;
-      }
-      if (typing && e.key !== "ArrowDown" && e.key !== "ArrowUp" && e.key !== "Enter") return;
-      if (typing && t !== searchBox.current) return;
-      if (e.key === "ArrowDown") {
-        e.preventDefault();
-        setSelected((s) => Math.min(s + 1, rows.length - 1));
-      } else if (e.key === "ArrowUp") {
-        e.preventDefault();
-        setSelected((s) => Math.max(s - 1, 0));
-      } else if (e.key === "Enter" && rows[selected]) {
-        e.preventDefault();
-        navigate(`/vehicles/${encodeURIComponent(rows[selected]!.id)}`);
-      }
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+  useListKeys({
+    list,
+    count: rows.length,
+    selected,
+    setSelected,
+    search: searchBox,
+    onOpen: (i) => navigate(`/vehicles/${encodeURIComponent(rows[i]!.id)}`),
   });
 
   return (
     <div>
       <PageHeader title="Vehicles">
-        <span className="text-xs text-muted-foreground">
-          {page.lengthExact ? `${page.length} vehicles` : page.settled ? `${rows.length}+ vehicles` : ""}
-        </span>
+        <span className="text-xs text-muted-foreground">{list.exact ? `${list.total} vehicles` : ""}</span>
       </PageHeader>
       <div className="px-4 md:px-6">
         <Tabs value={tab} onValueChange={(v) => set("tab", v === "all" ? "" : v)}>
@@ -127,10 +107,11 @@ export const VehicleList = observer(() => {
         </div>
       </div>
       <div className="border-y border-border bg-card md:mx-6 md:rounded-lg md:border">
+        <DataTable list={list} noun="vehicles">
         <VehicleTable
           rows={rows}
-          loading={!page.settled}
-          error={page.error}
+          loading={!list.settled}
+          error={list.error}
           selected={selected}
           onSelect={setSelected}
           onOpen={(r) => navigate(`/vehicles/${encodeURIComponent(r.id)}`)}
@@ -138,8 +119,9 @@ export const VehicleList = observer(() => {
             tab === "archived" ? "No archived vehicles." : tab === "assigned" ? "No vehicle has an operator right now." : "No vehicles match these filters."
           }
         />
+        </DataTable>
       </div>
-      <p className="hidden px-6 py-3 text-xs text-muted-foreground md:block">↑ ↓ to move, Enter to open, / to search</p>
+      <p className="hidden px-6 py-3 text-xs text-muted-foreground md:block">↑ ↓ to move, Enter to open, / to search, PgUp / PgDn to turn the page</p>
     </div>
   );
 });

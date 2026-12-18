@@ -7,6 +7,7 @@ import { Table, TBody, TD, TH, THead, TR } from "./ui/table";
 import { Badge } from "./ui/card";
 import { Button } from "./ui/button";
 import { Empty, ErrorNote, Loading } from "./fleet";
+import { SortTH } from "./DataTable";
 
 export interface AssignmentRow {
   id: string;
@@ -59,13 +60,13 @@ export function AssignmentTable({
         <Table>
           <THead>
             <TR>
-              {vehicleCol && <TH>Vehicle</TH>}
-              {contactCol && <TH>Operator</TH>}
-              <TH>Start</TH>
-              <TH>End</TH>
+              {vehicleCol && <SortTH column="vehicle.name">Vehicle</SortTH>}
+              {contactCol && <SortTH column="contact_name">Operator</SortTH>}
+              <SortTH column="started_at">Start</SortTH>
+              <SortTH column="ended_at">End</SortTH>
               <TH>Duration</TH>
-              <TH className="text-right">Start meter</TH>
-              <TH className="text-right">End meter</TH>
+              <SortTH column="start_meter" className="text-right">Start meter</SortTH>
+              <SortTH column="end_meter" className="text-right">End meter</SortTH>
               {onUnassign && <TH />}
             </TR>
           </THead>

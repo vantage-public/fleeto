@@ -5,6 +5,7 @@
 import { useMemo, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { observer, useCollection, useCount, useRecord, useWindow } from "@vantage-ui/client/react";
+import { DataTable, useServerList } from "@/components/DataTable";
 import { ArrowLeft, Ban, CheckCircle2, PackageCheck, Pencil, Plus, Printer, Search, Send, Trash2 } from "lucide-react";
 import { canManage, canService, useUser } from "@/auth";
 import { entryRow, poLineRow, poRow, useDb } from "@/data";
@@ -51,7 +52,7 @@ export const PurchaseOrderList = observer(() => {
   if (location) where.location = location;
   const term = q.trim().toLowerCase();
   if (term) where.search_text = { like: term };
-  const page = useWindow(db.purchase_orders.where(where).sort("number", "desc"), 0, 300);
+  const list = useServerList(db.purchase_orders.where(where), { column: "number", direction: "desc" });
   const vendors = useCollection(db.vendors.where({ is_parts: true }).sort("name", "asc")).items;
   const locations = usePartLocations(true);
   return (
@@ -93,13 +94,15 @@ export const PurchaseOrderList = observer(() => {
         </div>
       </div>
       <div className="border-y border-border bg-card md:mx-6 md:rounded-lg md:border">
-        <PoTable
-          rows={page.items.flatMap((p) => (p ? [poRow(p)] : []))}
-          loading={!page.settled}
-          error={page.error}
-          onOpen={(r) => navigate(poPath(r.id))}
-          emptyText={tab || vendor || location || term ? "No purchase orders match these filters." : "No purchase orders yet."}
-        />
+        <DataTable list={list} noun="purchase orders">
+          <PoTable
+            rows={list.rows.map(poRow)}
+            loading={!list.settled}
+            error={list.error}
+            onOpen={(r) => navigate(poPath(r.id))}
+            emptyText={tab || vendor || location || term ? "No purchase orders match these filters." : "No purchase orders yet."}
+          />
+        </DataTable>
       </div>
     </div>
   );

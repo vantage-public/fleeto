@@ -4,6 +4,7 @@ import { cn } from "@/lib/utils";
 import { meter, vehicleLine } from "@/lib/format";
 import { Table, TBody, TD, TH, THead, TR } from "./ui/table";
 import { Empty, ErrorNote, Loading, StatusDot, VehicleMark } from "./fleet";
+import { SortTH } from "./DataTable";
 
 export interface VehicleRow {
   id: string;
@@ -54,13 +55,13 @@ export function VehicleTable({
         <Table>
           <THead>
             <TR>
-              <TH className="w-[30%]">Vehicle</TH>
+              <SortTH column="name" className="w-[30%]">Vehicle</SortTH>
               <TH>VIN / Plate</TH>
-              <TH>Status</TH>
-              <TH>Type</TH>
-              <TH>Group</TH>
-              <TH>Operator</TH>
-              <TH className="text-right">Current meter</TH>
+              <SortTH column="status.name">Status</SortTH>
+              <SortTH column="vehicle_type.name">Type</SortTH>
+              <SortTH column="group.path">Group</SortTH>
+              <SortTH column="current_operator_name">Operator</SortTH>
+              <SortTH column="current_meter" className="text-right">Current meter</SortTH>
             </TR>
           </THead>
           <TBody>

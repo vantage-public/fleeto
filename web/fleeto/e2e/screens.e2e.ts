@@ -29,7 +29,7 @@ async function signIn(page: Page, role = "Admin") {
 
 async function openVehicles(page: Page) {
   await page.getByRole("link", { name: "Vehicle List" }).first().click();
-  await expect(page.getByText("20 vehicles")).toBeVisible();
+  await expect(page.getByText("20 vehicles", { exact: true })).toBeVisible();
 }
 
 test("vehicle list filters on the server and opens a profile", async ({ page }) => {
@@ -37,12 +37,48 @@ test("vehicle list filters on the server and opens a profile", async ({ page }) 
   await signIn(page);
   await openVehicles(page);
   await page.getByLabel("Status").selectOption({ label: "In Shop" });
-  await expect(page.getByText("2 vehicles")).toBeVisible();
+  await expect(page.getByText("2 vehicles", { exact: true })).toBeVisible();
   await page.getByLabel("Status").selectOption({ label: "Status: all" });
   await page.getByRole("searchbox", { name: "Search name, VIN or plate" }).fill("mv10");
-  await expect(page.getByText("8 vehicles")).toBeVisible();
+  await expect(page.getByText("8 vehicles", { exact: true })).toBeVisible();
   await page.getByRole("table").getByText("MV101TRNS").click();
   await expect(page.getByText("Lifecycle")).toBeVisible();
+});
+
+// Long lists are paged and sorted on the server: page 2 holds other rows, the count covers
+// every matching row, and a header click changes the order the server sends.
+test("meter history pages past the first 50 readings", async ({ page }) => {
+  await page.setViewportSize({ width: 1360, height: 820 });
+  await signIn(page);
+  await expect(page.getByRole("heading", { name: "Fleet overview" })).toBeVisible();
+  await page.goto("/meter-history");
+  const label = page.getByTestId("pager-label");
+  await expect(label).toHaveText(/^1–50 of \d{3,} readings$/);
+  const total = Number((await label.textContent())!.match(/of (\d+)/)![1]);
+  const first = await page.locator("tbody tr").first().textContent();
+  await page.getByRole("button", { name: "Next page" }).click();
+  await expect(label).toHaveText(`51–100 of ${total} readings`);
+  await expect(page.locator("tbody tr").first()).not.toHaveText(first!);
+  await page.getByRole("button", { name: "Reading" }).click();
+  await expect(label).toHaveText(`1–50 of ${total} readings`);
+  await expect(page.getByRole("columnheader", { name: "Reading" })).toHaveAttribute("aria-sort", "ascending");
+});
+
+test("service tasks show every task across pages", async ({ page }) => {
+  await page.setViewportSize({ width: 1360, height: 820 });
+  await signIn(page);
+  await expect(page.getByRole("heading", { name: "Fleet overview" })).toBeVisible();
+  await page.goto("/service-tasks");
+  const label = page.getByTestId("pager-label");
+  await expect(label).toHaveText(/^1–50 of \d{3,} service tasks$/);
+  const total = Number((await label.textContent())!.match(/of (\d+)/)![1]);
+  const last = Math.floor((total - 1) / 50);
+  for (let i = 1; i <= last; i++) {
+    await page.getByRole("button", { name: "Next page" }).click();
+    await expect(label).toHaveText(new RegExp(`^${i * 50 + 1}–`));
+  }
+  await expect(label).toHaveText(`${last * 50 + 1}–${total} of ${total} service tasks`);
+  await expect(page.getByRole("button", { name: "Next page" })).toBeDisabled();
 });
 
 test("the component gallery shows every state with sample data", async ({ page }) => {
@@ -61,7 +97,7 @@ test("phone width shows the list as cards", async ({ page }) => {
   await signIn(page);
   await expect(page.getByRole("heading", { name: "Fleet overview" })).toBeVisible();
   await page.goto("/vehicles");
-  await expect(page.getByText("20 vehicles")).toBeVisible();
+  await expect(page.getByText("20 vehicles", { exact: true })).toBeVisible();
   await expect(page.locator("table")).toBeHidden();
   await page.screenshot({ path: `${SHOTS}/01-vehicle-list-phone.png` });
 });

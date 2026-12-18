@@ -2,9 +2,10 @@
 // order", Archived), a part's page (details, stock per location with Adjust / Transfer, inventory
 // history, work orders, purchase orders, files), the new / edit form, part locations and the
 // category / manufacturer lists. Drivers read none of it (the role rule); the server checks every write.
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
-import { observer, useCollection, useRecord, useWindow } from "@vantage-ui/client/react";
+import { observer, useCollection, useRecord } from "@vantage-ui/client/react";
+import { DataTable, useListKeys, useServerList } from "@/components/DataTable";
 import { Archive, ArchiveRestore, ArrowLeft, Pencil, Plus, Search, ShoppingCart } from "lucide-react";
 import { canManage, canService, useUser } from "@/auth";
 import { entryRow, partRow, partUseRow, poRow, stockRow, useDb } from "@/data";
@@ -122,8 +123,8 @@ const LowStockTab = observer(() => {
   const db = useDb();
   const navigate = useNavigate();
   const user = useUser();
-  const page = useWindow(db.part_stocks.where({ needs_reorder: true, active: true }).sort("part.number", "asc"), 0, 300);
-  const rows = page.items.flatMap((s) => (s ? [stockRow(s)] : []));
+  const list = useServerList(db.part_stocks.where({ needs_reorder: true, active: true }), { column: "part.number", direction: "asc" });
+  const rows = list.rows.map(stockRow);
   const [checked, setChecked] = useState<string[]>([]);
   const [creating, setCreating] = useState(false);
   const picked = rows.filter((r) => checked.includes(r.id));
@@ -137,14 +138,16 @@ const LowStockTab = observer(() => {
           </Button>
         </div>
       )}
-      <LowStockTable
-        rows={rows}
-        loading={!page.settled}
-        error={page.error}
-        checked={checked}
-        onToggle={canManage(user) ? (r) => setChecked((c) => (c.includes(r.id) ? c.filter((x) => x !== r.id) : [...c, r.id])) : undefined}
-        onOpen={(r) => r.partId && navigate(partPath(r.partId))}
-      />
+      <DataTable list={list} noun="stock rows to reorder">
+        <LowStockTable
+          rows={rows}
+          loading={!list.settled}
+          error={list.error}
+          checked={checked}
+          onToggle={canManage(user) ? (r) => setChecked((c) => (c.includes(r.id) ? c.filter((x) => x !== r.id) : [...c, r.id])) : undefined}
+          onOpen={(r) => r.partId && navigate(partPath(r.partId))}
+        />
+      </DataTable>
       {creating && <CreatePoDialog rows={picked} onClose={() => setCreating(false)} />}
     </>
   );
@@ -153,14 +156,11 @@ const LowStockTab = observer(() => {
 const LocationTab = observer(({ location }: { location: string }) => {
   const db = useDb();
   const navigate = useNavigate();
-  const page = useWindow(db.part_stocks.where({ location, active: true }).sort("part.number", "asc"), 0, 300);
+  const list = useServerList(db.part_stocks.where({ location, active: true }), { column: "part.number", direction: "asc" });
   return (
-    <LocationStockTable
-      rows={page.items.flatMap((s) => (s ? [stockRow(s)] : []))}
-      loading={!page.settled}
-      error={page.error}
-      onOpen={(r) => r.partId && navigate(partPath(r.partId))}
-    />
+    <DataTable list={list} noun="parts here">
+      <LocationStockTable rows={list.rows.map(stockRow)} loading={!list.settled} error={list.error} onOpen={(r) => r.partId && navigate(partPath(r.partId))} />
+    </DataTable>
   );
 });
 
@@ -191,22 +191,17 @@ export const PartList = observer(() => {
   if (manufacturer) where.manufacturer = manufacturer;
   const term = q.trim().toLowerCase();
   if (term) where.search_text = { like: term };
-  const page = useWindow(db.parts.where(where).sort("number", "asc"), 0, partsTab ? 300 : 0);
-  const rows = page.items.flatMap((p) => (p ? [partRow(p)] : []));
+  // On a location or Low stock tab the parts window asks for no rows.
+  const list = useServerList(db.parts.where(where), { column: "number", direction: "asc" }, partsTab ? undefined : 0);
+  const rows = list.rows.map(partRow);
 
-  useEffect(() => {
-    if (!partsTab) return;
-    function onKey(e: KeyboardEvent) {
-      const el = e.target as HTMLElement;
-      const typing = el.tagName === "INPUT" || el.tagName === "SELECT" || el.tagName === "TEXTAREA";
-      if (e.key === "/" && !typing) return (e.preventDefault(), searchBox.current?.focus());
-      if (typing && el !== searchBox.current) return;
-      if (e.key === "ArrowDown") (e.preventDefault(), setSelected((s) => Math.min(s + 1, rows.length - 1)));
-      else if (e.key === "ArrowUp") (e.preventDefault(), setSelected((s) => Math.max(s - 1, 0)));
-      else if (e.key === "Enter" && rows[selected]) navigate(partPath(rows[selected]!.id));
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+  useListKeys({
+    list: partsTab ? list : undefined,
+    count: partsTab ? rows.length : 0,
+    selected,
+    setSelected,
+    search: partsTab ? searchBox : undefined,
+    onOpen: (i) => navigate(partPath(rows[i]!.id)),
   });
 
   return (
@@ -253,21 +248,23 @@ export const PartList = observer(() => {
       </div>
       <div className="border-y border-border bg-card md:mx-6 md:rounded-lg md:border">
         {partsTab ? (
-          <PartTable
-            rows={rows}
-            loading={!page.settled}
-            error={page.error}
-            selected={selected}
-            onOpen={(r) => navigate(partPath(r.id))}
-            emptyText={tab === "archived" ? "No archived parts." : term || category || manufacturer ? "No parts match these filters." : "No parts yet."}
-          />
+          <DataTable list={list} noun="parts">
+            <PartTable
+              rows={rows}
+              loading={!list.settled}
+              error={list.error}
+              selected={selected}
+              onOpen={(r) => navigate(partPath(r.id))}
+              emptyText={tab === "archived" ? "No archived parts." : term || category || manufacturer ? "No parts match these filters." : "No parts yet."}
+            />
+          </DataTable>
         ) : tab === "low" ? (
           <LowStockTab />
         ) : (
           <LocationTab key={tab} location={tab.slice(4)} />
         )}
       </div>
-      {partsTab && <p className="hidden px-6 py-3 text-xs text-muted-foreground md:block">↑ ↓ to move, Enter to open, / to search</p>}
+      {partsTab && <p className="hidden px-6 py-3 text-xs text-muted-foreground md:block">↑ ↓ to move, Enter to open, / to search, PgUp / PgDn to turn the page</p>}
     </div>
   );
 });
@@ -345,29 +342,39 @@ const Locations = observer(({ part }: { part: string }) => {
 
 const History = observer(({ part }: { part: string }) => {
   const db = useDb();
-  const page = useWindow(db.inventory_entries.where({ part }).sort("occurred_at", "desc"), 0, 200);
-  return <InventoryHistoryTable rows={page.items.flatMap((e) => (e ? [entryRow(e)] : []))} loading={!page.settled} error={page.error} />;
+  const list = useServerList(db.inventory_entries.where({ part }), { column: "occurred_at", direction: "desc" });
+  return (
+    <DataTable list={list} noun="stock movements">
+      <InventoryHistoryTable rows={list.rows.map(entryRow)} loading={!list.settled} error={list.error} />
+    </DataTable>
+  );
 });
 
 const PartWorkOrders = observer(({ part }: { part: string }) => {
   const db = useDb();
-  const page = useWindow(db.work_order_items.where({ part, kind: "part" }).sort("created_at", "desc"), 0, 200);
-  return <PartUseTable rows={page.items.flatMap((i) => (i ? [partUseRow(i)] : []))} loading={!page.settled} error={page.error} />;
+  const list = useServerList(db.work_order_items.where({ part, kind: "part" }), { column: "created_at", direction: "desc" });
+  return (
+    <DataTable list={list} noun="work order lines">
+      <PartUseTable rows={list.rows.map(partUseRow)} loading={!list.settled} error={list.error} />
+    </DataTable>
+  );
 });
 
 const PartPurchaseOrders = observer(({ part }: { part: string }) => {
   const db = useDb();
   const navigate = useNavigate();
   const key = part.includes(":") ? part.split(":")[1]! : part;
-  const page = useWindow(db.purchase_orders.where({ part_ids: { like: key } }).sort("number", "desc"), 0, 100);
+  const list = useServerList(db.purchase_orders.where({ part_ids: { like: key } }), { column: "number", direction: "desc" });
   return (
-    <PoTable
-      rows={page.items.flatMap((p) => (p ? [poRow(p)] : []))}
-      loading={!page.settled}
-      error={page.error}
-      onOpen={(r) => navigate(`/purchase-orders/${encodeURIComponent(r.id)}`)}
-      emptyText="This part is on no purchase orders."
-    />
+    <DataTable list={list} noun="purchase orders">
+      <PoTable
+        rows={list.rows.map(poRow)}
+        loading={!list.settled}
+        error={list.error}
+        onOpen={(r) => navigate(`/purchase-orders/${encodeURIComponent(r.id)}`)}
+        emptyText="This part is on no purchase orders."
+      />
+    </DataTable>
   );
 });
 

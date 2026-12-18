@@ -4,6 +4,7 @@ import { date, meter } from "@/lib/format";
 import { Badge } from "./ui/card";
 import { Table, TBody, TD, TH, THead, TR } from "./ui/table";
 import { Empty, ErrorNote, Loading } from "./fleet";
+import { SortTH } from "./DataTable";
 
 export interface MeterRow {
   id: string;
@@ -36,11 +37,11 @@ export function MeterTable({
     <Table>
       <THead>
         <TR>
-          {showVehicle && <TH>Vehicle</TH>}
-          <TH>Date</TH>
-          <TH className="text-right">Reading</TH>
+          {showVehicle && <SortTH column="vehicle.name">Vehicle</SortTH>}
+          <SortTH column="date">Date</SortTH>
+          <SortTH column="value" className="text-right">Reading</SortTH>
           <TH>Meter</TH>
-          <TH>Source</TH>
+          <SortTH column="source">Source</SortTH>
           <TH>Note</TH>
         </TR>
       </THead>

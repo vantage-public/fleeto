@@ -33,9 +33,9 @@ import { Input, Label } from "@/components/ui/input";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useVehicleOptions } from "./Fuel";
+import { DataTable, SortTH, useServerList } from "@/components/DataTable";
 
 const TABS = ["all", "due_soon", "overdue", "snoozed"] as const;
-const ORDER: Record<string, number> = { overdue: 0, due_soon: 1, ok: 2, snoozed: 3, inactive: 4 };
 
 export const ReminderList = observer(() => {
   const db = useDb();
@@ -58,8 +58,10 @@ export const ReminderList = observer(() => {
   if (vehicle) where.vehicle = vehicle;
   if (group) where["vehicle.group"] = group;
   if (task) where.service_task = task;
-  const page = useWindow(db.service_reminders.where(where).sort("next_due_date", "asc"), 0, 500);
-  const rows = page.items.flatMap((r) => (r ? [reminderRow(r)] : [])).sort((a, b) => (ORDER[a.status ?? ""] ?? 9) - (ORDER[b.status ?? ""] ?? 9));
+  // Soonest due first, as the server orders it (overdue reminders have the earliest dates); a
+  // status re-sort in the browser would only reorder the page on screen.
+  const list = useServerList(db.service_reminders.where(where), { column: "next_due_date", direction: "asc" });
+  const rows = list.rows.map(reminderRow);
   const vehicles = useVehicleOptions();
   const groups = useCollection(db.vehicle_groups.all).items;
   const tasks = useCollection(db.service_tasks.where({ is_archived: false }).sort("name", "asc")).items;
@@ -88,13 +90,15 @@ export const ReminderList = observer(() => {
         </div>
       </div>
       <div className="border-y border-border bg-card md:mx-6 md:rounded-lg md:border">
-        <ReminderTable
-          rows={rows}
-          loading={!page.settled}
-          error={page.error}
-          onOpen={(r) => navigate(`/service-reminders/${encodeURIComponent(r.id)}`)}
-          emptyText={tab === "overdue" ? "Nothing overdue." : tab === "due_soon" ? "Nothing due soon." : "No service reminders match."}
-        />
+        <DataTable list={list} noun="service reminders">
+          <ReminderTable
+            rows={rows}
+            loading={!list.settled}
+            error={list.error}
+            onOpen={(r) => navigate(`/service-reminders/${encodeURIComponent(r.id)}`)}
+            emptyText={tab === "overdue" ? "Nothing overdue." : tab === "due_soon" ? "Nothing due soon." : "No service reminders match."}
+          />
+        </DataTable>
       </div>
     </div>
   );
@@ -327,8 +331,8 @@ export const ProgramList = observer(() => {
   const db = useDb();
   const navigate = useNavigate();
   const user = useUser();
-  const page = useWindow(db.service_programs.all.sort("name", "asc"), 0, 200);
-  const rows = page.items.flatMap((p) => (p ? [p] : []));
+  const list = useServerList(db.service_programs.all, { column: "name", direction: "asc" });
+  const rows = list.rows;
   return (
     <div>
       <PageHeader title="Service Programs">
@@ -340,9 +344,10 @@ export const ProgramList = observer(() => {
       </PageHeader>
       <p className="px-4 pb-3 text-[13px] text-muted-foreground md:px-6">One schedule for many vehicles: saving a program adds, updates or switches off its vehicles' reminders.</p>
       <div className="border-y border-border bg-card md:mx-6 md:rounded-lg md:border">
-        {page.error ? (
-          <ErrorNote message={page.error} />
-        ) : !page.settled && rows.length === 0 ? (
+        <DataTable list={list} noun="service programs">
+        {list.error ? (
+          <ErrorNote message={list.error} />
+        ) : !list.settled && rows.length === 0 ? (
           <Loading />
         ) : rows.length === 0 ? (
           <Empty>No service programs yet.</Empty>
@@ -350,10 +355,10 @@ export const ProgramList = observer(() => {
           <Table>
             <THead>
               <TR>
-                <TH>Service program</TH>
-                <TH>Vehicles</TH>
-                <TH>Schedules</TH>
-                <TH>Meter</TH>
+                <SortTH column="name">Service program</SortTH>
+                <SortTH column="vehicle_count">Vehicles</SortTH>
+                <SortTH column="task_count">Schedules</SortTH>
+                <SortTH column="meter_unit">Meter</SortTH>
               </TR>
             </THead>
             <TBody>
@@ -368,6 +373,7 @@ export const ProgramList = observer(() => {
             </TBody>
           </Table>
         )}
+        </DataTable>
       </div>
     </div>
   );
@@ -680,13 +686,18 @@ export function ProgramEdit() {
 // ---------- notifications ----------
 
 /** The signed-in person's notifications, newest first (the rule shows only their own). */
-export function useMyNotifications(limit: number, unreadOnly = false) {
+function useMine(unreadOnly: boolean) {
   const db = useDb();
   const user = useUser();
   const key = (user?.contact ?? "").split(":").pop() || "none";
   const where: Record<string, unknown> = { recipient_key: key };
   if (unreadOnly) where.is_unread = true;
-  const page = useWindow(db.notifications.where(where).sort("created_at", "desc"), 0, limit);
+  return db.notifications.where(where);
+}
+
+/** The newest `limit` (the bell's short list). */
+export function useMyNotifications(limit: number, unreadOnly = false) {
+  const page = useWindow(useMine(unreadOnly).sort("created_at", "desc"), 0, limit);
   return { rows: page.items.flatMap((x) => (x ? [notificationRow(x)] : [])), settled: page.settled, error: page.error };
 }
 
@@ -707,7 +718,8 @@ export function useOpenNotification() {
 export const NotificationsPage = observer(() => {
   const db = useDb();
   const [tab, setTab] = useState("unread");
-  const { rows, settled, error } = useMyNotifications(300, tab === "unread");
+  const list = useServerList(useMine(tab === "unread"), { column: "created_at", direction: "desc" });
+  const rows = list.rows.map(notificationRow);
   const open = useOpenNotification();
   return (
     <div>
@@ -721,7 +733,9 @@ export const NotificationsPage = observer(() => {
         </Tabs>
       </div>
       <div className="mt-3 border-y border-border bg-card md:mx-6 md:rounded-lg md:border">
-        <NotificationList rows={rows} loading={!settled} error={error} onOpen={open} onMarkAll={() => void db.run.mark_notifications_read.start({}).done} />
+        <DataTable list={list} noun="notifications">
+          <NotificationList rows={rows} loading={!list.settled} error={list.error} onOpen={open} onMarkAll={() => void db.run.mark_notifications_read.start({}).done} />
+        </DataTable>
       </div>
     </div>
   );
