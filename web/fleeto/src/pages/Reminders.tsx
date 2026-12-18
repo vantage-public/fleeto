@@ -34,6 +34,7 @@ import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useVehicleOptions } from "./Fuel";
 import { DataTable, SortTH, useServerList } from "@/components/DataTable";
+import { TaskFilter } from "@/components/TaskFilter";
 
 const TABS = ["all", "due_soon", "overdue", "snoozed"] as const;
 
@@ -64,7 +65,6 @@ export const ReminderList = observer(() => {
   const rows = list.rows.map(reminderRow);
   const vehicles = useVehicleOptions();
   const groups = useCollection(db.vehicle_groups.all).items;
-  const tasks = useCollection(db.service_tasks.where({ is_archived: false }).sort("name", "asc")).items;
   return (
     <div>
       <PageHeader title="Service Reminders">
@@ -86,7 +86,7 @@ export const ReminderList = observer(() => {
         <div className="flex flex-wrap items-center gap-2 py-3">
           <QuickFilter label="Vehicle" value={vehicle} onChange={(v) => set("vehicle", v)} options={vehicles} />
           <QuickFilter label="Group" value={group} onChange={(v) => set("group", v)} options={groups.map((g) => ({ value: g.id, label: g.path ?? g.name ?? g.id }))} />
-          <QuickFilter label="Service task" value={task} onChange={(v) => set("task", v)} options={tasks.map((x) => ({ value: x.id, label: x.name ?? x.id }))} />
+          <TaskFilter value={task} onChange={(v) => set("task", v)} />
         </div>
       </div>
       <div className="border-y border-border bg-card md:mx-6 md:rounded-lg md:border">

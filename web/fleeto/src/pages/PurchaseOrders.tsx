@@ -2,9 +2,9 @@
 // search), a purchase order's page (buttons by status and role, lines, cost summary, receipts,
 // files, print) and the new / edit form. Writes: save_purchase_order and the row actions; the
 // server checks every role and status.
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
-import { observer, useCollection, useCount, useRecord, useWindow } from "@vantage-ui/client/react";
+import { observer, useCollection, useCount, useRecord } from "@vantage-ui/client/react";
 import { DataTable, useServerList } from "@/components/DataTable";
 import { ArrowLeft, Ban, CheckCircle2, PackageCheck, Pencil, Plus, Printer, Search, Send, Trash2 } from "lucide-react";
 import { canManage, canService, useUser } from "@/auth";
@@ -40,6 +40,7 @@ export const PurchaseOrderList = observer(() => {
   const vendor = params.get("vendor") ?? "";
   const location = params.get("location") ?? "";
   const [q, setQ] = useState("");
+  const searchBox = useRef<HTMLInputElement>(null);
   const set = (k: string, v: string) => {
     const next = new URLSearchParams(params);
     if (v) next.set(k, v);
@@ -81,9 +82,10 @@ export const PurchaseOrderList = observer(() => {
           <div className="relative w-full sm:w-64">
             <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
             <input
+              ref={searchBox}
               type="search"
               aria-label="Search number, reference or description"
-              placeholder="Search PO number, reference, description"
+              placeholder="Search PO number, reference, description  ( / )"
               value={q}
               onChange={(e) => setQ(e.target.value)}
               className="h-8 w-full rounded-md border border-border bg-card pr-2 pl-8 text-[13px]"
@@ -94,7 +96,7 @@ export const PurchaseOrderList = observer(() => {
         </div>
       </div>
       <div className="border-y border-border bg-card md:mx-6 md:rounded-lg md:border">
-        <DataTable list={list} noun="purchase orders">
+        <DataTable list={list} noun="purchase orders" search={searchBox} onOpen={(p) => navigate(poPath(p.id))}>
           <PoTable
             rows={list.rows.map(poRow)}
             loading={!list.settled}
@@ -151,6 +153,17 @@ const Receive = observer(({ po, onClose }: { po: PurchaseOrders; onClose: () => 
   );
 });
 
+/** The stock movements a purchase order's receiving wrote, loaded as the page scrolls. */
+const Receipts = observer(({ po }: { po: string }) => {
+  const db = useDb();
+  const list = useServerList(db.inventory_entries.where({ purchase_order: po }), { column: "occurred_at", direction: "desc" });
+  return (
+    <DataTable list={list} noun="receipts">
+      <InventoryHistoryTable showPart rows={list.rows.map(entryRow)} loading={!list.settled} error={list.error} emptyText="Nothing received yet." />
+    </DataTable>
+  );
+});
+
 export const PurchaseOrderPage = observer(() => {
   const { id = "" } = useParams();
   const db = useDb();
@@ -158,7 +171,6 @@ export const PurchaseOrderPage = observer(() => {
   const navigate = useNavigate();
   const rec = useRecord(useMemo(() => db.purchase_orders.ref(id), [db, id]));
   const lines = useCollection(db.purchase_order_lines.where({ purchase_order: id }).sort("position", "asc"));
-  const receipts = useWindow(db.inventory_entries.where({ purchase_order: id }).sort("occurred_at", "desc"), 0, 200);
   const [step, setStep] = useState<Step | null>(null);
   const [receiving, setReceiving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -275,7 +287,7 @@ export const PurchaseOrderPage = observer(() => {
             <CardHeader>
               <CardTitle>Receipts</CardTitle>
             </CardHeader>
-            <InventoryHistoryTable showPart rows={receipts.items.flatMap((e) => (e ? [entryRow(e)] : []))} loading={!receipts.settled} error={receipts.error} emptyText="Nothing received yet." />
+            <Receipts po={id} />
           </Card>
           <div className="print:hidden">
             <AttachmentsPanel subject="purchase_order" id={id} />

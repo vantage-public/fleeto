@@ -182,8 +182,11 @@ export function ServiceEntryTable({
   showVehicle?: boolean;
   onOpen?: (r: ServiceEntryRow) => void;
   emptyText?: string;
-  /** What the total row covers (a paged list's `sumLabel`); else "<n> entries". */
-  summary?: string;
+  /**
+   * What the total row says; else "<n> entries". `null` leaves the total row out: a list that
+   * loads as it scrolls passes it until it holds every matching row, so the sum is never partial.
+   */
+  summary?: string | null;
 }) {
   if (error) return <ErrorNote message={error} />;
   if (loading && rows.length === 0) return <Loading label="Loading service history…" />;
@@ -226,13 +229,17 @@ export function ServiceEntryTable({
             <TD className="text-right tabular-nums">{money(r.total)}</TD>
           </TR>
         ))}
-        <TR>
-          <TD colSpan={showVehicle ? 7 : 6} className="text-right text-xs text-muted-foreground">
-            {summary ?? `${rows.length} entries`}
-          </TD>
-          <TD className="text-right font-medium tabular-nums">{money(sum)}</TD>
-        </TR>
       </TBody>
+      {summary !== null && (
+        <tfoot>
+          <TR>
+            <TD colSpan={showVehicle ? 7 : 6} className="text-right text-xs text-muted-foreground">
+              {summary ?? `${rows.length} entries`}
+            </TD>
+            <TD className="text-right font-medium tabular-nums">{money(sum)}</TD>
+          </TR>
+        </tfoot>
+      )}
     </Table>
   );
 }

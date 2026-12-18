@@ -7,7 +7,7 @@ import { Search } from "lucide-react";
 import { useDb, vehicleRow } from "@/data";
 import { PageHeader, QuickFilter } from "@/components/fleet";
 import { VehicleTable } from "@/components/VehicleTable";
-import { DataTable, useListKeys, useServerList } from "@/components/DataTable";
+import { DataTable, useServerList } from "@/components/DataTable";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 export const VehicleList = observer(() => {
@@ -20,7 +20,6 @@ export const VehicleList = observer(() => {
   const type = params.get("type") ?? "";
   const group = params.get("group") ?? "";
   const [q, setQ] = useState(params.get("q") ?? "");
-  const [selected, setSelected] = useState(0);
   const searchBox = useRef<HTMLInputElement>(null);
 
   const set = (key: string, value: string) => {
@@ -28,7 +27,6 @@ export const VehicleList = observer(() => {
     if (value) next.set(key, value);
     else next.delete(key);
     setParams(next, { replace: true });
-    setSelected(0);
   };
 
   const where: Record<string, unknown> = { is_archived: tab === "archived" };
@@ -47,20 +45,9 @@ export const VehicleList = observer(() => {
   const types = useCollection(db.vehicle_types.all).items;
   const groups = useCollection(db.vehicle_groups.all).items;
 
-  useListKeys({
-    list,
-    count: rows.length,
-    selected,
-    setSelected,
-    search: searchBox,
-    onOpen: (i) => navigate(`/vehicles/${encodeURIComponent(rows[i]!.id)}`),
-  });
-
   return (
     <div>
-      <PageHeader title="Vehicles">
-        <span className="text-xs text-muted-foreground">{list.exact ? `${list.total} vehicles` : ""}</span>
-      </PageHeader>
+      <PageHeader title="Vehicles" />
       <div className="px-4 md:px-6">
         <Tabs value={tab} onValueChange={(v) => set("tab", v === "all" ? "" : v)}>
           <TabsList>
@@ -81,7 +68,6 @@ export const VehicleList = observer(() => {
               value={q}
               onChange={(e) => {
                 setQ(e.target.value);
-                setSelected(0);
               }}
               className="h-8 w-full rounded-md border border-border bg-card pr-2 pl-8 text-[13px]"
             />
@@ -107,13 +93,11 @@ export const VehicleList = observer(() => {
         </div>
       </div>
       <div className="border-y border-border bg-card md:mx-6 md:rounded-lg md:border">
-        <DataTable list={list} noun="vehicles">
+        <DataTable list={list} noun="vehicles" search={searchBox} onOpen={(v) => navigate(`/vehicles/${encodeURIComponent(v.id)}`)}>
         <VehicleTable
           rows={rows}
           loading={!list.settled}
           error={list.error}
-          selected={selected}
-          onSelect={setSelected}
           onOpen={(r) => navigate(`/vehicles/${encodeURIComponent(r.id)}`)}
           emptyText={
             tab === "archived" ? "No archived vehicles." : tab === "assigned" ? "No vehicle has an operator right now." : "No vehicles match these filters."
@@ -121,7 +105,6 @@ export const VehicleList = observer(() => {
         />
         </DataTable>
       </div>
-      <p className="hidden px-6 py-3 text-xs text-muted-foreground md:block">↑ ↓ to move, Enter to open, / to search, PgUp / PgDn to turn the page</p>
     </div>
   );
 });

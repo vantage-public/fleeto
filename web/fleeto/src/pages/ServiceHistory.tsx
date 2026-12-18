@@ -1,7 +1,7 @@
 // Service history (chunk 06): the list (filters, totals line), a service entry's page (details,
 // resolved issues, line items with On time / Late, cost summary, timeline) and the add / edit
 // form. Writes: save_service_entry and delete_service_entry. Also the Service Tasks list.
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { observer, useAction, useCollection, useRecord } from "@vantage-ui/client/react";
 import { ArrowLeft, Pencil, Plus, Search, Trash2 } from "lucide-react";
@@ -18,7 +18,8 @@ import { Badge, Card, CardContent, CardHeader, CardTitle } from "@/components/ui
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { useServicePickers } from "./WorkOrders";
 import { useVehicleOptions } from "./Fuel";
-import { DataTable, SortTH, sumLabel, useServerList } from "@/components/DataTable";
+import { DataTable, SortTH, countLabel, sumNote, useServerList } from "@/components/DataTable";
+import { TaskFilter } from "@/components/TaskFilter";
 
 export const ServiceEntryList = observer(() => {
   const db = useDb();
@@ -47,7 +48,6 @@ export const ServiceEntryList = observer(() => {
   const vehicles = useVehicleOptions();
   const groups = useCollection(db.vehicle_groups.all).items;
   const vendors = useCollection(db.vendors.where({ is_service: true }).sort("name", "asc")).items;
-  const tasks = useCollection(db.service_tasks.where({ is_archived: false }).sort("name", "asc")).items;
   return (
     <div>
       <PageHeader title="Service History">
@@ -61,24 +61,25 @@ export const ServiceEntryList = observer(() => {
         <QuickFilter label="Vehicle" value={vehicle} onChange={(v) => set("vehicle", v)} options={vehicles} />
         <QuickFilter label="Group" value={group} onChange={(v) => set("group", v)} options={groups.map((g) => ({ value: g.id, label: g.path ?? g.name ?? g.id }))} />
         <QuickFilter label="Vendor" value={vendor} onChange={(v) => set("vendor", v)} options={vendors.map((v) => ({ value: v.id, label: v.name ?? v.id }))} />
-        <QuickFilter label="Service task" value={task} onChange={(v) => set("task", v)} options={tasks.map((t) => ({ value: t.id, label: t.name ?? t.id }))} />
+        <TaskFilter value={task} onChange={(v) => set("task", v)} />
         <label className="flex items-center gap-1 text-[13px] text-muted-foreground">
           From
           <input type="date" aria-label="From" value={from} onChange={(e) => set("from", e.target.value)} className="h-8 rounded-md border border-border bg-card px-2" />
         </label>
       </div>
       <div className="border-y border-border bg-card md:mx-6 md:rounded-lg md:border">
-        <DataTable list={list} noun="service entries">
+        <DataTable list={list} noun="service entries" onOpen={(s) => navigate(`/service-history/${encodeURIComponent(s.id)}`)}>
           <ServiceEntryTable
             rows={rows}
             loading={!list.settled}
             error={list.error}
             onOpen={(r) => navigate(`/service-history/${encodeURIComponent(r.id)}`)}
             emptyText="No service matches these filters."
-            summary={sumLabel(list, "entries")}
+            summary={list.all ? countLabel(list, "entries") : null}
           />
         </DataTable>
       </div>
+      {!list.all && list.settled && list.total > 0 && <p className="px-4 py-2 text-xs text-muted-foreground md:px-6">{sumNote(list, "entries")}</p>}
     </div>
   );
 });
@@ -328,6 +329,7 @@ export const ServiceTaskList = observer(() => {
   const db = useDb();
   const user = useUser();
   const [q, setQ] = useState("");
+  const searchBox = useRef<HTMLInputElement>(null);
   const [archived, setArchived] = useState(false);
   const [custom, setCustom] = useState(false);
   const [name, setName] = useState("");
@@ -361,7 +363,7 @@ export const ServiceTaskList = observer(() => {
       <div className="flex flex-wrap items-center gap-3 px-4 pb-3 md:px-6">
         <div className="relative w-full sm:w-64">
           <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
-          <input type="search" aria-label="Search service tasks" placeholder="Search service tasks" value={q} onChange={(e) => setQ(e.target.value)} className="h-8 w-full rounded-md border border-border bg-card pr-2 pl-8 text-[13px]" />
+          <input ref={searchBox} type="search" aria-label="Search service tasks" placeholder="Search service tasks" value={q} onChange={(e) => setQ(e.target.value)} className="h-8 w-full rounded-md border border-border bg-card pr-2 pl-8 text-[13px]" />
         </div>
         <label className="flex items-center gap-1.5 text-[13px]">
           <input type="checkbox" checked={custom} onChange={(e) => setCustom(e.target.checked)} /> Custom only
@@ -371,7 +373,7 @@ export const ServiceTaskList = observer(() => {
         </label>
       </div>
       <div className="border-y border-border bg-card md:mx-6 md:rounded-lg md:border">
-        <DataTable list={list} noun="service tasks">
+        <DataTable list={list} noun="service tasks" search={searchBox}>
         {list.error ? (
           <ErrorNote message={list.error} />
         ) : !list.settled && rows.length === 0 ? (

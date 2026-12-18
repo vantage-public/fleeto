@@ -1,6 +1,6 @@
 // Chunk 08 components: the renewal list (vehicle or contact renewals), the Renew dialog's form and
 // the add / edit renewal form. Plain props, no data access: the gallery shows every state.
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { RefreshCw } from "lucide-react";
 import { date } from "@/lib/format";
 import { RENEWAL_STATUS, daysLeftText, suggestNext, todayIso } from "@/lib/inspection";
@@ -219,6 +219,7 @@ export function RenewalForm({
   subjects,
   types,
   taken,
+  onSubject,
   onSubmit,
   onCancel,
 }: {
@@ -229,10 +230,13 @@ export function RenewalForm({
   types: TypeOption[];
   /** renewal type ids the chosen subject already has (other than this renewal) */
   taken: (subject: string) => string[];
+  /** Told the chosen subject, so the page can ask the server which types it already has. */
+  onSubject?: (subject: string) => void;
   onSubmit: (v: RenewalValues) => Promise<string | null>;
   onCancel: () => void;
 }) {
   const [v, setV] = useState(initial);
+  useEffect(() => onSubject?.(v.subject), [v.subject, onSubject]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const has = taken(v.subject);

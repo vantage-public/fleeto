@@ -4,7 +4,7 @@
 import { useMemo, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { observer, useAction, useCollection, useRecord } from "@vantage-ui/client/react";
-import { DataTable, useListKeys, useServerList } from "@/components/DataTable";
+import { DataTable, sumNote, useServerList } from "@/components/DataTable";
 import { ArrowLeft, Pencil, Plus, Trash2 } from "lucide-react";
 import { canLogFuel, canManage, useUser } from "@/auth";
 import { fuelRow, timelineItem, useDb, vehicleOption } from "@/data";
@@ -48,13 +48,11 @@ export const FuelList = observer(() => {
   const vendor = params.get("vendor") ?? "";
   const fuelType = params.get("fuel_type") ?? "";
   const flag = params.get("flag") ?? "";
-  const [selected, setSelected] = useState(0);
   const set = (k: string, v: string) => {
     const next = new URLSearchParams(params);
     if (v) next.set(k, v);
     else next.delete(k);
     setParams(next, { replace: true });
-    setSelected(0);
   };
 
   const where: Record<string, unknown> = {};
@@ -70,16 +68,13 @@ export const FuelList = observer(() => {
   const list = useServerList(db.fuel_entries.where(where), { column: "date", direction: "desc" });
   const rows = list.rows.map((f) => fuelRow(f));
   // The API has no sums over a filter (FEEDBACK.md "No aggregates over the API"): the entry
-  // count covers every match, the sums only the rows on screen, and say so when paged.
-  const sum = fuelTotals(rows);
-  const partial = list.hasPrev || list.hasNext;
+  // count covers every match, and the sums show only when every matching entry is loaded.
+  const sum = list.all ? fuelTotals(list.all.map((f) => fuelRow(f))) : null;
 
   const vehicles = useVehicleOptions();
   const groups = useCollection(db.vehicle_groups.all).items;
   const vendors = useCollection(db.vendors.where({ is_fuel: true }).sort("name", "asc")).items;
   const types = useCollection(db.fuel_types.all).items;
-
-  useListKeys({ list, count: rows.length, selected, setSelected, onOpen: (i) => navigate(`/fuel/${encodeURIComponent(rows[i]!.id)}`) });
 
   return (
     <div>
@@ -116,25 +111,29 @@ export const FuelList = observer(() => {
       </div>
       <div className="flex flex-wrap gap-x-6 gap-y-1 px-4 pb-2 text-[13px] md:px-6" aria-label="Totals">
         <span>
-          <span className="text-muted-foreground">Entries</span> <span className="font-medium tabular-nums">{list.exact ? list.total : `${list.total}+`}</span>
+          <span className="text-muted-foreground">Entries</span> <span className="font-medium tabular-nums">{list.exact ? list.total.toLocaleString("en-GB") : `${list.total}+`}</span>
         </span>
-        {partial && <span className="text-muted-foreground">Sums of entries {list.start + 1}–{list.start + rows.length}:</span>}
-        <span>
-          <span className="text-muted-foreground">Volume</span> <span className="font-medium tabular-nums">{litres(sum.litres)}</span>
-        </span>
-        <span>
-          <span className="text-muted-foreground">Total</span> <span className="font-medium tabular-nums">{eur2(sum.total)}</span>
-        </span>
-        <span>
-          <span className="text-muted-foreground">Avg. economy</span> <span className="font-medium tabular-nums">{economy(sum.economy, "km")}</span>
-        </span>
+        {sum ? (
+          <>
+            <span>
+              <span className="text-muted-foreground">Volume</span> <span className="font-medium tabular-nums">{litres(sum.litres)}</span>
+            </span>
+            <span>
+              <span className="text-muted-foreground">Total</span> <span className="font-medium tabular-nums">{eur2(sum.total)}</span>
+            </span>
+            <span>
+              <span className="text-muted-foreground">Avg. economy</span> <span className="font-medium tabular-nums">{economy(sum.economy, "km")}</span>
+            </span>
+          </>
+        ) : (
+          list.settled && !list.error && <span className="text-muted-foreground">{sumNote(list, "entries")}</span>
+        )}
       </div>
       <div className="border-y border-border bg-card md:mx-6 md:rounded-lg md:border">
-        <DataTable list={list} noun="fuel entries">
-          <FuelTable rows={rows} loading={!list.settled} error={list.error} selected={selected} onOpen={(r) => navigate(`/fuel/${encodeURIComponent(r.id)}`)} />
+        <DataTable list={list} noun="fuel entries" onOpen={(f) => navigate(`/fuel/${encodeURIComponent(f.id)}`)}>
+          <FuelTable rows={rows} loading={!list.settled} error={list.error} onOpen={(r) => navigate(`/fuel/${encodeURIComponent(r.id)}`)} />
         </DataTable>
       </div>
-      <p className="hidden px-6 py-3 text-xs text-muted-foreground md:block">↑ ↓ to move, Enter to open, PgUp / PgDn to turn the page</p>
     </div>
   );
 });

@@ -1,7 +1,7 @@
 // Documents (chunk 11): every file the sign-in may read, across records. Tabs All / Photos /
 // Documents, quick filters (attached to, uploaded by), search over name and description. A row
 // opens the viewer; ⋯ Download, Rename, Delete. No upload here: files always belong to a record.
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import { observer, useCollection } from "@vantage-ui/client/react";
 import { DataTable, useServerList } from "@/components/DataTable";
@@ -23,6 +23,7 @@ export const DocumentList = observer(() => {
   const by = params.get("by") ?? "";
   const [q, setQ] = useState("");
   const [viewing, setViewing] = useState<FileRow | null>(null);
+  const searchBox = useRef<HTMLInputElement>(null);
   const set = (k: string, v: string) => {
     const next = new URLSearchParams(params);
     if (v) next.set(k, v);
@@ -55,9 +56,10 @@ export const DocumentList = observer(() => {
           <div className="relative w-full sm:w-64">
             <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
             <input
+              ref={searchBox}
               type="search"
               aria-label="Search file name and description"
-              placeholder="Search name, description"
+              placeholder="Search name, description  ( / )"
               value={q}
               onChange={(e) => setQ(e.target.value)}
               className="h-8 w-full rounded-md border border-border bg-card pr-2 pl-8 text-[13px]"
@@ -68,7 +70,7 @@ export const DocumentList = observer(() => {
         </div>
       </div>
       <div className="border-y border-border bg-card md:mx-6 md:rounded-lg md:border">
-        <DataTable list={list} noun="files">
+        <DataTable list={list} noun="files" search={searchBox} onOpen={(a) => openFile(fileRow(a, user), setViewing)}>
         <DocumentsTable
           rows={rows}
           loading={!list.settled}

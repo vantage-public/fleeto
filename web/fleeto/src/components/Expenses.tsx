@@ -41,8 +41,11 @@ export function ExpenseTable({
   showVehicle?: boolean;
   onDelete?: (r: ExpenseRow, series: boolean) => void;
   emptyText?: string;
-  /** What the total row covers (a paged list's `sumLabel`); else "<n> entries". */
-  summary?: string;
+  /**
+   * What the total row says; else "<n> entries". `null` leaves the total row out: a list that
+   * loads as it scrolls passes it until it holds every matching row, so the sum is never partial.
+   */
+  summary?: string | null;
 }) {
   if (error) return <ErrorNote message={error} />;
   if (loading && rows.length === 0) return <Loading label="Loading expenses…" />;
@@ -104,14 +107,18 @@ export function ExpenseTable({
             )}
           </TR>
         ))}
-        <TR className="bg-muted/40 font-medium">
-          {showVehicle && <TD />}
-          <TD colSpan={3}>{summary ?? `${rows.length} entries`}</TD>
-          <TD className="text-right tabular-nums">{eur2(total)}</TD>
-          <TD className="hidden md:table-cell" />
-          {onDelete && <TD />}
-        </TR>
       </TBody>
+      {summary !== null && (
+        <tfoot>
+          <TR className="bg-muted/40 font-medium">
+            {showVehicle && <TD />}
+            <TD colSpan={3}>{summary ?? `${rows.length} entries`}</TD>
+            <TD className="text-right tabular-nums">{eur2(total)}</TD>
+            <TD className="hidden md:table-cell" />
+            {onDelete && <TD />}
+          </TR>
+        </tfoot>
+      )}
     </Table>
   );
 }

@@ -9,7 +9,7 @@ import { canManage, useUser } from "@/auth";
 import { contactRow, useDb } from "@/data";
 import { PageHeader, QuickFilter } from "@/components/fleet";
 import { ContactTable } from "@/components/ContactTable";
-import { DataTable, useListKeys, useServerList } from "@/components/DataTable";
+import { DataTable, useServerList } from "@/components/DataTable";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
@@ -29,7 +29,6 @@ export const ContactList = observer(() => {
   const klass = params.get("class") ?? "";
   const group = params.get("group") ?? "";
   const [q, setQ] = useState(params.get("q") ?? "");
-  const [selected, setSelected] = useState(0);
   const searchBox = useRef<HTMLInputElement>(null);
 
   const set = (key: string, value: string) => {
@@ -37,7 +36,6 @@ export const ContactList = observer(() => {
     if (value) next.set(key, value);
     else next.delete(key);
     setParams(next, { replace: true });
-    setSelected(0);
   };
 
   const where: Record<string, unknown> = { is_archived: tab === "archived" };
@@ -51,19 +49,9 @@ export const ContactList = observer(() => {
   const rows = list.rows.map(contactRow);
   const groups = useCollection(db.vehicle_groups.all).items;
 
-  useListKeys({
-    list,
-    count: rows.length,
-    selected,
-    setSelected,
-    search: searchBox,
-    onOpen: (i) => navigate(`/contacts/${encodeURIComponent(rows[i]!.id)}`),
-  });
-
   return (
     <div>
       <PageHeader title="Contacts">
-        <span className="text-xs text-muted-foreground">{list.exact ? `${list.total} contacts` : ""}</span>
         {canManage(user) && (
           <Button size="sm" asChild>
             <Link to="/contacts/new">
@@ -92,7 +80,6 @@ export const ContactList = observer(() => {
               value={q}
               onChange={(e) => {
                 setQ(e.target.value);
-                setSelected(0);
               }}
               className="h-8 w-full rounded-md border border-border bg-card pr-2 pl-8 text-[13px]"
             />
@@ -107,19 +94,16 @@ export const ContactList = observer(() => {
         </div>
       </div>
       <div className="border-y border-border bg-card md:mx-6 md:rounded-lg md:border">
-        <DataTable list={list} noun="contacts">
+        <DataTable list={list} noun="contacts" search={searchBox} onOpen={(c) => navigate(`/contacts/${encodeURIComponent(c.id)}`)}>
           <ContactTable
             rows={rows}
             loading={!list.settled}
             error={list.error}
-            selected={selected}
-            onSelect={setSelected}
             onOpen={(r) => navigate(`/contacts/${encodeURIComponent(r.id)}`)}
             emptyText={tab === "archived" ? "No archived contacts." : "No contacts match these filters."}
           />
         </DataTable>
       </div>
-      <p className="hidden px-6 py-3 text-xs text-muted-foreground md:block">↑ ↓ to move, Enter to open, / to search, PgUp / PgDn to turn the page</p>
     </div>
   );
 });

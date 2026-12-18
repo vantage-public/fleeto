@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router";
 import { observer, useCollection, useRecord } from "@vantage-ui/client/react";
-import { DataTable, sumLabel, useServerList } from "@/components/DataTable";
+import { DataTable, countLabel, sumNote, useServerList } from "@/components/DataTable";
 import { Plus } from "lucide-react";
 import { canSeeExpenses, useUser } from "@/auth";
 import { expenseRow, useDb } from "@/data";
@@ -100,17 +100,18 @@ export const ExpenseList = observer(() => {
       {del.problem && <ErrorNote message={del.problem} />}
       {del.dialog}
       <div className="border-y border-border bg-card md:mx-6 md:rounded-lg md:border">
-        <DataTable list={list} noun="expense entries">
+        <DataTable list={list} noun="expense entries" onOpen={(e) => navigate(`/expenses/${encodeURIComponent(e.id)}/edit`)}>
           <ExpenseTable
             rows={rows}
             loading={!list.settled}
             error={list.error}
             onDelete={(r, s) => del.run(r, s)}
             emptyText={tab === "future" ? "No future expenses. A recurring expense creates them." : "No expenses match these filters."}
-            summary={sumLabel(list, "entries")}
+            summary={list.all ? countLabel(list, "entries") : null}
           />
         </DataTable>
       </div>
+      {!list.all && list.settled && list.total > 0 && <p className="px-4 py-2 text-xs text-muted-foreground md:px-6">{sumNote(list, "entries")}</p>}
     </div>
   );
 });

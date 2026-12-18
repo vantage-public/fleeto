@@ -4,7 +4,7 @@
 // renew, add_comment; the server checks every role.
 import { useMemo, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
-import { observer, useCollection, useCount, useRecord, useWindow } from "@vantage-ui/client/react";
+import { observer, useCollection, useCount, useRecord } from "@vantage-ui/client/react";
 import { DataTable, useServerList } from "@/components/DataTable";
 import { ArrowLeft, Pencil, Plus, RefreshCw } from "lucide-react";
 import { canManage, useUser } from "@/auth";
@@ -294,7 +294,10 @@ const RenewalEditor = observer(({ kind, id, r }: { kind: Kind; id?: string; r?: 
   const vehicles = useVehicleOptions();
   const contacts = useContactOptions();
   const types = useTypes(kind);
-  const existing = useWindow(db.renewals.where({ applies_to: kind, active: true }), 0, 2000).items;
+  // The duplicate check asks the server for the chosen subject's active renewals only (a
+  // handful), not every renewal of the fleet.
+  const [subject, setSubject] = useState(r ? ((kind === "vehicle" ? r.vehicle.id : r.contact.id) ?? "") : (params.get(kind) ?? ""));
+  const existing = useCollection(db.renewals.where({ applies_to: kind, active: true, [kind]: subject || "-" })).items;
   const initial: RenewalValues = r
     ? {
         subject: (kind === "vehicle" ? r.vehicle.id : r.contact.id) ?? "",
@@ -316,7 +319,8 @@ const RenewalEditor = observer(({ kind, id, r }: { kind: Kind; id?: string; r?: 
           subjectLabel={kind === "vehicle" ? "Vehicle" : "Contact"}
           subjects={kind === "vehicle" ? vehicles : contacts}
           types={types}
-          taken={(s) => existing.flatMap((x) => (x && x.id !== id && (kind === "vehicle" ? x.vehicle.id : x.contact.id) === s ? [x.renewal_type.id ?? ""] : []))}
+          taken={(s) => existing.flatMap((x) => (x.id !== id && (kind === "vehicle" ? x.vehicle.id : x.contact.id) === s ? [x.renewal_type.id ?? ""] : []))}
+          onSubject={setSubject}
           onCancel={() => navigate(id ? `/renewals/${encodeURIComponent(id)}` : ROUTE[kind])}
           onSubmit={async (v) => {
             if (!v.subject) return kind === "vehicle" ? "Pick a vehicle" : "Pick a contact";

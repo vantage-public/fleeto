@@ -32,3 +32,5 @@ data/
 agents/**/shots/
 # Per-chunk snapshots, turned into stacked commits at the end
 /.snapshots/
+# The rebuild's resume point: the managed block's `*/README.md` would hide it
+!/agents/README.md

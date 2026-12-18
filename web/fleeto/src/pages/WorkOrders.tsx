@@ -5,7 +5,7 @@
 import { useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { observer, useAction, useCollection, useRecord } from "@vantage-ui/client/react";
-import { DataTable, useListKeys, useServerList } from "@/components/DataTable";
+import { DataTable, useServerList } from "@/components/DataTable";
 import { ArrowLeft, Pencil, Plus, Printer, Search, Trash2 } from "lucide-react";
 import { canManage, canService, useUser } from "@/auth";
 import { timelineItem, useDb, workOrderRow } from "@/data";
@@ -49,14 +49,12 @@ export const WorkOrderList = observer(({ mine = false }: { mine?: boolean }) => 
   const vendor = params.get("vendor") ?? "";
   const priority = params.get("priority") ?? "";
   const [q, setQ] = useState("");
-  const [selected, setSelected] = useState(0);
   const searchBox = useRef<HTMLInputElement>(null);
   const set = (k: string, v: string) => {
     const next = new URLSearchParams(params);
     if (v) next.set(k, v);
     else next.delete(k);
     setParams(next, { replace: true });
-    setSelected(0);
   };
   const statuses = useCollection(db.work_order_statuses.all).items;
   const where: Record<string, unknown> = {};
@@ -74,8 +72,6 @@ export const WorkOrderList = observer(({ mine = false }: { mine?: boolean }) => 
   const groups = useCollection(db.vehicle_groups.all).items;
   const people = useCollection(db.contacts.where({ is_archived: false }).sort("first_name", "asc")).items;
   const vendors = useCollection(db.vendors.where({ is_service: true, is_archived: false }).sort("name", "asc")).items;
-
-  useListKeys({ list, count: rows.length, selected, setSelected, search: searchBox, onOpen: (i) => navigate(`/work-orders/${encodeURIComponent(rows[i]!.id)}`) });
 
   return (
     <div>
@@ -108,7 +104,7 @@ export const WorkOrderList = observer(({ mine = false }: { mine?: boolean }) => 
               aria-label="Search number, vehicle or invoice"
               placeholder="Search #, vehicle, invoice  ( / )"
               value={q}
-              onChange={(e) => (setQ(e.target.value), setSelected(0))}
+              onChange={(e) => setQ(e.target.value)}
               className="h-8 w-full rounded-md border border-border bg-card pr-2 pl-8 text-[13px]"
             />
           </div>
@@ -134,18 +130,16 @@ export const WorkOrderList = observer(({ mine = false }: { mine?: boolean }) => 
         </div>
       </div>
       <div className="border-y border-border bg-card md:mx-6 md:rounded-lg md:border">
-        <DataTable list={list} noun="work orders">
+        <DataTable list={list} noun="work orders" search={searchBox} onOpen={(w) => navigate(`/work-orders/${encodeURIComponent(w.id)}`)}>
           <WorkOrderTable
             rows={rows}
             loading={!list.settled}
             error={list.error}
-            selected={selected}
             onOpen={(r) => navigate(`/work-orders/${encodeURIComponent(r.id)}`)}
             emptyText="No work orders match these filters."
           />
         </DataTable>
       </div>
-      <p className="hidden px-6 py-3 text-xs text-muted-foreground md:block">↑ ↓ to move, Enter to open, / to search, PgUp / PgDn to turn the page</p>
     </div>
   );
 });
