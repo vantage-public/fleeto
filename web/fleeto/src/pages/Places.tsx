@@ -4,7 +4,8 @@
 import { useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { observer, useRecord } from "@vantage-ui/client/react";
-import { ArrowLeft, MapPin, Pencil, Plus, Search } from "lucide-react";
+import { ArrowLeft, Eye, MapPin, Pencil, Plus, Search } from "lucide-react";
+import { RowMenuCell } from "@/components/ui/menu";
 import { canManage, useUser } from "@/auth";
 import { cn } from "@/lib/utils";
 import { dateTime } from "@/lib/format";
@@ -12,7 +13,7 @@ import { useDb } from "@/data";
 import type { Places } from "@/vantage.gen";
 import { Empty, ErrorNote, Loading, PageHeader } from "@/components/fleet";
 import { MapView, polygonPoints } from "@/components/MapView";
-import { PlaceForm, emptyPlace, type PlaceValues } from "@/components/PlaceForm";
+import { PLACE_FORM, PlaceForm, emptyPlace, type PlaceValues } from "@/components/PlaceForm";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
@@ -68,6 +69,9 @@ export const PlaceList = observer(() => {
                 <SortTH column="name">Name</SortTH>
                 <SortTH column="address" className="hidden sm:table-cell">Address</SortTH>
                 <SortTH column="radius_m" className="text-right">Geofence</SortTH>
+                <TH className="w-10">
+                  <span className="sr-only">Actions</span>
+                </TH>
               </TR>
             </THead>
             <TBody>
@@ -81,6 +85,14 @@ export const PlaceList = observer(() => {
                   </TD>
                   <TD className={cn("hidden max-w-96 truncate sm:table-cell")}>{p.address ?? "—"}</TD>
                   <TD className="text-right whitespace-nowrap tabular-nums">{p.polygon ? "Polygon" : `${p.radius_m ?? 200} m`}</TD>
+                  {/* Fleetio: View, Edit, Delete (Delete comes with part 2: no delete_place action yet) */}
+                  <RowMenuCell
+                    label={`Actions for ${p.name ?? "place"}`}
+                    items={[
+                      { label: "View", icon: Eye, to: `/places/${encodeURIComponent(p.id)}` },
+                      canManage(user) && { label: "Edit", icon: Pencil, to: `/places/${encodeURIComponent(p.id)}/edit` },
+                    ]}
+                  />
                 </TR>
               ))}
             </TBody>
@@ -184,7 +196,9 @@ const EditPlace = observer(({ id }: { id: string }) => {
   if (!p) return <Loading label="Loading place…" />;
   return (
     <div>
-      <PageHeader title={`Edit ${p.name ?? "place"}`} />
+      <PageHeader title={`Edit ${p.name ?? "place"}`}>
+        <SaveButtons back={`/places/${encodeURIComponent(id)}`} />
+      </PageHeader>
       <div className="px-4 md:px-6">
         <PlaceEditor
           id={id}
@@ -202,12 +216,28 @@ const EditPlace = observer(({ id }: { id: string }) => {
   );
 });
 
+// Fleetio's form header: Cancel · Save Place at the top right (the copy under the form stays).
+function SaveButtons({ back }: { back: string }) {
+  return (
+    <>
+      <Button size="sm" variant="outline" asChild>
+        <Link to={back}>Cancel</Link>
+      </Button>
+      <Button size="sm" type="submit" form={PLACE_FORM}>
+        Save Place
+      </Button>
+    </>
+  );
+}
+
 export function PlaceEdit() {
   const { id } = useParams();
   if (id) return <EditPlace id={id} />;
   return (
     <div>
-      <PageHeader title="New Place" />
+      <PageHeader title="New Place">
+        <SaveButtons back="/places" />
+      </PageHeader>
       <div className="px-4 md:px-6">
         <PlaceEditor initial={emptyPlace} />
       </div>

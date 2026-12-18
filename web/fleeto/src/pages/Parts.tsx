@@ -6,15 +6,17 @@ import { useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { observer, useCollection, useRecord } from "@vantage-ui/client/react";
 import { DataTable, useServerList } from "@/components/DataTable";
-import { Archive, ArchiveRestore, ArrowLeft, Pencil, Plus, Search, ShoppingCart } from "lucide-react";
+import { Archive, ArchiveRestore, ArrowLeft, Eye, Pencil, Plus, Search, ShoppingCart } from "lucide-react";
 import { canManage, canService, useUser } from "@/auth";
 import { entryRow, partRow, partUseRow, poRow, stockRow, useDb } from "@/data";
 import { fullId } from "@/lib/fuel";
 import { eur, qty, unitPrice, UNIT_LABELS } from "@/lib/parts";
-import type { PartStocks } from "@/vantage.gen";
+import type { PartStocks, Parts } from "@/vantage.gen";
+import { ActionMenu, RowMenuCell } from "@/components/ui/menu";
 import { Empty, ErrorNote, Loading, PageHeader, QuickFilter } from "@/components/fleet";
 import {
   AdjustForm,
+  PART_FORM,
   InventoryHistoryTable,
   LocationStockTable,
   LowStockTable,
@@ -184,6 +186,7 @@ export const PartList = observer(() => {
   const manufacturer = params.get("manufacturer") ?? "";
   const [q, setQ] = useState("");
   const searchBox = useRef<HTMLInputElement>(null);
+  const [archiving, setArchiving] = useState<Parts | null>(null);
   const set = (k: string, v: string) => {
     const next = new URLSearchParams(params);
     if (v) next.set(k, v);
@@ -208,7 +211,7 @@ export const PartList = observer(() => {
       <PageHeader title="Parts">
         {canService(user) && (
           <Button size="sm" onClick={() => navigate("/parts/new")}>
-            <Plus /> Add part
+            <Plus /> Add Part
           </Button>
         )}
       </PageHeader>
@@ -253,6 +256,14 @@ export const PartList = observer(() => {
               loading={!list.settled}
               error={list.error}
               onOpen={(r) => navigate(partPath(r.id))}
+              menu={(r) => {
+                const p = list.rows.find((x) => x.id === r.id);
+                return [
+                  { label: "View", icon: Eye, to: partPath(r.id) },
+                  canService(user) && !r.archived && { label: "Edit", icon: Pencil, to: `${partPath(r.id)}/edit` },
+                  canService(user) && p && { label: r.archived ? "Restore" : "Archive", icon: r.archived ? ArchiveRestore : Archive, separator: true, onSelect: () => setArchiving(p) },
+                ];
+              }}
               emptyText={tab === "archived" ? "No archived parts." : term || category || manufacturer ? "No parts match these filters." : "No parts yet."}
             />
           </DataTable>
@@ -262,6 +273,7 @@ export const PartList = observer(() => {
           <LocationTab key={tab} location={tab.slice(4)} />
         )}
       </div>
+      {archiving && <ArchivePartDialog p={archiving} onClose={() => setArchiving(null)} />}
     </div>
   );
 });
@@ -375,6 +387,35 @@ const PartPurchaseOrders = observer(({ part }: { part: string }) => {
   );
 });
 
+/** Archive or restore a part, asked first. */
+const ArchivePartDialog = observer(({ p, onClose }: { p: Parts; onClose: () => void }) => {
+  const archived = p.is_archived === true;
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent title={archived ? `Restore ${p.number ?? "part"}?` : `Archive ${p.number ?? "part"}?`}>
+        <p className="text-[13px]">{archived ? "It shows in pickers again." : "It stays on old work orders."}</p>
+        {error && <p className="mt-2 text-xs text-red-700">{error}</p>}
+        <div className="mt-4 flex justify-end gap-2">
+          <Button variant="ghost" onClick={onClose}>
+            Keep as it is
+          </Button>
+          <Button
+            variant={archived ? "default" : "danger"}
+            onClick={async () => {
+              const out = archived ? await p.restore_part() : await p.archive_part();
+              if (!out.ok) return setError(out.error.message);
+              onClose();
+            }}
+          >
+            {archived ? "Restore part" : "Archive part"}
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+});
+
 export const PartPage = observer(() => {
   const { id = "" } = useParams();
   const db = useDb();
@@ -382,7 +423,6 @@ export const PartPage = observer(() => {
   const navigate = useNavigate();
   const rec = useRecord(useMemo(() => db.parts.ref(id), [db, id]));
   const [confirm, setConfirm] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const p = rec.value;
   if (rec.status === "error") return <ErrorNote message={rec.error ?? "This part can't be opened"} />;
   if (rec.status === "missing") return <ErrorNote message="This part doesn't exist (any more)." />;
@@ -410,8 +450,10 @@ export const PartPage = observer(() => {
             <span className="font-medium">{unitPrice(p.unit_cost, p.unit)}</span>
           </div>
         </div>
+        {/* Fleetio: "…" (Archive, View Record History) · Edit; Order is ours (no Fleetio counterpart on the trial) */}
         {canService(user) && (
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <ActionMenu items={[{ label: archived ? "Restore" : "Archive", icon: archived ? ArchiveRestore : Archive, onSelect: () => setConfirm(true) }]} />
             {!archived && (
               <Button size="sm" variant="outline" onClick={() => navigate(`${partPath(id)}/edit`)}>
                 <Pencil /> Edit
@@ -424,33 +466,10 @@ export const PartPage = observer(() => {
                 </Link>
               </Button>
             )}
-            <Button size="sm" variant="ghost" onClick={() => (setError(null), setConfirm(true))}>
-              {archived ? <ArchiveRestore /> : <Archive />} {archived ? "Restore" : "Archive"}
-            </Button>
           </div>
         )}
       </div>
-      <Dialog open={confirm} onOpenChange={setConfirm}>
-        <DialogContent title={archived ? "Restore part" : "Archive part"}>
-          <p className="text-[13px]">{archived ? `Restore ${p.number}? It shows in pickers again.` : `Archive ${p.number}? It stays on old work orders.`}</p>
-          {error && <p className="mt-2 text-xs text-red-700">{error}</p>}
-          <div className="mt-4 flex justify-end gap-2">
-            <Button variant="ghost" onClick={() => setConfirm(false)}>
-              Cancel
-            </Button>
-            <Button
-              variant={archived ? "default" : "danger"}
-              onClick={async () => {
-                const out = archived ? await p.restore_part() : await p.archive_part();
-                if (!out.ok) return setError(out.error.message);
-                setConfirm(false);
-              }}
-            >
-              {archived ? "Restore" : "Archive"}
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
+      {confirm && <ArchivePartDialog p={p} onClose={() => setConfirm(false)} />}
       <Card className="mb-4">
         <CardHeader>
           <CardTitle>Locations</CardTitle>
@@ -581,7 +600,9 @@ const EditPart = observer(({ id }: { id: string }) => {
   };
   return (
     <div>
-      <PageHeader title={`Edit part ${p.number ?? ""}`} />
+      <PageHeader title={`Edit Part ${p.number ?? ""}`}>
+        <SaveButtons back={partPath(id)} />
+      </PageHeader>
       <div className="px-4 pb-6 md:px-6">
         <PartEditor id={id} initial={initial} />
       </div>
@@ -589,12 +610,28 @@ const EditPart = observer(({ id }: { id: string }) => {
   );
 });
 
+// Fleetio's form header: Cancel · Save Part at the top right (the copy under the form stays).
+function SaveButtons({ back }: { back: string }) {
+  return (
+    <>
+      <Button size="sm" variant="outline" asChild>
+        <Link to={back}>Cancel</Link>
+      </Button>
+      <Button size="sm" type="submit" form={PART_FORM}>
+        Save Part
+      </Button>
+    </>
+  );
+}
+
 export function PartEdit() {
   const { id } = useParams();
   if (id) return <EditPart id={id} />;
   return (
     <div>
-      <PageHeader title="New part" />
+      <PageHeader title="New Part">
+        <SaveButtons back="/parts" />
+      </PageHeader>
       <div className="px-4 pb-6 md:px-6">
         <PartEditor initial={emptyPart()} />
       </div>
@@ -642,7 +679,7 @@ function LocationDialog({
             <Button type="button" variant="ghost" onClick={onClose}>
               Cancel
             </Button>
-            <Button type="submit">Save</Button>
+            <Button type="submit">Save Part Location</Button>
           </div>
         </form>
       </DialogContent>
@@ -674,7 +711,11 @@ export const PartLocationList = observer(() => {
             <TH>Name</TH>
             <TH>Description</TH>
             <TH className="text-right">Parts</TH>
-            {may && <TH />}
+            {may && (
+              <TH className="w-10">
+                <span className="sr-only">Actions</span>
+              </TH>
+            )}
           </TR>
         </THead>
         <TBody>
@@ -687,23 +728,23 @@ export const PartLocationList = observer(() => {
               </TD>
               <TD className="text-muted-foreground">{l.description ?? ""}</TD>
               <TD className="text-right tabular-nums">{l.part_count ?? 0}</TD>
+              {/* Fleetio: Edit, Archive, Delete (Delete comes with part 2: no delete action yet) */}
               {may && (
-                <TD className="text-right whitespace-nowrap">
-                  <Button size="sm" variant="ghost" onClick={() => setEditing({ id: l.id, name: l.name ?? "", description: l.description ?? "" })}>
-                    <Pencil /> Edit
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={async () => {
-                      setError(null);
-                      const problem = await save({ id: l.id, archived: !archived });
-                      if (problem) setError(problem);
-                    }}
-                  >
-                    {archived ? <ArchiveRestore /> : <Archive />} {archived ? "Restore" : "Archive"}
-                  </Button>
-                </TD>
+                <RowMenuCell
+                  label={`Actions for ${l.name ?? "location"}`}
+                  items={[
+                    !archived && { label: "Edit", icon: Pencil, onSelect: () => setEditing({ id: l.id, name: l.name ?? "", description: l.description ?? "" }) },
+                    {
+                      label: archived ? "Restore" : "Archive",
+                      icon: archived ? ArchiveRestore : Archive,
+                      onSelect: async () => {
+                        setError(null);
+                        const problem = await save({ id: l.id, archived: !archived });
+                        if (problem) setError(problem);
+                      },
+                    },
+                  ]}
+                />
               )}
             </TR>
           ))}
@@ -715,7 +756,7 @@ export const PartLocationList = observer(() => {
       <PageHeader title="Part Locations">
         {may && (
           <Button size="sm" onClick={() => setEditing({ name: "", description: "" })}>
-            <Plus /> Add part location
+            <Plus /> Add Part Location
           </Button>
         )}
       </PageHeader>

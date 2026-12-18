@@ -1,6 +1,28 @@
 # Rebuild of Fleetio
 
-Now: setup, waiting for the Fleetio trial account and API token.
+Now (paused 2026-12-15 at the user's request, waiting for a Vantage release that fixes the
+FEEDBACK.md gaps): all 13 chunks are built and merged up to PR #13 / #11. Open PRs: #16 (paged
+lists, gallery dev-only), #17 (lists load as you scroll, not-migrated list, parity reviews),
+#18 (database indexes for long lists, the far-window root cause), and a DRAFT for UI parity part 1.
+
+When the new Vantage arrives, resume in this order:
+1. Check that FEEDBACK.md's entries are fixed (`check_version` changelog). Above all: "Far windows
+   come back empty" (then re-run the 100,000-row load test in NOTES.md and remove the waiting
+   message), api-client extra headers (could replace scripts/fleetio), aggregates over the API
+   (exact sums under lists), `run_data_script` "no project is open yet".
+2. Finish UI parity part 1 (draft PR): wire the remaining `menu=` props on the vehicle page's
+   Issues, Service History, Work Orders and Service Reminders tabs, read `?contact=` on the
+   contact renewal form, the sidebar order in Fleetio's order and Meter History out of the user
+   menu (check), the driver home duplicate "Start inspection", 44 px touch targets at 390 px;
+   then Playwright (selectors changed, listed in the forks' notes in agents/ux-parity/) and a
+   browser walk as each role side by side with Fleetio. Mark findings fixed in part-1/part-2.
+3. UI parity part 2: vehicle add/edit/archive, meter reading edit/void/delete and "Add Meter
+   Entry" on Meter History, place and part location delete, reminder and renewal delete,
+   work order Make a Copy, settings Add/Edit/Delete on the web, Upload Document, the "Save and…"
+   buttons (agents/ux-parity/*.md "Deferred to part 2").
+4. Architecture fix PRs 1–9 and 11 (agents/architecture-review.md). PR 1 (access rules) was
+   started but left no changes.
+5. Waiting on the user (below): the file storage key, and the open product questions.
 
 ## Setup
 - Source: none. Fleetio is closed SaaS. We copy behaviour from its UI, its public API

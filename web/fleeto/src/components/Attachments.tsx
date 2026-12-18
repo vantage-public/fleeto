@@ -3,7 +3,7 @@
 // Plain rows in, callbacks out; the wiring is in AttachmentsPanel.tsx and pages/Documents.tsx.
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
-import { Camera, ChevronLeft, ChevronRight, Download, ExternalLink, File, FileImage, FileSpreadsheet, FileText, MoreHorizontal, Paperclip, Pencil, Star, Trash2, Upload } from "lucide-react";
+import { Camera, ChevronLeft, ChevronRight, Download, ExternalLink, File, FileImage, FileSpreadsheet, FileText, Paperclip, Pencil, Star, Trash2, Upload } from "lucide-react";
 import { dateTime } from "@/lib/format";
 import { ACCEPT_ATTR, FAMILY_LABEL, SUBJECT_LABEL, fileFamily, fileSize, fileUrl, subjectPath, thumbUrl } from "@/lib/parts";
 import { cn } from "@/lib/utils";
@@ -11,7 +11,8 @@ import { Empty, ErrorNote, Loading } from "./fleet";
 import { Badge } from "./ui/card";
 import { Button } from "./ui/button";
 import { Input, Label } from "./ui/input";
-import { Dialog, DialogContent, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "./ui/dialog";
+import { Dialog, DialogContent } from "./ui/dialog";
+import { RowMenu } from "./ui/menu";
 import { Table, TBody, TD, TH, THead, TR } from "./ui/table";
 import { Tabs, TabsList, TabsTrigger } from "./ui/tabs";
 import { SortTH } from "./DataTable";
@@ -77,14 +78,24 @@ function Progress({ value }: { value: number | null }) {
 
 // ---------- the ⋯ menu with rename and delete ----------
 
+function download(row: FileRow) {
+  const a = document.createElement("a");
+  a.href = fileUrl(row.id);
+  a.download = row.name ?? "file";
+  a.click();
+}
+
 export function FileMenu({
   row,
   canMain,
   onRename,
   onDelete,
   onMain,
+  onView,
 }: {
   row: FileRow;
+  /** opens the file (the photo viewer, a PDF in a tab) */
+  onView?: (row: FileRow) => void;
   canMain?: boolean;
   onRename?: (row: FileRow, name: string, description: string) => Answer;
   onDelete?: (row: FileRow) => Answer;
@@ -106,41 +117,28 @@ export function FileMenu({
   };
   return (
     <>
-      <DropdownMenu>
-        <DropdownMenuTrigger aria-label={`Actions for ${row.name ?? "file"}`} className="rounded p-1 hover:bg-muted" onClick={(e) => e.stopPropagation()}>
-          <MoreHorizontal className="size-4" />
-        </DropdownMenuTrigger>
-        <DropdownMenuContent onClick={(e) => e.stopPropagation()}>
-          {row.canChange !== false && onRename && (
-            <DropdownMenuItem onSelect={() => (setName(row.name ?? ""), setDesc(row.description ?? ""), setError(null), setDialog("rename"))}>
-              <Pencil /> Rename
-            </DropdownMenuItem>
-          )}
-          <DropdownMenuItem asChild>
-            <a href={fileUrl(row.id)} download={row.name ?? "file"}>
-              <Download /> Download
-            </a>
-          </DropdownMenuItem>
-          {canMain && onMain && row.kind === "photo" && !row.isMain && row.canChange !== false && (
-            <DropdownMenuItem
-              onSelect={async () => {
+      {/* Fleetio's row "…": View, Rename, Download, Delete (and ours: Use as main photo) */}
+      <RowMenu
+        label={`Actions for ${row.name ?? "file"}`}
+        items={[
+          onView && { label: "View", icon: ExternalLink, onSelect: () => onView(row) },
+          row.canChange !== false && onRename && { label: "Rename", icon: Pencil, onSelect: () => (setName(row.name ?? ""), setDesc(row.description ?? ""), setError(null), setDialog("rename")) },
+          { label: "Download", icon: Download, onSelect: () => download(row) },
+          canMain &&
+            onMain &&
+            row.kind === "photo" &&
+            !row.isMain &&
+            row.canChange !== false && {
+              label: "Use as main photo",
+              icon: Star,
+              onSelect: async () => {
                 const problem = await onMain(row);
                 if (problem) (setError(problem), setDialog("error"));
-              }}
-            >
-              <Star /> Use as main photo
-            </DropdownMenuItem>
-          )}
-          {row.canChange !== false && onDelete && (
-            <>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem className="text-red-700" onSelect={() => (setError(null), setDialog("delete"))}>
-                <Trash2 /> Delete
-              </DropdownMenuItem>
-            </>
-          )}
-        </DropdownMenuContent>
-      </DropdownMenu>
+              },
+            },
+          row.canChange !== false && onDelete && { label: "Delete", icon: Trash2, danger: true, separator: true, onSelect: () => (setError(null), setDialog("delete")) },
+        ]}
+      />
       <Dialog open={dialog === "rename"} onOpenChange={(o) => !o && setDialog(null)}>
         <DialogContent title="Rename file">
           <form
@@ -334,7 +332,7 @@ export function AttachmentsView({
                     {fileSize(f.size)} · {f.by ?? "Imported"}, {dateTime(f.at)}
                   </div>
                 </div>
-                <FileMenu row={f} canMain={canMain} onRename={onRename} onDelete={onDelete} onMain={onMain} />
+                <FileMenu row={f} canMain={canMain} onView={(r) => openFile(r, setViewing)} onRename={onRename} onDelete={onDelete} onMain={onMain} />
               </div>
               {f.isMain && (
                 <Badge tone="info" className="absolute top-1.5 left-1.5">
@@ -358,7 +356,7 @@ export function AttachmentsView({
                   </span>
                 </span>
               </button>
-              <FileMenu row={f} canMain={false} onRename={onRename} onDelete={onDelete} />
+              <FileMenu row={f} canMain={false} onView={(r) => openFile(r, setViewing)} onRename={onRename} onDelete={onDelete} />
             </li>
           ))}
         </ul>
@@ -473,7 +471,9 @@ export function DocumentsTable({
           <SortTH column="subject_label">Attached to</SortTH>
           <SortTH column="uploaded_by_name">Uploaded by</SortTH>
           <SortTH column="uploaded_at">Uploaded</SortTH>
-          <TH className="w-10" />
+          <TH className="w-10">
+            <span className="sr-only">Actions</span>
+          </TH>
         </TR>
       </THead>
       <TBody>
@@ -504,8 +504,8 @@ export function DocumentsTable({
               </TD>
               <TD className="whitespace-nowrap">{r.by ?? <span className="text-muted-foreground">Imported</span>}</TD>
               <TD className="whitespace-nowrap">{dateTime(r.at)}</TD>
-              <TD onClick={(e) => e.stopPropagation()}>
-                <FileMenu row={r} onRename={onRename} onDelete={onDelete} />
+              <TD className="w-10 px-1 py-1 text-right" onClick={(e) => e.stopPropagation()}>
+                <FileMenu row={r} onView={onOpen} onRename={onRename} onDelete={onDelete} />
               </TD>
             </TR>
           );

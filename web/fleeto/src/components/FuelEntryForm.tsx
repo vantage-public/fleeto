@@ -71,6 +71,9 @@ export function fuelArgs(v: FuelValues) {
   };
 }
 
+/** The form's id, so the page header's "Save Fuel Entry" (Fleetio's place) submits it too. */
+export const FUEL_FORM = "fuel-entry-form";
+
 export function FuelEntryForm({
   initial,
   vehicles,
@@ -114,7 +117,7 @@ export function FuelEntryForm({
   }
 
   return (
-    <form onSubmit={(e) => void submit(e)} className="grid max-w-xl gap-4">
+    <form id={FUEL_FORM} onSubmit={(e) => void submit(e)} className="grid max-w-xl gap-4">
       <div className="grid gap-1">
         <Label htmlFor="fe-vehicle">Vehicle *</Label>
         <select
@@ -229,7 +232,7 @@ export function FuelEntryForm({
           </Button>
         )}
         <Button type="submit" disabled={busy}>
-          {busy ? "Saving…" : "Save fuel entry"}
+          {busy ? "Saving…" : "Save Fuel Entry"}
         </Button>
       </div>
     </form>

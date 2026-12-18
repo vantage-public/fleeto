@@ -55,7 +55,7 @@ export const Cutover = observer(() => {
   const lastFull = verdict?.areas.map((a) => a.last_full_at).filter(Boolean).sort().pop();
 
   return (
-    <div className="grid gap-4 px-4 pb-8 md:px-6">
+    <div className="pb-8">
       <PageHeader title="Cut-over check">
         <Button size="sm" variant="outline" disabled={checking || syncing} onClick={() => void runCheck()}>
           <ClipboardCheck /> Check again
@@ -64,7 +64,9 @@ export const Cutover = observer(() => {
           <RefreshCw /> Final full re-sync
         </Button>
       </PageHeader>
-      <p className="-mt-2 text-[13px] text-muted-foreground">
+      {/* the same indent as every other page: the header carries its own padding */}
+      <div className="grid gap-4 px-4 md:px-6">
+      <p className="text-[13px] text-muted-foreground">
         Ready means every area had a full re-import in the last 24 hours, with no failures and nothing missing. Nothing here
         switches Fleetio off.
       </p>
@@ -115,6 +117,7 @@ export const Cutover = observer(() => {
           </div>
         </DialogContent>
       </Dialog>
+      </div>
     </div>
   );
 });

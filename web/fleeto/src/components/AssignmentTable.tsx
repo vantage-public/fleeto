@@ -5,7 +5,7 @@ import { UserMinus } from "lucide-react";
 import { dateTime, duration, meter } from "@/lib/format";
 import { Table, TBody, TD, TH, THead, TR } from "./ui/table";
 import { Badge } from "./ui/card";
-import { Button } from "./ui/button";
+import { RowMenu, RowMenuCell, type MenuItems } from "./ui/menu";
 import { Empty, ErrorNote, Loading } from "./fleet";
 import { SortTH } from "./DataTable";
 
@@ -54,6 +54,13 @@ export function AssignmentTable({
   const vehicleCol = show !== "contact";
   const contactCol = show !== "vehicle";
   const open = (r: AssignmentRow) => r.end == null || new Date(r.end) > new Date();
+  // Fleetio's row "…": the record's links, then Unassign on an open assignment.
+  const menu = (r: AssignmentRow): MenuItems => [
+    !!r.vehicleId && { label: "View Vehicle", to: `/vehicles/${encodeURIComponent(r.vehicleId)}` },
+    !!r.contactId && { label: "View Operator", to: `/contacts/${encodeURIComponent(r.contactId)}` },
+    !!onUnassign && open(r) && { label: "Unassign", icon: UserMinus, onSelect: () => onUnassign(r), separator: true },
+  ];
+  const label = (r: AssignmentRow) => `Actions for ${r.vehicleName ?? "vehicle"} · ${r.contactName ?? "operator"}`;
   return (
     <>
       <div className="hidden md:block">
@@ -67,7 +74,8 @@ export function AssignmentTable({
               <TH>Duration</TH>
               <SortTH column="start_meter" className="text-right">Start meter</SortTH>
               <SortTH column="end_meter" className="text-right">End meter</SortTH>
-              {onUnassign && <TH />}
+              <TH />
+
             </TR>
           </THead>
           <TBody>
@@ -87,15 +95,7 @@ export function AssignmentTable({
                 <TD className="whitespace-nowrap tabular-nums">{r.start ? duration(r.start, r.end) : "—"}</TD>
                 <TD className="text-right tabular-nums">{r.startMeter != null ? meter(r.startMeter, r.unit) : "—"}</TD>
                 <TD className="text-right tabular-nums">{r.endMeter != null ? meter(r.endMeter, r.unit) : "—"}</TD>
-                {onUnassign && (
-                  <TD className="text-right">
-                    {open(r) && (
-                      <Button size="sm" variant="outline" onClick={() => onUnassign(r)}>
-                        <UserMinus /> Unassign
-                      </Button>
-                    )}
-                  </TD>
-                )}
+                <RowMenuCell items={menu(r)} label={label(r)} />
               </TR>
             ))}
           </TBody>
@@ -110,17 +110,15 @@ export function AssignmentTable({
                 {vehicleCol && contactCol && " · "}
                 {contactCol && link("contacts", r.contactId, r.contactName)}
               </span>
-              {r.current && <Badge tone="success">Current</Badge>}
+              <span className="flex items-center gap-1">
+                {r.current && <Badge tone="success">Current</Badge>}
+                <RowMenu items={menu(r)} label={label(r)} />
+              </span>
             </div>
             <div className="mt-1 text-xs text-muted-foreground">
               {r.start ? dateTime(r.start) : "Since always"} → {r.end ? dateTime(r.end) : "open"}
               {r.start ? ` · ${duration(r.start, r.end)}` : ""}
             </div>
-            {onUnassign && open(r) && (
-              <Button size="sm" variant="outline" className="mt-2" onClick={() => onUnassign(r)}>
-                <UserMinus /> Unassign
-              </Button>
-            )}
           </li>
         ))}
       </ul>

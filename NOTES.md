@@ -160,6 +160,44 @@ Meter History, admin, 1420 × 1029:
 All 100,000 rows deleted afterwards: `meter_entry` is back to 580 rows, 0 with `LOADTEST`.
 Screenshot with the rows present: `docs/screenshots/15-lists-scrolling.png` (row 642 of 100,580).
 
+### Far windows: root cause and indexes (second load test, 2026-12-15)
+
+Same 100,000 rows (`LOADTEST`, BSA100–103TRNS, dated 1950–2018, 10 batches of 10,000 through
+the surreal-cli service, about 1 s each), probed with a bare WebSocket script (sign in, `open_table
+meter_entries sort [date, desc] limit 150`, then `viewport`), `query_log` and the API's debug feed.
+
+- **Root cause (vantage-server):** a SurrealDB-backed collection is filled from the top, one page
+  of the open's `limit` (150; 500 without a limit) per query: `ORDER BY date DESC LIMIT 150
+  START 300`, `START 450`, … A `viewport` past the rows already copied waits for that walk and
+  is answered after 15 s with whatever it covers (often 0 rows), even when the walk passed the
+  window long before; its rows go out only with the next request. The walk goes on while the
+  collection is open and stops when it closes. It never jumps to `START 50000`, which SurrealDB
+  answers in 85 ms.
+- **Levers tried, none changes it:** `api: { collection_limit: 150 }`, `0`, `1000`;
+  `load: instant` and `load: manual` (with `collection_limit: 150`); no `limit` on the open (the
+  walk then steps 500 rows). Each try: `viewport 50000` → 0 rows after 15 s. `api/fleeto.yaml`
+  is unchanged.
+- **Walk speed:** 12,300 rows copied in 15 s without a `date` index, 23,250 with one. Asking
+  again every 3 s, row 50,000 arrived after 78 s; the End would take about twice as long.
+- **The walk loads the shared database:** during it the desktop's vehicle list window took 9.4 s
+  and service reminders 8.7 s (both read `meter_entry` per vehicle).
+
+Indexes added (tests/schema.surql and the live database):
+
+| index | query | before | after |
+|---|---|---|---|
+| `meter_entry_current` (vehicle, void, is_secondary, date, value) | a vehicle's newest reading (`current_meter`, `vehicle_meter`), 25,000 readings | 57 ms (index scan of all the vehicle's rows, then top-1 sort) | 0.05 ms (one index entry) |
+| the same | every vehicle's current meter, 100,580 rows | 228 ms | 1.4 ms |
+| `meter_entry_date` | Meter History page 1, `ORDER BY date DESC LIMIT 150` | 16 ms (sort of 100,580 rows) | 1.9 ms (backward index scan) |
+| the same | `… LIMIT 150 START 50000` | 99 ms | 85 ms |
+
+Also an index on the default sort of each other long list (fuel_entry.date,
+expense_entry.date, charging_entry.started_at, service_entry.completed_at, comment.created_at,
+notification (recipient_key, created_at), inventory_entry.occurred_at, import_error.created_at,
+attachment.uploaded_at, inspection.submitted_at), so each page the server walks is an index scan.
+
+All 100,000 rows deleted again in 10 batches: `meter_entry` is back to 580, 0 `LOADTEST`.
+
 ## Web screens (phase 7, admin, warm, settled = last DOM change)
 
 Sign-in (admin demo button → home): 74 ms.

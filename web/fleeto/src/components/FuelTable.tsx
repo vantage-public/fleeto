@@ -8,6 +8,7 @@ import { Badge } from "./ui/card";
 import { Table, TBody, TD, TH, THead, TR } from "./ui/table";
 import { Empty, ErrorNote, Loading } from "./fleet";
 import { SortTH } from "./DataTable";
+import { RowMenu, RowMenuCell, type MenuItems } from "./ui/menu";
 
 export interface FuelRow {
   id: string;
@@ -40,6 +41,7 @@ export function FuelTable({
   showVehicle = true,
   selected,
   onOpen,
+  menu,
   emptyText = "No fuel entries in this period.",
 }: {
   rows: FuelRow[];
@@ -48,8 +50,11 @@ export function FuelTable({
   showVehicle?: boolean;
   selected?: number;
   onOpen?: (r: FuelRow) => void;
+  /** Fleetio's row "…": View, Edit, Delete (as the role may). */
+  menu?: (r: FuelRow) => MenuItems;
   emptyText?: string;
 }) {
+  const label = (r: FuelRow) => `Actions for the fuel entry of ${dateTime(r.date)}`;
   if (error) return <ErrorNote message={error} />;
   if (loading && rows.length === 0) return <Loading label="Loading fuel entries…" />;
   if (rows.length === 0) return <Empty>{emptyText}</Empty>;
@@ -58,8 +63,8 @@ export function FuelTable({
       {/* phone: cards */}
       <ul className="divide-y divide-border md:hidden">
         {rows.map((r) => (
-          <li key={r.id}>
-            <button type="button" onClick={() => onOpen?.(r)} className="flex w-full items-start justify-between gap-3 p-3 text-left">
+          <li key={r.id} className="flex items-start">
+            <button type="button" onClick={() => onOpen?.(r)} className="flex min-w-0 flex-1 items-start justify-between gap-3 p-3 text-left">
               <span className="min-w-0">
                 <span className="block font-medium">{showVehicle ? (r.vehicleName ?? "—") : dateTime(r.date)}</span>
                 <span className="block text-xs text-muted-foreground">
@@ -73,6 +78,11 @@ export function FuelTable({
                 <span className="block text-xs text-muted-foreground">{r.economy != null ? economy(r.economy, r.unit) : ""}</span>
               </span>
             </button>
+            {menu && (
+              <span className="py-1.5 pr-1">
+                <RowMenu items={menu(r)} label={label(r)} />
+              </span>
+            )}
           </li>
         ))}
       </ul>
@@ -89,6 +99,7 @@ export function FuelTable({
               <SortTH column="total" className="text-right">Total</SortTH>
               <SortTH column="economy">Fuel economy</SortTH>
               <SortTH column="cost_per_usage" className="text-right">Cost per km</SortTH>
+              {menu && <TH />}
             </TR>
           </THead>
           <TBody>
@@ -136,6 +147,7 @@ export function FuelTable({
                   )}
                 </TD>
                 <TD className="text-right tabular-nums whitespace-nowrap">{costPer(r.costPer, r.unit)}</TD>
+                {menu && <RowMenuCell items={menu(r)} label={label(r)} />}
               </TR>
             ))}
           </TBody>

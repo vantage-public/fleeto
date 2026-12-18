@@ -6,7 +6,7 @@
 import { useMemo, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { observer, useAction, useCollection, useRecord, useWindow } from "@vantage-ui/client/react";
-import { AlarmClock, ArrowLeft, Pencil, Plus, Trash2 } from "lucide-react";
+import { AlarmClock, ArrowLeft, ClipboardList, Eye, Pencil, Plus, Trash2, Wrench } from "lucide-react";
 import { canManage, canService, useUser } from "@/auth";
 import { notificationRow, reminderRow, useDb } from "@/data";
 import { date, dateTime, fromLocalInput, meter } from "@/lib/format";
@@ -19,12 +19,16 @@ import {
   ReminderHistory,
   ReminderStatusChip,
   ReminderTable,
+  REMINDER_FORM,
   SnoozeForm,
   emptyReminder,
   reminderArgs,
   type NotificationRow,
+  type ReminderRow,
   type ReminderValues,
 } from "@/components/Reminders";
+import { HeaderSave } from "@/components/Service";
+import { ActionMenu, DropdownButton, RowMenuCell, type MenuItems } from "@/components/ui/menu";
 import type { ServicePrograms, ServiceReminders } from "@/vantage.gen";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -65,6 +69,7 @@ export const ReminderList = observer(() => {
   const rows = list.rows.map(reminderRow);
   const vehicles = useVehicleOptions();
   const groups = useCollection(db.vehicle_groups.all).items;
+  const model = (id: string) => list.rows.find((m) => m.id === id);
   return (
     <div>
       <PageHeader title="Service Reminders">
@@ -96,6 +101,15 @@ export const ReminderList = observer(() => {
             loading={!list.settled}
             error={list.error}
             onOpen={(r) => navigate(`/service-reminders/${encodeURIComponent(r.id)}`)}
+            resolve={canService(user) ? (r: ReminderRow) => (model(r.id) ? resolveItems(model(r.id)!) : []) : undefined}
+            menu={(r: ReminderRow) => {
+              const m = model(r.id);
+              return [
+                { label: "View", icon: Eye, to: `/service-reminders/${encodeURIComponent(r.id)}` },
+                canManage(user) && { label: "Edit", icon: Pencil, to: `/service-reminders/${encodeURIComponent(r.id)}/edit` },
+                canService(user) && m && r.status === "snoozed" && { label: "Remove Snooze", icon: AlarmClock, onSelect: () => void m.unsnooze_reminder() },
+              ];
+            }}
             emptyText={tab === "overdue" ? "Nothing overdue." : tab === "due_soon" ? "Nothing due soon." : "No service reminders match."}
           />
         </DataTable>
@@ -103,6 +117,15 @@ export const ReminderList = observer(() => {
     </div>
   );
 });
+
+/** Fleetio's "Resolve ▾": Draft Work Order, (Add to Work Order, Find a shop: not built), Add to service history. */
+function resolveItems(r: ServiceReminders): MenuItems {
+  const q = `vehicle=${encodeURIComponent(r.vehicle.id ?? "")}&task=${encodeURIComponent(r.service_task.id ?? "")}&reminder=${encodeURIComponent(r.id)}`;
+  return [
+    { label: "Draft Work Order", icon: ClipboardList, to: `/work-orders/new?${q}` },
+    { label: "Add to service history", icon: Wrench, to: `/service-history/new?${q}` },
+  ];
+}
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -129,7 +152,6 @@ export const ReminderPage = observer(() => {
   if (!r) return <Loading label="Loading reminder…" />;
   const unit = r["vehicle.meter_unit"];
   const left = r.next_due_meter != null && r.vehicle_meter != null ? r.next_due_meter - r.vehicle_meter : null;
-  const vehicleQ = `vehicle=${encodeURIComponent(r.vehicle.id ?? "")}&task=${encodeURIComponent(r.service_task.id ?? "")}&reminder=${encodeURIComponent(id)}`;
   return (
     <div className="p-4 md:p-6">
       <Link to="/service-reminders" className="mb-3 inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
@@ -147,33 +169,20 @@ export const ReminderPage = observer(() => {
             )}
           </div>
         </div>
-        <div className="flex flex-wrap gap-2">
+        {/* Fleetio's header: "…" (Snooze Service Reminder, …) · Edit · Resolve ▾ */}
+        <div className="flex flex-wrap items-center gap-2">
+          <ActionMenu
+            items={[
+              canService(user) && r.status !== "snoozed" && { label: "Snooze Service Reminder", icon: AlarmClock, onSelect: () => setSnoozing(true) },
+              canService(user) && !!r.snooze_until && r.status === "snoozed" && { label: "Remove Snooze", icon: AlarmClock, disabled: wake.pending, onSelect: () => void wake.run() },
+            ]}
+          />
           {canManage(user) && (
             <Button size="sm" variant="outline" onClick={() => navigate(`/service-reminders/${encodeURIComponent(id)}/edit`)}>
               <Pencil /> Edit
             </Button>
           )}
-          {canService(user) && r.snooze_until && r.status === "snoozed" ? (
-            <Button size="sm" variant="outline" disabled={wake.pending} onClick={() => void wake.run()}>
-              <AlarmClock /> Unsnooze
-            </Button>
-          ) : (
-            canService(user) && (
-              <Button size="sm" variant="outline" onClick={() => setSnoozing(true)}>
-                <AlarmClock /> Snooze
-              </Button>
-            )
-          )}
-          {canService(user) && (
-            <>
-              <Button size="sm" onClick={() => navigate(`/work-orders/new?${vehicleQ}`)}>
-                Create work order
-              </Button>
-              <Button size="sm" variant="outline" onClick={() => navigate(`/service-history/new?${vehicleQ}`)}>
-                Add service entry
-              </Button>
-            </>
-          )}
+          {canService(user) && <DropdownButton label="Resolve" size="sm" items={resolveItems(r)} />}
         </div>
       </div>
       <Dialog open={snoozing} onOpenChange={setSnoozing}>
@@ -297,7 +306,9 @@ const ReminderEditor = observer(({ id, r }: { id?: string; r?: ServiceReminders 
     : emptyReminder(params.get("vehicle") ?? "");
   return (
     <div>
-      <PageHeader title={r ? `Edit reminder: ${r["service_task.name"]}` : "Add service reminder"} />
+      <PageHeader title={r ? `Edit Service Reminder: ${r["service_task.name"]}` : "New Service Reminder"}>
+        <HeaderSave form={REMINDER_FORM} label="Save service reminder" onCancel={() => navigate(id ? `/service-reminders/${encodeURIComponent(id)}` : params.get("vehicle") ? `/vehicles/${encodeURIComponent(params.get("vehicle")!)}` : "/service-reminders")} />
+      </PageHeader>
       <div className="px-4 pb-6 md:px-6">
         <ReminderForm
           initial={initial}
@@ -333,8 +344,23 @@ export const ProgramList = observer(() => {
   const user = useUser();
   const list = useServerList(db.service_programs.all, { column: "name", direction: "asc" });
   const rows = list.rows;
+  const [deleting, setDeleting] = useState<ServicePrograms | null>(null);
   return (
     <div>
+      <ConfirmDialog
+        open={!!deleting}
+        title={`Delete service program ${deleting?.name ?? ""}?`}
+        confirmLabel="Delete program"
+        onClose={() => setDeleting(null)}
+        onConfirm={async () => {
+          const out = await deleting!.delete_service_program();
+          if (!out.ok) return out.error?.message ?? "The program could not be deleted";
+          setDeleting(null);
+          return null;
+        }}
+      >
+        Its active reminders are switched off and kept for their history. Its schedules and vehicle links go.
+      </ConfirmDialog>
       <PageHeader title="Service Programs">
         {canManage(user) && (
           <Button size="sm" onClick={() => navigate("/service-programs/new")}>
@@ -359,6 +385,7 @@ export const ProgramList = observer(() => {
                 <SortTH column="vehicle_count">Vehicles</SortTH>
                 <SortTH column="task_count">Schedules</SortTH>
                 <SortTH column="meter_unit">Meter</SortTH>
+                <TH className="w-10" aria-label="Actions" />
               </TR>
             </THead>
             <TBody>
@@ -368,6 +395,14 @@ export const ProgramList = observer(() => {
                   <TD className="tabular-nums">{p.vehicle_count ?? 0}</TD>
                   <TD className="tabular-nums">{p.task_count ?? 0}</TD>
                   <TD>{p.meter_unit === "hr" ? "Hours" : "Kilometres"}</TD>
+                  <RowMenuCell
+                    label={`Actions for ${p.name ?? "service program"}`}
+                    items={[
+                      { label: "View", icon: Eye, to: `/service-programs/${encodeURIComponent(p.id)}` },
+                      canManage(user) && { label: "Edit", icon: Pencil, to: `/service-programs/${encodeURIComponent(p.id)}/edit` },
+                      canManage(user) && { label: "Delete", icon: Trash2, danger: true, separator: true, onSelect: () => setDeleting(p) },
+                    ]}
+                  />
                 </TR>
               ))}
             </TBody>
@@ -451,6 +486,8 @@ const ProgramEditor = observer(({ id, p }: { id?: string; p?: ServicePrograms })
   );
 });
 
+const PROGRAM_FORM = "service-program-form";
+
 function ProgramForm({
   name: name0,
   unit: unit0,
@@ -482,6 +519,7 @@ function ProgramForm({
   const fit = vehicles.filter((v) => (v.unit ?? "km") === unit && v.label.toLowerCase().includes(filter.toLowerCase()));
   return (
     <form
+      id={PROGRAM_FORM}
       className="grid max-w-4xl gap-4"
       onSubmit={async (e) => {
         e.preventDefault();
@@ -574,11 +612,12 @@ function ProgramForm({
           {error}
         </p>
       )}
-      <div className="flex justify-end gap-2">
+      <div className="flex items-center justify-end gap-2">
+        <span className="mr-auto text-xs text-muted-foreground">Saving applies the program to {chosen.length} {chosen.length === 1 ? "vehicle" : "vehicles"}.</span>
         <Button type="button" variant="outline" onClick={onCancel}>
           Cancel
         </Button>
-        <Button type="submit">Save and apply to {chosen.length} vehicles</Button>
+        <Button type="submit">Save service program</Button>
       </div>
     </form>
   );
@@ -607,12 +646,10 @@ export const ProgramPage = observer(() => {
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
         <h1 className="text-xl font-semibold">{p.name}</h1>
         {canManage(user) && (
-          <div className="flex gap-2">
+          <div className="flex items-center gap-2">
+            <ActionMenu items={[{ label: "Delete", icon: Trash2, danger: true, disabled: del.pending, onSelect: () => setConfirmDelete(true) }]} />
             <Button size="sm" variant="outline" onClick={() => navigate(`/service-programs/${encodeURIComponent(id)}/edit`)}>
               <Pencil /> Edit
-            </Button>
-            <Button size="sm" variant="ghost" disabled={del.pending} onClick={() => setConfirmDelete(true)}>
-              <Trash2 /> Delete
             </Button>
           </div>
         )}
@@ -673,9 +710,12 @@ export const ProgramPage = observer(() => {
 
 export function ProgramEdit() {
   const { id } = useParams();
+  const navigate = useNavigate();
   return (
     <div>
-      <PageHeader title={id ? "Edit service program" : "Add service program"} />
+      <PageHeader title={id ? "Edit Service Program" : "New Service Program"}>
+        <HeaderSave form={PROGRAM_FORM} label="Save service program" onCancel={() => navigate(id ? `/service-programs/${encodeURIComponent(id)}` : "/service-programs")} />
+      </PageHeader>
       <div className="px-4 pb-6 md:px-6">
         {id ? <LoadProgram id={id} /> : <ProgramEditor />}
       </div>

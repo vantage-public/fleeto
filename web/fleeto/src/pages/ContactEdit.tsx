@@ -1,9 +1,10 @@
 // New and edit contact (chunk 02): the form saves through the save_contact action.
 import { useMemo } from "react";
-import { useNavigate, useParams } from "react-router";
+import { Link, useNavigate, useParams } from "react-router";
 import { observer, useCollection, useRecord } from "@vantage-ui/client/react";
 import { useDb } from "@/data";
-import { ContactForm, emptyContact, type ContactValues } from "@/components/ContactForm";
+import { CONTACT_FORM, ContactForm, emptyContact, type ContactValues } from "@/components/ContactForm";
+import { Button } from "@/components/ui/button";
 import { ErrorNote, Loading, PageHeader } from "@/components/fleet";
 import type { Contacts } from "@/vantage.gen";
 
@@ -45,12 +46,28 @@ const Editor = observer(({ id, initial }: { id?: string; initial: ContactValues 
   );
 });
 
+// Fleetio's form header: Cancel · Save Contact at the top right (the copy under the form stays).
+function SaveButtons({ back }: { back: string }) {
+  return (
+    <>
+      <Button size="sm" variant="outline" asChild>
+        <Link to={back}>Cancel</Link>
+      </Button>
+      <Button size="sm" type="submit" form={CONTACT_FORM}>
+        Save Contact
+      </Button>
+    </>
+  );
+}
+
 export function ContactEdit() {
   const { id } = useParams();
   if (id) return <EditExisting id={id} />;
   return (
     <div>
-      <PageHeader title="New Contact" />
+      <PageHeader title="New Contact">
+        <SaveButtons back="/contacts" />
+      </PageHeader>
       <div className="px-4 md:px-6">
         <Editor initial={emptyContact} />
       </div>
@@ -66,7 +83,9 @@ const EditExisting = observer(({ id }: { id: string }) => {
   if (!rec.value) return <Loading label="Loading contact…" />;
   return (
     <div>
-      <PageHeader title={`Edit ${rec.value.name ?? "contact"}`} />
+      <PageHeader title={`Edit ${rec.value.name ?? "contact"}`}>
+        <SaveButtons back={`/contacts/${encodeURIComponent(id)}`} />
+      </PageHeader>
       <div className="px-4 md:px-6">
         <Editor id={id} initial={valuesOf(rec.value)} />
       </div>

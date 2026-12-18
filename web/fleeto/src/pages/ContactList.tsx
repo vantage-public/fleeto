@@ -4,7 +4,9 @@
 import { useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { observer, useCollection } from "@vantage-ui/client/react";
-import { Plus, Search } from "lucide-react";
+import { Eye, Pencil, Plus, Search } from "lucide-react";
+import type { Contacts } from "@/vantage.gen";
+import { ArchiveContactDialog, contactArchiveItems } from "./ContactProfile";
 import { canManage, useUser } from "@/auth";
 import { contactRow, useDb } from "@/data";
 import { PageHeader, QuickFilter } from "@/components/fleet";
@@ -30,6 +32,8 @@ export const ContactList = observer(() => {
   const group = params.get("group") ?? "";
   const [q, setQ] = useState(params.get("q") ?? "");
   const searchBox = useRef<HTMLInputElement>(null);
+  const [archiving, setArchiving] = useState<Contacts | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
 
   const set = (key: string, value: string) => {
     const next = new URLSearchParams(params);
@@ -60,6 +64,11 @@ export const ContactList = observer(() => {
           </Button>
         )}
       </PageHeader>
+      {problem && (
+        <p role="alert" className="mx-4 mb-2 rounded-md bg-red-50 p-2 text-[13px] text-red-800 md:mx-6">
+          {problem}
+        </p>
+      )}
       <div className="px-4 md:px-6">
         <Tabs value={tab} onValueChange={(v) => set("tab", v === "all" ? "" : v)}>
           <TabsList>
@@ -100,10 +109,20 @@ export const ContactList = observer(() => {
             loading={!list.settled}
             error={list.error}
             onOpen={(r) => navigate(`/contacts/${encodeURIComponent(r.id)}`)}
+            menu={(r) => {
+              const c = list.rows.find((x) => x.id === r.id);
+              const path = `/contacts/${encodeURIComponent(r.id)}`;
+              return [
+                { label: "View", icon: Eye, to: path },
+                canManage(user) && !r.archived && { label: "Edit", icon: Pencil, to: `${path}/edit` },
+                ...(c && canManage(user) ? contactArchiveItems(c, () => setArchiving(c), setProblem) : []),
+              ];
+            }}
             emptyText={tab === "archived" ? "No archived contacts." : "No contacts match these filters."}
           />
         </DataTable>
       </div>
+      {archiving && <ArchiveContactDialog c={archiving} onClose={() => setArchiving(null)} />}
     </div>
   );
 });

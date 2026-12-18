@@ -18,12 +18,19 @@ export function AddMeterEntryDialog({
   unit,
   current,
   onSubmit,
+  open: openProp,
+  onOpenChange,
 }: {
   unit: string | null;
   current: number | null;
   onSubmit: (input: MeterInput) => Promise<string | null>;
+  /** Controlled from outside (the vehicle's "Add ▾" menu): no trigger button is drawn. */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
 }) {
-  const [open, setOpen] = useState(false);
+  const [ownOpen, setOwnOpen] = useState(false);
+  const open = openProp ?? ownOpen;
+  const setOpen = (o: boolean) => (onOpenChange ? onOpenChange(o) : setOwnOpen(o));
   const [when, setWhen] = useState(today());
   const [value, setValue] = useState("");
   const [isVoid, setVoid] = useState(false);
@@ -48,12 +55,14 @@ export function AddMeterEntryDialog({
 
   return (
     <Dialog open={open} onOpenChange={(o) => (setOpen(o), setError(null))}>
-      <DialogTrigger asChild>
-        <Button size="sm">
-          <Gauge /> Add meter entry
-        </Button>
-      </DialogTrigger>
-      <DialogContent title="Add meter entry">
+      {openProp === undefined && (
+        <DialogTrigger asChild>
+          <Button size="sm">
+            <Gauge /> Add meter entry
+          </Button>
+        </DialogTrigger>
+      )}
+      <DialogContent title="Add Meter Entry">
         <form onSubmit={submit} className="grid gap-3">
           <div className="grid gap-1">
             <Label htmlFor="me-date">Date</Label>

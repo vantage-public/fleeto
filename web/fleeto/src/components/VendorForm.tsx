@@ -46,6 +46,9 @@ export const VENDOR_KINDS = [
 
 const coord = (s: string) => (s.trim() === "" ? null : Number(s.replace(",", ".")));
 
+/** The form's id: the page header's Save button submits it. */
+export const VENDOR_FORM = "vendor-form";
+
 export function VendorForm({
   initial,
   onSubmit,
@@ -75,6 +78,7 @@ export function VendorForm({
 
   async function submit(e: FormEvent) {
     e.preventDefault();
+    if (busy) return;
     if (!v.name.trim()) return setError("Enter the vendor's name");
     if ((lat != null && Number.isNaN(lat)) || (lng != null && Number.isNaN(lng))) return setError("Enter coordinates as numbers");
     setBusy(true);
@@ -85,7 +89,7 @@ export function VendorForm({
   }
 
   return (
-    <form onSubmit={submit} className="grid max-w-3xl gap-4">
+    <form id={VENDOR_FORM} onSubmit={submit} className="grid max-w-3xl gap-4">
       <Card>
         <CardHeader>
           <CardTitle>Details</CardTitle>

@@ -11,10 +11,13 @@ import { vendorLabel } from "@/lib/fuel";
 import type { ExpenseEntries } from "@/vantage.gen";
 import { date, money } from "@/lib/format";
 import { ConfirmDialog, ErrorNote, Loading, PageHeader, QuickFilter } from "@/components/fleet";
-import { ExpenseForm, ExpenseTable, emptyExpense, type ExpenseRow, type ExpenseValues } from "@/components/Expenses";
+import { EXPENSE_FORM, ExpenseForm, ExpenseTable, emptyExpense, type ExpenseRow, type ExpenseValues } from "@/components/Expenses";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useVehicleOptions } from "./Fuel";
+
+/** An expense entry opens in its edit form (Fleeto has no separate expense page). */
+export const expensePath = (id: string) => `/expenses/${encodeURIComponent(id)}/edit`;
 
 /** Delete one entry, or it and the later entries of its series: `run` asks in `dialog` first. */
 export function useExpenseDelete() {
@@ -100,12 +103,13 @@ export const ExpenseList = observer(() => {
       {del.problem && <ErrorNote message={del.problem} />}
       {del.dialog}
       <div className="border-y border-border bg-card md:mx-6 md:rounded-lg md:border">
-        <DataTable list={list} noun="expense entries" onOpen={(e) => navigate(`/expenses/${encodeURIComponent(e.id)}/edit`)}>
+        <DataTable list={list} noun="expense entries" onOpen={(e) => navigate(expensePath(e.id))}>
           <ExpenseTable
             rows={rows}
             loading={!list.settled}
             error={list.error}
             onDelete={(r, s) => del.run(r, s)}
+            onOpen={(r) => navigate(expensePath(r.id))}
             emptyText={tab === "future" ? "No future expenses. A recurring expense creates them." : "No expenses match these filters."}
             summary={list.all ? countLabel(list, "entries") : null}
           />
@@ -162,7 +166,9 @@ const EditExpense = observer(({ id }: { id: string }) => {
   if (!rec.value) return <Loading label="Loading expense…" />;
   return (
     <div>
-      <PageHeader title="Edit expense entry" />
+      <PageHeader title="Edit Expense Entry">
+        <HeaderButtons />
+      </PageHeader>
       <div className="px-4 pb-6 md:px-6">
         <Editor id={id} initial={valuesOf(rec.value)} />
       </div>
@@ -170,13 +176,31 @@ const EditExpense = observer(({ id }: { id: string }) => {
   );
 });
 
+// Fleetio's form header: Cancel · Save Expense Entry at the top right (the form keeps its copy at
+// the bottom; a recurring expense's bottom button says "Create entries").
+function HeaderButtons() {
+  const navigate = useNavigate();
+  return (
+    <>
+      <Button type="button" variant="outline" className="max-md:h-11" onClick={() => navigate("/expenses")}>
+        Cancel
+      </Button>
+      <Button type="submit" form={EXPENSE_FORM} className="max-md:h-11">
+        Save Expense Entry
+      </Button>
+    </>
+  );
+}
+
 export function ExpenseEdit() {
   const { id } = useParams();
   const [params] = useSearchParams();
   if (id) return <EditExpense id={id} />;
   return (
     <div>
-      <PageHeader title="New expense entry" />
+      <PageHeader title="New Expense Entry">
+        <HeaderButtons />
+      </PageHeader>
       <div className="px-4 pb-6 md:px-6">
         <Editor initial={emptyExpense(params.get("vehicle") ?? "")} />
       </div>

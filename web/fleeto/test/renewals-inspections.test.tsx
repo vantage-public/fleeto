@@ -1,7 +1,7 @@
 // Chunks 08/09: the phone's copy of the inspection rules matches lib/inspection.rhai's messages;
 // the renewal suggestion; lists render their states.
-import { describe, expect, it } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { answerProblem, daysLeftText, everyText, suggestNext } from "@/lib/inspection";
 import { RenewalTable } from "@/components/Renewals";
@@ -44,11 +44,27 @@ describe("chunk 09", () => {
     expect(everyText(2, "weeks")).toBe("Every 2 weeks");
   });
 
-  it("a failure that needs action offers Acknowledge and Create issue", () => {
-    const row = { id: "a", submittedAt: null, inspectionId: null, vehicleName: "VAN-01", item: "Bodywork", answer: "Damaged", remark: null, form: "Van", status: "needs_action", issueId: null, issueNumber: null, ackNote: null };
-    render(<MemoryRouter><FailureTable rows={[row]} onAcknowledge={() => undefined} onCreateIssue={() => undefined} /></MemoryRouter>);
+  it("a failure that needs action offers Acknowledge and Create Issue in its row menu", () => {
+    globalThis.ResizeObserver ??= class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    } as unknown as typeof ResizeObserver;
+    const row = { id: "a", submittedAt: null, inspectionId: "i", vehicleName: "VAN-01", item: "Bodywork", answer: "Damaged", remark: null, form: "Van", status: "needs_action", issueId: null, issueNumber: null, ackNote: null };
+    const ack = vi.fn();
+    render(
+      <MemoryRouter>
+        <FailureTable rows={[row]} menu={(r) => [{ label: "View Inspection", to: `/inspections/${r.inspectionId}` }, { label: "Acknowledge", onSelect: () => ack(r.id) }, { label: "Create Issue", onSelect: vi.fn() }]} />
+      </MemoryRouter>,
+    );
     expect(screen.getByText("Needs action")).toBeTruthy();
-    expect(screen.getByRole("button", { name: /Acknowledge/ })).toBeTruthy();
+    // no inline buttons: one "…" per row
+    expect(screen.queryByRole("button", { name: /^Acknowledge/ })).toBeNull();
+    const trigger = screen.getByRole("button", { name: "Actions for Bodywork on VAN-01" });
+    fireEvent.keyDown(trigger, { key: "Enter" });
+    expect(screen.getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["View Inspection", "Acknowledge", "Create Issue"]);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Acknowledge" }));
+    expect(ack).toHaveBeenCalledWith("a");
   });
 
   it("a pass / fail card offers the form's own labels", () => {

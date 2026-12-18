@@ -1,17 +1,18 @@
-// Contact profile (chunk 02): header with classifications, Edit, Add Vehicle Assignment and
-// Archive / Restore; tabs Overview (details in Fleetio's order, user access, current
+// Contact profile (chunk 02): header in Fleetio's arrangement, "…" (Archive / Restore) · Edit ·
+// "Add ▾" (Add Vehicle Assignment, Add Renewal Reminder); tabs Overview (details in Fleetio's order, user access, current
 // assignments) and Vehicle Assignments. Personal details are absent for technicians and
 // drivers: the server removes those columns, and the card says so.
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useParams } from "react-router";
-import { observer, useAction, useRecord } from "@vantage-ui/client/react";
+import { observer, useRecord } from "@vantage-ui/client/react";
 import { DataTable, useServerList } from "@/components/DataTable";
-import { Archive, ArrowLeft, Pencil, RotateCcw, UserPlus } from "lucide-react";
+import { Archive, ArrowLeft, CalendarPlus, Pencil, Plus, RotateCcw, UserPlus } from "lucide-react";
+import { ActionMenu, DropdownButton, type MenuItems } from "@/components/ui/menu";
 import { canManage, useUser } from "@/auth";
 import { date, dateTime, money, ROLE_LABELS } from "@/lib/format";
 import { assignmentRow, contactRow, useDb } from "@/data";
 import type { Contacts } from "@/vantage.gen";
-import { Chips, ErrorNote, Loading, PersonMark } from "@/components/fleet";
+import { Chips, ConfirmDialog, ErrorNote, Loading, PersonMark } from "@/components/fleet";
 import { classifications } from "@/components/ContactTable";
 import { AssignmentTable, type AssignmentRow } from "@/components/AssignmentTable";
 import { AssignVehicleButton, UnassignFlow } from "@/components/AssignmentFlows";
@@ -51,44 +52,37 @@ const Assignments = observer(({ c, current, onUnassign }: { c: Contacts; current
   );
 });
 
-const ArchiveButton = observer(({ c }: { c: Contacts }) => {
-  const archive = useAction(() => c.archive_contact());
-  const restore = useAction(() => c.restore_contact());
-  const [confirm, setConfirm] = useState(false);
-  if (c.$actions.includes("restore_contact"))
-    return (
-      <Button size="sm" variant="outline" disabled={restore.pending} onClick={() => void restore.run()}>
-        <RotateCcw /> Restore
-      </Button>
-    );
-  if (!c.$actions.includes("archive_contact")) return null;
-  return (
-    <span className="inline-flex flex-wrap items-center gap-2">
-      {confirm ? (
-        <>
-          <span className="max-w-xs text-xs text-muted-foreground">
-            Archive {c.name}? Current assignments end and their sign-in is switched off.
-          </span>
-          <Button size="sm" variant="danger" disabled={archive.pending} onClick={() => void archive.run().then(() => setConfirm(false))}>
-            Archive
-          </Button>
-          <Button size="sm" variant="ghost" onClick={() => setConfirm(false)}>
-            Cancel
-          </Button>
-        </>
-      ) : (
-        <Button size="sm" variant="outline" onClick={() => setConfirm(true)}>
-          <Archive /> Archive
-        </Button>
-      )}
-      {archive.error && (
-        <span role="alert" className="text-xs text-red-700">
-          {archive.error.message}
-        </span>
-      )}
-    </span>
-  );
-});
+/** Archive a contact, asked first (assignments end, sign-in goes off). */
+export const ArchiveContactDialog = observer(({ c, onClose }: { c: Contacts; onClose: () => void }) => (
+  <ConfirmDialog
+    open
+    title={`Archive ${c.name ?? "contact"}?`}
+    confirmLabel="Archive contact"
+    keepLabel="Keep contact"
+    onClose={onClose}
+    onConfirm={async () => {
+      const out = await c.archive_contact();
+      if (!out.ok) return out.error.message;
+      onClose();
+      return null;
+    }}
+  >
+    Current vehicle assignments end and their sign-in is switched off. The contact stays in history.
+  </ConfirmDialog>
+));
+
+/** The contact's Archive / Restore menu items, as the server allows them on this row. */
+export function contactArchiveItems(c: Contacts, onArchive: () => void, onError: (m: string) => void): MenuItems {
+  return [
+    c.$actions.includes("archive_contact") && { label: "Archive", icon: Archive, onSelect: onArchive, separator: true },
+    c.$actions.includes("restore_contact") && {
+      label: "Restore",
+      icon: RotateCcw,
+      separator: true,
+      onSelect: () => void c.restore_contact().then((out) => !out.ok && onError(out.error.message)),
+    },
+  ];
+}
 
 export const ContactProfile = observer(() => {
   const { id = "" } = useParams();
@@ -97,6 +91,9 @@ export const ContactProfile = observer(() => {
   const ref = useMemo(() => db.contacts.ref(id), [db, id]);
   const { value: c, status, error } = useRecord(ref);
   const [unassign, setUnassign] = useState<AssignmentRow | null>(null);
+  const [archiving, setArchiving] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const assignTrigger = useRef<HTMLButtonElement>(null);
 
   if (status === "error") return <ErrorNote message={error ?? "This contact can't be opened"} />;
   if (status === "missing") return <ErrorNote message={`No contact ${id}`} />;
@@ -130,7 +127,9 @@ export const ContactProfile = observer(() => {
             <Chips items={classifications(r)} />
           </div>
         </div>
-        <div className="flex flex-wrap gap-2">
+        {/* Fleetio's header, left to right: "…" More Actions · Edit · "Add ▾" */}
+        <div className="flex flex-wrap items-center gap-2">
+          {canManage(user) && <ActionMenu items={contactArchiveItems(c, () => setArchiving(true), setProblem)} />}
           {manage && (
             <Button size="sm" variant="outline" asChild>
               <Link to={`/contacts/${encodeURIComponent(c.id)}/edit`}>
@@ -138,26 +137,35 @@ export const ContactProfile = observer(() => {
               </Link>
             </Button>
           )}
-          {manage && r.operator && (
-            <AssignVehicleButton
-              contact={c.id}
-              trigger={
-                <Button size="sm">
-                  <UserPlus /> Add Vehicle Assignment
-                </Button>
-              }
+          {manage && (
+            <DropdownButton
+              label="Add"
+              icon={Plus}
+              size="sm"
+              items={[
+                r.operator && { label: "Add Vehicle Assignment", icon: UserPlus, onSelect: () => setTimeout(() => assignTrigger.current?.click(), 0) },
+                { label: "Add Renewal Reminder", icon: CalendarPlus, to: `/contact-renewals/new?contact=${encodeURIComponent(c.id)}` },
+              ]}
             />
           )}
-          {canManage(user) && <ArchiveButton c={c} />}
+          {manage && r.operator && (
+            <AssignVehicleButton contact={c.id} trigger={<button ref={assignTrigger} type="button" hidden aria-hidden tabIndex={-1} />} />
+          )}
         </div>
       </div>
+      {problem && (
+        <p role="alert" className="mb-3 rounded-md bg-red-50 p-2 text-[13px] text-red-800">
+          {problem}
+        </p>
+      )}
+      {archiving && <ArchiveContactDialog c={c} onClose={() => setArchiving(false)} />}
 
       <Tabs defaultValue="overview">
         <TabsList>
           <TabsTrigger value="overview">Overview</TabsTrigger>
           <TabsTrigger value="assignments">Vehicle Assignments</TabsTrigger>
           <TabsTrigger value="renewals">
-            Renewals <RenewalOverdueBadge kind="contact" id={c.id} />
+            Renewal Reminders <RenewalOverdueBadge kind="contact" id={c.id} />
           </TabsTrigger>
           <TabsTrigger value="files">Photos & documents</TabsTrigger>
         </TabsList>
@@ -171,7 +179,7 @@ export const ContactProfile = observer(() => {
             {manage && (
               <div className="flex justify-end border-b border-border p-2">
                 <Button size="sm" variant="outline" asChild>
-                  <Link to={`/contact-renewals/new?contact=${encodeURIComponent(c.id)}`}>Add renewal</Link>
+                  <Link to={`/contact-renewals/new?contact=${encodeURIComponent(c.id)}`}>Add Contact Renewal Reminder</Link>
                 </Button>
               </div>
             )}

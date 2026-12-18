@@ -9,7 +9,20 @@ import { AssignVehicleDialog, UnassignDialog, type AssignInput, type VehicleOpti
 import type { AssignmentRow } from "./AssignmentTable";
 
 export const AssignVehicleButton = observer(
-  ({ vehicle, contact, trigger }: { vehicle?: string; contact?: string; trigger?: ReactNode }) => {
+  ({
+    vehicle,
+    contact,
+    trigger,
+    open,
+    onOpenChange,
+  }: {
+    vehicle?: string;
+    contact?: string;
+    trigger?: ReactNode;
+    /** Controlled (opened from a menu item): no trigger button. */
+    open?: boolean;
+    onOpenChange?: (open: boolean) => void;
+  }) => {
     const db = useDb();
     const user = useUser();
     const vehicles = useCollection(db.vehicles.where({ is_archived: false }).sort("name", "asc").limit(500)).items;
@@ -31,6 +44,8 @@ export const AssignVehicleButton = observer(
         vehicle={vehicle}
         contact={contact}
         trigger={trigger}
+        open={open}
+        onOpenChange={onOpenChange}
         onSubmit={async (input: AssignInput) => {
           const out = await db.run.assign_vehicle.start(input).done;
           return out.ok ? null : (out.error?.message ?? "The assignment could not be saved");

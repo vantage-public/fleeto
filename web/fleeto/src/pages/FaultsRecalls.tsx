@@ -10,7 +10,8 @@ import { fullId } from "@/lib/fuel";
 import type { Faults, Recalls } from "@/vantage.gen";
 import { Empty, ErrorNote, Loading, PageHeader } from "@/components/fleet";
 import { Badge } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
+import { RowMenu } from "@/components/ui/menu";
+import { Check, CircleAlert, Eye, EyeOff, RotateCcw } from "lucide-react";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { DataTable, SortTH, useServerList } from "@/components/DataTable";
@@ -31,34 +32,43 @@ function useTab(values: string[], fallback: string) {
   return [tab, (v: string) => setParams(v === fallback ? {} : { tab: v }, { replace: true })] as const;
 }
 
+/** Fleetio's row "…" on a fault: View Issue (+ ours: Create Issue, Ignore / Open again). */
 const FaultRowActions = observer(({ f }: { f: Faults }) => {
   const navigate = useNavigate();
   const create = useAction(() => f.create_issue_from_fault());
   const ignore = useAction(() => f.set_fault_status({ status: f.status === "open" ? "ignored" : "open" }));
   const [err, setErr] = useState<string | null>(null);
   return (
-    <span className="inline-flex flex-wrap items-center justify-end gap-2">
-      {f.$actions.includes("create_issue_from_fault") && f.issue.id == null && (
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={create.pending}
-          onClick={async () => {
-            const r = await create.run();
-            if (!r.ok) return setErr(r.error.message);
-            const id = (r.value as unknown as { issue?: string } | null)?.issue;
-            if (id) navigate(`/issues/${encodeURIComponent(fullId("issue", id))}`);
-          }}
-        >
-          Create issue
-        </Button>
-      )}
-      {f.$actions.includes("set_fault_status") && f.status !== "pending" && (
-        <Button size="sm" variant="ghost" disabled={ignore.pending} onClick={async () => { const r = await ignore.run(); setErr(r.ok ? null : r.error.message); }}>
-          {f.status === "open" ? "Ignore" : "Open again"}
-        </Button>
-      )}
+    <span className="inline-flex items-center justify-end gap-2">
       {err && <span className="text-xs text-red-700">{err}</span>}
+      <RowMenu
+        label={`Actions for fault ${f.code ?? ""}`}
+        items={[
+          f.issue.id != null && { label: "View Issue", icon: Eye, to: `/issues/${encodeURIComponent(f.issue.id)}` },
+          f.$actions.includes("create_issue_from_fault") &&
+            f.issue.id == null && {
+              label: "Create Issue",
+              icon: CircleAlert,
+              disabled: create.pending,
+              onSelect: async () => {
+                const r = await create.run();
+                if (!r.ok) return setErr(r.error.message);
+                const id = (r.value as unknown as { issue?: string } | null)?.issue;
+                if (id) navigate(`/issues/${encodeURIComponent(fullId("issue", id))}`);
+              },
+            },
+          f.$actions.includes("set_fault_status") &&
+            f.status !== "pending" && {
+              label: f.status === "open" ? "Ignore" : "Open Again",
+              icon: f.status === "open" ? EyeOff : RotateCcw,
+              disabled: ignore.pending,
+              onSelect: async () => {
+                const r = await ignore.run();
+                setErr(r.ok ? null : r.error.message);
+              },
+            },
+        ]}
+      />
     </span>
   );
 });
@@ -148,24 +158,36 @@ const RecallRowActions = observer(({ r }: { r: Recalls }) => {
   const create = useAction(() => r.create_issue_from_recall());
   const ack = useAction(() => r.acknowledge_recall());
   const [err, setErr] = useState<string | null>(null);
+  // Fleetio's row "…": Acknowledge, Create Issue (Check VIN: no recall feed here)
   return (
-    <span className="inline-flex flex-wrap items-center justify-end gap-2">
-      {r.$actions.includes("create_issue_from_recall") && (
-        <Button size="sm" variant="outline" disabled={create.pending} onClick={async () => {
-          const out = await create.run();
-          if (!out.ok) return setErr(out.error.message);
-          const id = (out.value as unknown as { issue?: string } | null)?.issue;
-          if (id) navigate(`/issues/${encodeURIComponent(fullId("issue", id))}`);
-        }}>
-          Create issue
-        </Button>
-      )}
-      {r.$actions.includes("acknowledge_recall") && (
-        <Button size="sm" variant="ghost" disabled={ack.pending} onClick={async () => { const out = await ack.run(); setErr(out.ok ? null : out.error.message); }}>
-          Acknowledge
-        </Button>
-      )}
+    <span className="inline-flex items-center justify-end gap-2">
       {err && <span className="text-xs text-red-700">{err}</span>}
+      <RowMenu
+        label={`Actions for recall ${r.campaign_number ?? ""}`}
+        items={[
+          r.$actions.includes("acknowledge_recall") && {
+            label: "Acknowledge",
+            icon: Check,
+            disabled: ack.pending,
+            onSelect: async () => {
+              const out = await ack.run();
+              setErr(out.ok ? null : out.error.message);
+            },
+          },
+          r.$actions.includes("create_issue_from_recall") && {
+            label: "Create Issue",
+            icon: CircleAlert,
+            disabled: create.pending,
+            onSelect: async () => {
+              const out = await create.run();
+              if (!out.ok) return setErr(out.error.message);
+              const id = (out.value as unknown as { issue?: string } | null)?.issue;
+              if (id) navigate(`/issues/${encodeURIComponent(fullId("issue", id))}`);
+            },
+          },
+          r.issue.id != null && { label: "View Issue", icon: Eye, to: `/issues/${encodeURIComponent(r.issue.id)}` },
+        ]}
+      />
     </span>
   );
 });

@@ -1,8 +1,8 @@
 // Chunk 06 components: work order and service entry rows, line items with labour and parts,
 // the cost summary, the work order form (lines, labour, parts, linked issues, "add from
 // reminders"), the completion dialog and the service entry form. Plain rows in, callbacks out.
-import { useState, type FormEvent, type ReactNode } from "react";
-import { Link } from "react-router";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { Link, useSearchParams } from "react-router";
 import { Plus, Trash2, X } from "lucide-react";
 import { date, meter as fmtMeter, money } from "@/lib/format";
 import { PRIORITY, REMINDER_STATUS, WO_COLORS, totals } from "@/lib/service";
@@ -16,6 +16,46 @@ import { Button } from "./ui/button";
 import { Input, Label } from "./ui/input";
 import { Table, TBody, TD, TH, THead, TR } from "./ui/table";
 import { SortTH } from "./DataTable";
+import { RowMenu, RowMenuCell, type MenuItems } from "./ui/menu";
+
+// ---------- form actions in the page header ----------
+
+/** The form ids the page header's Save buttons submit (Fleetio: Cancel · Save X, top right). */
+export const WORK_ORDER_FORM = "work-order-form";
+export const SERVICE_ENTRY_FORM = "service-entry-form";
+
+/**
+ * A list row's "Print" opens the record with `?print=1`: once the record has loaded, print it
+ * and drop the flag (so Back or a reload doesn't print again).
+ */
+export function usePrintOnOpen(ready: boolean) {
+  const [params, setParams] = useSearchParams();
+  const want = params.get("print") === "1";
+  useEffect(() => {
+    if (!want || !ready) return;
+    const t = setTimeout(() => {
+      const next = new URLSearchParams(params);
+      next.delete("print");
+      setParams(next, { replace: true });
+      window.print();
+    }, 300);
+    return () => clearTimeout(t);
+  }, [want, ready]); // eslint-disable-line react-hooks/exhaustive-deps
+}
+
+/** Cancel · Save X for a page header; the button submits the form `form` by id. */
+export function HeaderSave({ form, label, onCancel }: { form: string; label: string; onCancel: () => void }) {
+  return (
+    <>
+      <Button type="button" size="sm" variant="outline" onClick={onCancel}>
+        Cancel
+      </Button>
+      <Button type="submit" size="sm" form={form}>
+        {label}
+      </Button>
+    </>
+  );
+}
 
 // ---------- chips ----------
 
@@ -62,6 +102,7 @@ export function WorkOrderTable({
   selected,
   onOpen,
   emptyText = "No work orders here.",
+  menu,
 }: {
   rows: WorkOrderRow[];
   loading?: boolean;
@@ -70,6 +111,8 @@ export function WorkOrderTable({
   selected?: number;
   onOpen?: (r: WorkOrderRow) => void;
   emptyText?: string;
+  /** The row's "…" menu (Fleetio: View, Edit, Print, Delete). */
+  menu?: (r: WorkOrderRow) => MenuItems;
 }) {
   if (error) return <ErrorNote message={error} />;
   if (loading && rows.length === 0) return <Loading label="Loading work orders…" />;
@@ -78,8 +121,8 @@ export function WorkOrderTable({
     <>
       <ul className="divide-y divide-border md:hidden">
         {rows.map((r) => (
-          <li key={r.id}>
-            <button type="button" onClick={() => onOpen?.(r)} className="flex w-full items-start justify-between gap-3 p-3 text-left">
+          <li key={r.id} className="flex items-start">
+            <button type="button" onClick={() => onOpen?.(r)} className="flex min-w-0 flex-1 items-start justify-between gap-3 p-3 text-left">
               <span className="min-w-0">
                 <span className="block font-medium">
                   #{r.number} {showVehicle && r.vehicleName}
@@ -91,6 +134,11 @@ export function WorkOrderTable({
                 <span className="text-xs tabular-nums">{money(r.total)}</span>
               </span>
             </button>
+            {menu && (
+              <span className="py-1.5 pr-1">
+                <RowMenu items={menu(r)} label={`Actions for work order #${r.number}`} />
+              </span>
+            )}
           </li>
         ))}
       </ul>
@@ -109,6 +157,7 @@ export function WorkOrderTable({
               <SortTH column="vendor.name">Vendor</SortTH>
               <SortTH column="assigned_to_name">Assigned to</SortTH>
               <SortTH column="total" className="text-right">Total</SortTH>
+              {menu && <TH className="w-10" aria-label="Actions" />}
             </TR>
           </THead>
           <TBody>
@@ -141,6 +190,7 @@ export function WorkOrderTable({
                 <TD className="max-w-36 truncate">{r.vendorName || "—"}</TD>
                 <TD className="max-w-36 truncate">{r.assignedTo || "—"}</TD>
                 <TD className="text-right tabular-nums">{money(r.total)}</TD>
+                {menu && <RowMenuCell items={menu(r)} label={`Actions for work order #${r.number}`} />}
               </TR>
             ))}
           </TBody>
@@ -175,7 +225,10 @@ export function ServiceEntryTable({
   onOpen,
   emptyText = "No service recorded here.",
   summary,
+  menu,
 }: {
+  /** The row's "…" menu (Fleetio: View, Edit, Print PDF, Delete). */
+  menu?: (r: ServiceEntryRow) => MenuItems;
   rows: ServiceEntryRow[];
   loading?: boolean;
   error?: string | null;
@@ -204,6 +257,7 @@ export function ServiceEntryTable({
           <SortTH column="vendor.name">Vendor</SortTH>
           <SortTH column="work_order.number">Work order</SortTH>
           <SortTH column="total" className="text-right">Total</SortTH>
+          {menu && <TH className="w-10" aria-label="Actions" />}
         </TR>
       </THead>
       <TBody>
@@ -227,6 +281,7 @@ export function ServiceEntryTable({
               )}
             </TD>
             <TD className="text-right tabular-nums">{money(r.total)}</TD>
+            {menu && <RowMenuCell items={menu(r)} label={`Actions for the service entry of ${date(r.completedAt)}`} />}
           </TR>
         ))}
       </TBody>
@@ -237,6 +292,7 @@ export function ServiceEntryTable({
               {summary ?? `${rows.length} entries`}
             </TD>
             <TD className="text-right font-medium tabular-nums">{money(sum)}</TD>
+            {menu && <TD />}
           </TR>
         </tfoot>
       )}
@@ -547,6 +603,7 @@ export function WorkOrderForm({
 
   async function submit(e: FormEvent) {
     e.preventDefault();
+    if (busy) return;
     if (!v.vehicle) return setError("Pick a vehicle");
     if (num(v.start_meter) != null && !v.started_at) return setError("Enter the actual start date for the start odometer");
     setBusy(true);
@@ -557,7 +614,8 @@ export function WorkOrderForm({
   }
 
   return (
-    <form onSubmit={(e) => void submit(e)} className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
+    <form id={WORK_ORDER_FORM} onSubmit={(e) => void submit(e)} className="grid gap-4">
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
       <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-4">
         <Card>
           <CardHeader>
@@ -748,19 +806,20 @@ export function WorkOrderForm({
             ))}
           </CardContent>
         </Card>
-        {error && (
-          <p role="alert" className="rounded-md bg-red-50 p-2 text-red-800">
-            {error}
-          </p>
-        )}
-        <div className="flex justify-end gap-2">
-          <Button type="button" variant="outline" onClick={onCancel}>
-            Cancel
-          </Button>
-          <Button type="submit" disabled={busy}>
-            {busy ? "Saving…" : "Save work order"}
-          </Button>
-        </div>
+      </div>
+      </div>
+      {error && (
+        <p role="alert" className="rounded-md bg-red-50 p-2 text-red-800">
+          {error}
+        </p>
+      )}
+      <div className="flex justify-end gap-2">
+        <Button type="button" variant="outline" onClick={onCancel}>
+          Cancel
+        </Button>
+        <Button type="submit" disabled={busy}>
+          {busy ? "Saving…" : "Save work order"}
+        </Button>
       </div>
     </form>
   );
@@ -1065,9 +1124,11 @@ export function ServiceEntryForm({
   const total = v.lines.reduce((a, l) => a + (num(l.labor_cost) ?? 0) + (num(l.parts_cost) ?? 0), 0);
   return (
     <form
+      id={SERVICE_ENTRY_FORM}
       className="grid max-w-3xl gap-4"
       onSubmit={async (e) => {
         e.preventDefault();
+        if (busy) return;
         if (!v.vehicle) return setError("Pick a vehicle");
         if (v.lines.length === 0) return setError("Add at least one service task");
         setBusy(true);

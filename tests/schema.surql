@@ -91,6 +91,12 @@ DEFINE FIELD IF NOT EXISTS created_at ON meter_entry TYPE option<datetime | null
 DEFINE FIELD IF NOT EXISTS updated_at ON meter_entry TYPE option<datetime | null>;
 DEFINE INDEX IF NOT EXISTS meter_entry_fleetio ON meter_entry FIELDS fleetio_id UNIQUE;
 DEFINE INDEX IF NOT EXISTS meter_entry_vehicle_date ON meter_entry FIELDS vehicle, date;
+-- The newest reading per vehicle (vehicle.current_meter, service_reminder.vehicle_meter): the
+-- index matches `WHERE vehicle = $v AND void = false AND is_secondary = false ORDER BY date
+-- DESC, value DESC LIMIT 1` whole, so SurrealDB reads one entry (57 ms -> 0.05 ms per vehicle
+-- with 25,000 readings). The date index serves the Meter History list's ORDER BY date DESC.
+DEFINE INDEX IF NOT EXISTS meter_entry_current ON meter_entry FIELDS vehicle, void, is_secondary, date, `value`;
+DEFINE INDEX IF NOT EXISTS meter_entry_date ON meter_entry FIELDS date;
 
 DEFINE TABLE IF NOT EXISTS import_run SCHEMAFULL;
 DEFINE FIELD IF NOT EXISTS area ON import_run TYPE string;
@@ -1076,3 +1082,18 @@ DEFINE INDEX IF NOT EXISTS attachment_subject_type ON attachment FIELDS subject_
 DEFINE TABLE IF NOT EXISTS file_scratch SCHEMAFULL;
 DEFINE FIELD IF NOT EXISTS file ON file_scratch TYPE option<bytes | null>;
 UPSERT file_scratch:blank SET file = <bytes> 'x';
+
+-- The sort column of every long web list (api/fleeto.yaml default_sort), so a page of
+-- `ORDER BY <col> DESC LIMIT 150 START n` is an index scan instead of a sort of the whole table.
+-- vantage-server reads a list in 150-row pages from the top (FEEDBACK.md "Far windows come back
+-- empty"), so these make every page it walks cheaper.
+DEFINE INDEX IF NOT EXISTS fuel_entry_date ON fuel_entry FIELDS date;
+DEFINE INDEX IF NOT EXISTS expense_entry_date ON expense_entry FIELDS date;
+DEFINE INDEX IF NOT EXISTS charging_entry_started_at ON charging_entry FIELDS started_at;
+DEFINE INDEX IF NOT EXISTS service_entry_completed_at ON service_entry FIELDS completed_at;
+DEFINE INDEX IF NOT EXISTS comment_created_at ON comment FIELDS created_at;
+DEFINE INDEX IF NOT EXISTS notification_recipient_key_created ON notification FIELDS recipient_key, created_at;
+DEFINE INDEX IF NOT EXISTS inventory_entry_occurred_at ON inventory_entry FIELDS occurred_at;
+DEFINE INDEX IF NOT EXISTS import_error_created_at ON import_error FIELDS created_at;
+DEFINE INDEX IF NOT EXISTS attachment_uploaded_at ON attachment FIELDS uploaded_at;
+DEFINE INDEX IF NOT EXISTS inspection_submitted_at ON inspection FIELDS submitted_at;

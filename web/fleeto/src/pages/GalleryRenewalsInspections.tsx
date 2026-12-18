@@ -138,15 +138,22 @@ export function GalleryRenewalsInspections() {
 
       <Section title="Inspections (chunk 09)">
         <Frame label="History: drafts, failures (+N more), long durations">
-          <InspectionTable rows={[insp(0, { status: "draft" }), ...Array.from({ length: 6 }, (_, i) => insp(i + 1))]} onOpen={noop} />
+          <InspectionTable
+            rows={[insp(0, { status: "draft" }), ...Array.from({ length: 6 }, (_, i) => insp(i + 1))]}
+            onOpen={noop}
+            menu={() => [{ label: "View", onSelect: noop }, { label: "Print", onSelect: noop }, { label: "Delete", danger: true, separator: true, onSelect: noop }]}
+          />
         </Frame>
         <Frame label="History: empty, loading, error">
           <InspectionTable rows={[]} emptyText="No inspections in this period." />
           <InspectionTable rows={[]} loading />
           <InspectionTable rows={[]} error="This inspection can't be opened" />
         </Frame>
-        <Frame label="Item failures: open issue, needs action (Acknowledge, Create issue), acknowledged, resolved">
-          <FailureTable rows={failures} onAcknowledge={noop} onCreateIssue={noop} />
+        <Frame label="Item failures: open issue, needs action (row … Acknowledge, Create Issue), acknowledged, resolved">
+          <FailureTable
+            rows={failures}
+            menu={(r) => [{ label: "View Inspection", onSelect: noop }, r.status === "needs_action" && { label: "Acknowledge", separator: true, onSelect: noop }, r.status === "needs_action" && { label: "Create Issue", onSelect: noop }]}
+          />
         </Frame>
         <Frame label="Acknowledge form, refused">
           <div className="p-4">
@@ -154,7 +161,7 @@ export function GalleryRenewalsInspections() {
           </div>
         </Frame>
         <Frame label="Schedules: due today, overdue, upcoming">
-          <ScheduleTable rows={schedules} onStart={noop} />
+          <ScheduleTable rows={schedules} menu={() => [{ label: "Start Inspection", onSelect: noop }]} />
         </Frame>
         <Frame label="Forms">
           <FormTable

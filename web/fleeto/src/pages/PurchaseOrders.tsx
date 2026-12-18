@@ -6,7 +6,8 @@ import { useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { observer, useCollection, useCount, useRecord } from "@vantage-ui/client/react";
 import { DataTable, useServerList } from "@/components/DataTable";
-import { ArrowLeft, Ban, CheckCircle2, PackageCheck, Pencil, Plus, Printer, Search, Send, Trash2 } from "lucide-react";
+import { ArrowLeft, Ban, CheckCircle2, Eye, PackageCheck, Pencil, Plus, Printer, Search, Send, Trash2 } from "lucide-react";
+import { ActionMenu } from "@/components/ui/menu";
 import { canManage, canService, useUser } from "@/auth";
 import { entryRow, poLineRow, poRow, useDb } from "@/data";
 import { date, dateTime } from "@/lib/format";
@@ -15,7 +16,7 @@ import { PO_STATUS, PO_STATUSES, poNumber, qty, type PoStatus } from "@/lib/part
 import type { PurchaseOrders } from "@/vantage.gen";
 import { ErrorNote, Loading, PageHeader, QuickFilter } from "@/components/fleet";
 import { InventoryHistoryTable } from "@/components/Parts";
-import { PoCostSummary, PoForm, PoLinesTable, PoStatusChip, PoTable, ReceiveForm, emptyPo, poArgs, type PartPick, type PoValues, type StockPick } from "@/components/PurchaseOrders";
+import { PO_FORM, PoCostSummary, PoForm, PoLinesTable, PoStatusChip, PoTable, ReceiveForm, emptyPo, poArgs, type PartPick, type PoValues, type StockPick } from "@/components/PurchaseOrders";
 import { AttachmentsPanel } from "@/components/AttachmentsPanel";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -41,6 +42,7 @@ export const PurchaseOrderList = observer(() => {
   const location = params.get("location") ?? "";
   const [q, setQ] = useState("");
   const searchBox = useRef<HTMLInputElement>(null);
+  const [deleting, setDeleting] = useState<PurchaseOrders | null>(null);
   const set = (k: string, v: string) => {
     const next = new URLSearchParams(params);
     if (v) next.set(k, v);
@@ -61,7 +63,7 @@ export const PurchaseOrderList = observer(() => {
       <PageHeader title="Purchase Orders">
         {canManage(user) && (
           <Button size="sm" onClick={() => navigate("/purchase-orders/new")}>
-            <Plus /> Add purchase order
+            <Plus /> Add Purchase Order
           </Button>
         )}
       </PageHeader>
@@ -102,10 +104,20 @@ export const PurchaseOrderList = observer(() => {
             loading={!list.settled}
             error={list.error}
             onOpen={(r) => navigate(poPath(r.id))}
+            menu={(r) => {
+              const po = list.rows.find((x) => x.id === r.id);
+              const office = canManage(user);
+              return [
+                { label: "View", icon: Eye, to: poPath(r.id) },
+                office && r.status === "draft" && { label: "Edit", icon: Pencil, to: `${poPath(r.id)}/edit` },
+                office && po && (r.status === "draft" || r.status === "cancelled") && { label: "Delete", icon: Trash2, danger: true, separator: true, onSelect: () => setDeleting(po) },
+              ];
+            }}
             emptyText={tab || vendor || location || term ? "No purchase orders match these filters." : "No purchase orders yet."}
           />
         </DataTable>
       </div>
+      {deleting && <StepDialog po={deleting} step="delete" onClose={() => setDeleting(null)} />}
     </div>
   );
 });
@@ -121,11 +133,43 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 
 type Step = "order" | "close" | "cancel" | "delete";
 const STEP: Record<Step, { title: string; text: (n: string) => string; button: string; danger?: boolean }> = {
-  order: { title: "Mark as ordered", text: (n) => `Mark ${n} as ordered? Its parts and prices can't change after this.`, button: "Mark as ordered" },
-  close: { title: "Close purchase order", text: (n) => `Close ${n}? Nothing more will be received on it.`, button: "Close" },
-  cancel: { title: "Cancel purchase order", text: (n) => `Cancel ${n}? The vendor isn't told; tell them yourself.`, button: "Cancel order", danger: true },
-  delete: { title: "Delete purchase order", text: (n) => `Delete ${n}? This can't be undone.`, button: "Delete", danger: true },
+  order: { title: "Mark as ordered", text: () => "Its parts and prices can't change after this.", button: "Mark as ordered" },
+  close: { title: "Close", text: () => "Nothing more will be received on it.", button: "Close purchase order" },
+  cancel: { title: "Cancel", text: () => "The vendor isn't told; tell them yourself.", button: "Cancel purchase order", danger: true },
+  delete: { title: "Delete", text: () => "This can't be undone.", button: "Delete purchase order", danger: true },
 };
+
+/** One status step on a purchase order, asked first. */
+const StepDialog = observer(({ po, step, onClose, onDone }: { po: PurchaseOrders; step: Step; onClose: () => void; onDone?: (s: Step) => void }) => {
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const run = async () => {
+    setBusy(true);
+    setError(null);
+    const out =
+      step === "order" ? await po.order_purchase_order() : step === "close" ? await po.close_purchase_order() : step === "cancel" ? await po.cancel_purchase_order() : await po.delete_purchase_order();
+    setBusy(false);
+    if (!out.ok) return setError(out.error.message);
+    onClose();
+    onDone?.(step);
+  };
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent title={`${STEP[step].title} ${poNumber(po.number)}?`}>
+        <p className="text-[13px]">{STEP[step].text(poNumber(po.number))}</p>
+        {error && <p role="alert" className="mt-2 text-xs text-red-700">{error}</p>}
+        <div className="mt-4 flex justify-end gap-2">
+          <Button variant="ghost" onClick={onClose}>
+            Back
+          </Button>
+          <Button variant={STEP[step].danger ? "danger" : "default"} disabled={busy} onClick={() => void run()}>
+            {STEP[step].button}
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+});
 
 const Receive = observer(({ po, onClose }: { po: PurchaseOrders; onClose: () => void }) => {
   const db = useDb();
@@ -173,8 +217,6 @@ export const PurchaseOrderPage = observer(() => {
   const lines = useCollection(db.purchase_order_lines.where({ purchase_order: id }).sort("position", "asc"));
   const [step, setStep] = useState<Step | null>(null);
   const [receiving, setReceiving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
   const po = rec.value;
   if (rec.status === "error") return <ErrorNote message={rec.error ?? "This purchase order can't be opened"} />;
   if (rec.status === "missing") return <ErrorNote message="This purchase order doesn't exist (any more)." />;
@@ -184,16 +226,6 @@ export const PurchaseOrderPage = observer(() => {
   const office = canManage(user);
   const open = status === "ordered" || status === "partial";
   const pct = (type: string | null, v: number | null) => (type === "fixed" ? undefined : `${v ?? 0}%`);
-  const runStep = async (s: Step) => {
-    setBusy(true);
-    setError(null);
-    const out =
-      s === "order" ? await po.order_purchase_order() : s === "close" ? await po.close_purchase_order() : s === "cancel" ? await po.cancel_purchase_order() : await po.delete_purchase_order();
-    setBusy(false);
-    if (!out.ok) return setError(out.error.message);
-    setStep(null);
-    if (s === "delete") navigate("/purchase-orders");
-  };
   return (
     <div className="p-4 md:p-6 print:p-0">
       <Link to="/purchase-orders" className="mb-3 inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground print:hidden">
@@ -209,13 +241,22 @@ export const PurchaseOrderPage = observer(() => {
             {po["vendor.name"] ?? "No vendor"} → {po["location.name"] ?? "no location"}
           </div>
         </div>
+        {/* Fleetio's record header: "…" More Actions · Edit · the primary step */}
         <div className="flex flex-wrap items-center gap-2 print:hidden">
+          <ActionMenu
+            items={[
+              open && office && { label: "Close", icon: CheckCircle2, onSelect: () => setStep("close") },
+              (status === "draft" || status === "ordered") && office && { label: "Cancel", icon: Ban, onSelect: () => setStep("cancel") },
+              { label: "Print", icon: Printer, onSelect: () => window.print() },
+              (status === "draft" || status === "cancelled") && office && { label: "Delete", icon: Trash2, danger: true, separator: true, onSelect: () => setStep("delete") },
+            ]}
+          />
           {status === "draft" && office && (
             <>
               <Button size="sm" variant="outline" onClick={() => navigate(`${poPath(id)}/edit`)}>
                 <Pencil /> Edit
               </Button>
-              <Button size="sm" onClick={() => (setError(null), setStep("order"))}>
+              <Button size="sm" onClick={() => setStep("order")}>
                 <Send /> Mark as ordered
               </Button>
             </>
@@ -225,42 +266,9 @@ export const PurchaseOrderPage = observer(() => {
               <PackageCheck /> Receive
             </Button>
           )}
-          {open && office && (
-            <Button size="sm" variant="outline" onClick={() => (setError(null), setStep("close"))}>
-              <CheckCircle2 /> Close
-            </Button>
-          )}
-          {(status === "draft" || status === "ordered") && office && (
-            <Button size="sm" variant="outline" onClick={() => (setError(null), setStep("cancel"))}>
-              <Ban /> Cancel
-            </Button>
-          )}
-          <Button size="sm" variant="outline" onClick={() => window.print()}>
-            <Printer /> Print
-          </Button>
-          {(status === "draft" || status === "cancelled") && office && (
-            <Button size="sm" variant="ghost" onClick={() => (setError(null), setStep("delete"))}>
-              <Trash2 /> Delete
-            </Button>
-          )}
         </div>
       </div>
-      <Dialog open={!!step} onOpenChange={(o) => !o && setStep(null)}>
-        {step && (
-          <DialogContent title={STEP[step].title}>
-            <p className="text-[13px]">{STEP[step].text(n)}</p>
-            {error && <p role="alert" className="mt-2 text-xs text-red-700">{error}</p>}
-            <div className="mt-4 flex justify-end gap-2">
-              <Button variant="ghost" onClick={() => setStep(null)}>
-                Back
-              </Button>
-              <Button variant={STEP[step].danger ? "danger" : "default"} disabled={busy} onClick={() => void runStep(step)}>
-                {STEP[step].button}
-              </Button>
-            </div>
-          </DialogContent>
-        )}
-      </Dialog>
+      {step && <StepDialog po={po} step={step} onClose={() => setStep(null)} onDone={(s) => s === "delete" && navigate("/purchase-orders")} />}
       {receiving && <Receive po={po} onClose={() => setReceiving(false)} />}
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_20rem] print:block">
         <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-4">
@@ -428,7 +436,9 @@ const EditPo = observer(({ id }: { id: string }) => {
   };
   return (
     <div>
-      <PageHeader title={`Edit ${poNumber(po.number)}`} />
+      <PageHeader title={`Edit ${poNumber(po.number)}`}>
+        <SaveButtons back={poPath(id)} />
+      </PageHeader>
       <div className="px-4 pb-6 md:px-6">
         <PoEditor id={id} initial={initial} />
       </div>
@@ -447,13 +457,29 @@ const NewPo = observer(({ part }: { part: string | null }) => {
   return <PoEditor initial={start} />;
 });
 
+// Fleetio's form header: Cancel · Save at the top right (the copy under the form stays).
+function SaveButtons({ back }: { back: string }) {
+  return (
+    <>
+      <Button size="sm" variant="outline" asChild>
+        <Link to={back}>Cancel</Link>
+      </Button>
+      <Button size="sm" type="submit" form={PO_FORM}>
+        Save Purchase Order
+      </Button>
+    </>
+  );
+}
+
 export function PurchaseOrderEdit() {
   const { id } = useParams();
   const [params] = useSearchParams();
   if (id) return <EditPo id={id} />;
   return (
     <div>
-      <PageHeader title="New purchase order" />
+      <PageHeader title="New Purchase Order">
+        <SaveButtons back="/purchase-orders" />
+      </PageHeader>
       <div className="px-4 pb-6 md:px-6">
         <NewPo part={params.get("part")} />
       </div>

@@ -12,6 +12,7 @@ import { Button } from "./ui/button";
 import { Input, Label } from "./ui/input";
 import { Table, TBody, TD, TH, THead, TR } from "./ui/table";
 import { SortTH } from "./DataTable";
+import { RowMenu, RowMenuCell, type MenuItems } from "./ui/menu";
 
 export interface IssueRow {
   id: string;
@@ -45,6 +46,7 @@ export function IssueTable({
   showVehicle = true,
   selected,
   onOpen,
+  menu,
   emptyText = "No issues here.",
 }: {
   rows: IssueRow[];
@@ -53,8 +55,11 @@ export function IssueTable({
   showVehicle?: boolean;
   selected?: number;
   onOpen?: (r: IssueRow) => void;
+  /** The row "…" (Fleetio: View, Edit, Add to Service Entry, Add to Work Order, Resolve with Note, …, Delete). */
+  menu?: (r: IssueRow) => MenuItems;
   emptyText?: string;
 }) {
+  const label = (r: IssueRow) => `Actions for issue #${r.number ?? ""}`;
   if (error) return <ErrorNote message={error} />;
   if (loading && rows.length === 0) return <Loading label="Loading issues…" />;
   if (rows.length === 0) return <Empty>{emptyText}</Empty>;
@@ -64,8 +69,8 @@ export function IssueTable({
     <>
       <ul className="divide-y divide-border md:hidden">
         {rows.map((r) => (
-          <li key={r.id}>
-            <button type="button" onClick={() => onOpen?.(r)} className="flex w-full items-start justify-between gap-3 p-3 text-left">
+          <li key={r.id} className="flex items-center">
+            <button type="button" onClick={() => onOpen?.(r)} className="flex min-w-0 flex-1 items-start justify-between gap-3 p-3 text-left">
               <span className="min-w-0">
                 <span className="block font-medium">
                   #{r.number} {r.summary}
@@ -80,6 +85,11 @@ export function IssueTable({
                 {r.overdue && <Badge tone="danger">Overdue</Badge>}
               </span>
             </button>
+            {menu && (
+              <span className="pr-1">
+                <RowMenu items={menu(r)} label={label(r)} />
+              </span>
+            )}
           </li>
         ))}
       </ul>
@@ -97,6 +107,7 @@ export function IssueTable({
               <TH>Assigned</TH>
               <SortTH column="due_date">Due</SortTH>
               <TH>Labels</TH>
+              {menu && <TH className="w-10"><span className="sr-only">Actions</span></TH>}
             </TR>
           </THead>
           <TBody>
@@ -138,6 +149,7 @@ export function IssueTable({
                 <TD>
                   <Chips items={(r.labels ?? "").split(", ").filter(Boolean)} />
                 </TD>
+                {menu && <RowMenuCell items={menu(r)} label={label(r)} />}
               </TR>
             ))}
           </TBody>
@@ -194,6 +206,9 @@ export function issueArgs(v: IssueValues) {
   };
 }
 
+/** The form's id, so a page header's Save button (`form=`) submits it too. */
+export const ISSUE_FORM_ID = "issue-form";
+
 export function IssueForm({
   initial,
   vehicles,
@@ -233,7 +248,7 @@ export function IssueForm({
   }
 
   return (
-    <form onSubmit={(e) => void submit(e)} className="grid max-w-xl gap-4">
+    <form id={ISSUE_FORM_ID} onSubmit={(e) => void submit(e)} className="grid max-w-xl gap-4">
       <div className="grid gap-1">
         <Label htmlFor="is-vehicle">Vehicle *</Label>
         <select id="is-vehicle" value={v.vehicle} required disabled={editing} onChange={(e) => set("vehicle", e.target.value)} className="h-10 rounded-md border border-border bg-card px-2 md:h-9">
@@ -329,7 +344,7 @@ export function IssueForm({
           Cancel
         </Button>
         <Button type="submit" disabled={busy}>
-          {busy ? "Saving…" : editing ? "Save issue" : "Report issue"}
+          {busy ? "Saving…" : "Save Issue"}
         </Button>
       </div>
     </form>
