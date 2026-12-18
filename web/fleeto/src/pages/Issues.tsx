@@ -6,14 +6,17 @@ import { useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { observer, useAction, useCollection, useRecord } from "@vantage-ui/client/react";
 import { DataTable, useServerList } from "@/components/DataTable";
-import { ArrowLeft, CircleCheck, CircleX, Pencil, Plus, RotateCcw, Search, Trash2 } from "lucide-react";
-import { canResolve, useUser } from "@/auth";
+import { ArrowLeft, CircleCheck, CircleX, ClipboardList, Eye, History, Pencil, Plus, RotateCcw, Search, Trash2, Wrench } from "lucide-react";
+import { canResolve, canService, useUser, type User } from "@/auth";
+import { cn } from "@/lib/utils";
+import { ActionMenu, DropdownButton, type MenuItems } from "@/components/ui/menu";
+import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { issueRow, timelineItem, useDb } from "@/data";
 import { date, dateTime, meter, toLocalInput } from "@/lib/format";
 import { ORIGIN, fullId } from "@/lib/fuel";
 import type { Issues } from "@/vantage.gen";
 import { ErrorNote, Loading, PageHeader, QuickFilter, StatusDot } from "@/components/fleet";
-import { IssueForm, IssueTable, StatusChip, emptyIssue, issueArgs, type IssueValues } from "@/components/Issues";
+import { ISSUE_FORM_ID, IssueForm, IssueTable, StatusChip, emptyIssue, issueArgs, type IssueValues } from "@/components/Issues";
 import { Timeline } from "@/components/Timeline";
 import { AttachmentsPanel } from "@/components/AttachmentsPanel";
 import { Button } from "@/components/ui/button";
@@ -37,6 +40,7 @@ export const IssueList = observer(() => {
   const label = params.get("label") ?? "";
   const origin = params.get("origin") ?? "";
   const [q, setQ] = useState("");
+  const [acting, setActing] = useState<{ i: Issues; mode: IssueMode } | null>(null);
   const searchBox = useRef<HTMLInputElement>(null);
   const set = (k: string, v: string) => {
     const next = new URLSearchParams(params);
@@ -67,7 +71,7 @@ export const IssueList = observer(() => {
     <div>
       <PageHeader title="Issues">
         <Button size="sm" onClick={() => navigate("/issues/new")}>
-          <Plus /> Report issue
+          <Plus /> Add Issue
         </Button>
       </PageHeader>
       <div className="px-4 md:px-6">
@@ -116,10 +120,16 @@ export const IssueList = observer(() => {
             loading={!list.settled}
             error={list.error}
             onOpen={(r) => navigate(`/issues/${encodeURIComponent(r.id)}`)}
+            menu={(r) => {
+              const m = list.rows.find((x) => x.id === r.id);
+              if (!m) return [];
+              return issueMenus({ id: r.id, number: r.number, vehicleId: r.vehicleId, open: r.status === "open", mayEdit: mayEditIssue(m, user) }, user, m.$actions, (mode) => setActing({ i: m, mode })).row;
+            }}
             emptyText={tab === "overdue" ? "Nothing overdue." : "No issues match these filters."}
           />
         </DataTable>
       </div>
+      {acting && <IssueActionDialog i={acting.i} mode={acting.mode} onClose={() => setActing(null)} />}
     </div>
   );
 });
@@ -133,87 +143,149 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
   );
 }
 
-/** Resolve with note / Close (optional note) / Reopen (confirm) / Delete (admin, confirm). */
-const IssueActions = observer(({ i, onDeleted }: { i: Issues; onDeleted: () => void }) => {
-  const [mode, setMode] = useState<null | "resolve" | "close" | "reopen" | "delete">(null);
+export type IssueMode = "resolve" | "close" | "reopen" | "delete";
+
+/** An open issue is edited by the office and technicians, and by the driver who reported it. */
+export const mayEditIssue = (i: Issues, user: User | null) =>
+  i.status === "open" && (canResolve(user) || (user?.role === "driver" && i.reported_by.id === user.contact));
+
+/**
+ * What this person may do to an issue: the row actions the server offers on it, narrowed to the
+ * role (the server refuses the rest). Delete is the admin's; the rest the office's and technicians'.
+ */
+export function issueMay(user: User | null, actions: readonly string[]) {
+  const may = (k: string) => (k === "delete_issue" ? user?.role === "admin" : canResolve(user));
+  return (k: "resolve_issue" | "close_issue" | "reopen_issue" | "delete_issue") => actions.includes(k) && may(k);
+}
+
+/**
+ * Fleetio's items for one issue, in Fleetio's order, kept to what Fleeto has and this person may
+ * do. `resolve` is the "Resolve ▾" list (Add to Service Entry, Draft Work Order, Resolve with
+ * Note); `more` the "…" (Close, Reopen, Delete). The row menu shows View, Edit, then both.
+ */
+export function issueMenus(
+  i: { id: string; number: number | null; vehicleId: string | null; open: boolean; mayEdit: boolean },
+  user: User | null,
+  actions: readonly string[],
+  setMode: (m: IssueMode) => void,
+): { resolve: MenuItems; more: MenuItems; row: MenuItems } {
+  const has = issueMay(user, actions);
+  const key = encodeURIComponent(i.id);
+  const veh = encodeURIComponent(i.vehicleId ?? "");
+  const service = i.open && canService(user);
+  const resolve: MenuItems = [
+    service && { label: "Add to Service Entry", icon: Wrench, to: `/service-history/new?vehicle=${veh}&issue=${key}` },
+    service && { label: "Draft Work Order", icon: ClipboardList, to: `/work-orders/new?vehicle=${veh}&issue=${key}` },
+    has("resolve_issue") && { label: "Resolve with Note", icon: CircleCheck, onSelect: () => setMode("resolve") },
+  ];
+  const more: MenuItems = [
+    has("close_issue") && { label: "Close", icon: CircleX, onSelect: () => setMode("close") },
+    has("reopen_issue") && { label: "Reopen", icon: RotateCcw, onSelect: () => setMode("reopen") },
+    has("delete_issue") && { label: "Delete", icon: Trash2, danger: true, separator: true, onSelect: () => setMode("delete") },
+  ];
+  const row: MenuItems = [
+    { label: "View", icon: Eye, to: `/issues/${key}` },
+    i.mayEdit && { label: "Edit", icon: Pencil, to: `/issues/${key}/edit` },
+    ...resolve,
+    !!i.vehicleId && canService(user) && { label: "Check Service History", icon: History, to: `/service-history?vehicle=${veh}` },
+    ...more,
+  ];
+  return { resolve, more, row };
+}
+
+/** Resolve with note / Close (optional note) / Reopen / Delete (confirm), as one dialog. */
+export const IssueActionDialog = observer(({ i, mode, onClose, onDeleted }: { i: Issues; mode: IssueMode | null; onClose: () => void; onDeleted?: () => void }) => {
   const [note, setNote] = useState("");
+  const [tried, setTried] = useState(false);
   const resolve = useAction(() => i.resolve_issue({ note }));
   const close = useAction(() => i.close_issue({ note: note || undefined }));
   const reopen = useAction(() => i.reopen_issue());
   const del = useAction(() => i.delete_issue());
   const act = { resolve, close, reopen, delete: del };
   const busy = Object.values(act).some((a) => a.pending);
-  const err = mode ? act[mode].error?.message : null;
+  // a problem shows only once the person has pressed the button (not while they start typing)
+  const err = mode && tried ? act[mode].error?.message : null;
+  const empty = mode === "resolve" && tried && !note.trim();
+  const shut = () => {
+    setNote("");
+    setTried(false);
+    onClose();
+  };
   const done = async () => {
     if (!mode) return;
+    setTried(true);
+    if (mode === "resolve" && !note.trim()) return;
     const r = await act[mode].run();
     if (r.ok) {
-      if (mode === "delete") return onDeleted();
-      setMode(null);
-      setNote("");
+      if (mode === "delete") onDeleted?.();
+      shut();
     }
   };
-  // what the server offers on this row, narrowed to what this role may do (the server refuses the rest)
-  const user = useUser();
-  const may = (k: string) => (k === "delete_issue" ? user?.role === "admin" : canResolve(user));
-  const has = (k: string) => i.$actions.includes(k as never) && may(k);
-  if (mode)
-    return (
-      <div className="grid w-full max-w-md gap-2 rounded-md border border-border bg-card p-3">
-        <div className="font-medium">
-          {mode === "resolve" && `Resolve issue #${i.number}`}
-          {mode === "close" && `Close issue #${i.number}`}
-          {mode === "reopen" && `Reopen issue #${i.number}?`}
-          {mode === "delete" && `Delete issue #${i.number} with its comments?`}
+  const title =
+    mode === "resolve" ? `Resolve issue #${i.number}` : mode === "close" ? `Close issue #${i.number}` : mode === "reopen" ? `Reopen issue #${i.number}?` : `Delete issue #${i.number}?`;
+  return (
+    <Dialog open={!!mode} onOpenChange={(o) => !o && shut()}>
+      <DialogContent title={title}>
+        <div className="grid gap-2 text-[13px]">
+          {mode === "delete" && <p className="text-muted-foreground">The issue goes with its comments and files. This can't be undone.</p>}
+          {mode === "reopen" && <p className="text-muted-foreground">It goes back to open, with its resolution kept in the timeline.</p>}
+          {(mode === "resolve" || mode === "close") && (
+            <>
+              <label htmlFor="issue-note" className="font-medium">
+                {mode === "resolve" ? "Resolution note" : "Note (optional)"}
+              </label>
+              <textarea
+                id="issue-note"
+                autoFocus
+                rows={3}
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                aria-invalid={empty || undefined}
+                placeholder={mode === "resolve" ? "Describe what work was performed to resolve the issue." : "Why are you closing it?"}
+                className={cn("rounded-md border border-border p-2", empty && "border-red-400")}
+              />
+            </>
+          )}
+          {empty && (
+            <p role="alert" className="text-xs text-red-700">
+              Describe what was done to resolve it.
+            </p>
+          )}
+          {err && (
+            <p role="alert" className="text-xs text-red-700">
+              {err}
+            </p>
+          )}
         </div>
-        {(mode === "resolve" || mode === "close") && (
-          <textarea
-            autoFocus
-            rows={3}
-            aria-label="Note"
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-            placeholder={mode === "resolve" ? "Describe what work was performed to resolve the issue." : "Why are you closing it? (optional)"}
-            className="rounded-md border border-border p-2 text-[13px]"
-          />
-        )}
-        {err && (
-          <p role="alert" className="text-xs text-red-700">
-            {err}
-          </p>
-        )}
-        <div className="flex justify-end gap-2">
-          <Button size="sm" variant="ghost" onClick={() => setMode(null)}>
+        <div className="mt-4 flex justify-end gap-2">
+          <Button variant="ghost" onClick={shut}>
             Cancel
           </Button>
-          <Button size="sm" variant={mode === "delete" ? "danger" : "default"} disabled={busy} onClick={() => void done()}>
-            {mode === "resolve" ? "Resolve issue" : mode === "close" ? "Close issue" : mode === "reopen" ? "Reopen" : "Delete issue"}
+          <Button variant={mode === "delete" ? "danger" : "default"} disabled={busy} onClick={() => void done()}>
+            {mode === "resolve" ? "Resolve issue" : mode === "close" ? "Close issue" : mode === "reopen" ? "Reopen issue" : "Delete issue"}
           </Button>
         </div>
-      </div>
-    );
+      </DialogContent>
+    </Dialog>
+  );
+});
+
+/** The issue page header: "…" (Close, Reopen, Delete) · Edit · "Resolve ▾", Fleetio's arrangement. */
+const IssueActions = observer(({ i, mayEdit, onDeleted }: { i: Issues; mayEdit: boolean; onDeleted: () => void }) => {
+  const user = useUser();
+  const navigate = useNavigate();
+  const [mode, setMode] = useState<IssueMode | null>(null);
+  const menus = issueMenus({ id: i.id, number: i.number, vehicleId: i.vehicle.id ?? null, open: i.status === "open", mayEdit }, user, i.$actions, setMode);
   return (
-    <div className="flex flex-wrap gap-2">
-      {has("resolve_issue") && (
-        <Button size="sm" onClick={() => setMode("resolve")}>
-          <CircleCheck /> Resolve
+    <div className="flex flex-wrap items-center gap-2">
+      <ActionMenu items={menus.more} label={`More actions for issue #${i.number}`} />
+      {mayEdit && (
+        <Button size="sm" variant="outline" onClick={() => navigate(`/issues/${encodeURIComponent(i.id)}/edit`)}>
+          <Pencil /> Edit
         </Button>
       )}
-      {has("close_issue") && (
-        <Button size="sm" variant="outline" onClick={() => setMode("close")}>
-          <CircleX /> Close
-        </Button>
-      )}
-      {has("reopen_issue") && (
-        <Button size="sm" variant="outline" onClick={() => setMode("reopen")}>
-          <RotateCcw /> Reopen
-        </Button>
-      )}
-      {has("delete_issue") && (
-        <Button size="sm" variant="ghost" onClick={() => setMode("delete")}>
-          <Trash2 /> Delete
-        </Button>
-      )}
+      <DropdownButton size="sm" label="Resolve" icon={CircleCheck} items={menus.resolve} />
+      <IssueActionDialog i={i} mode={mode} onClose={() => setMode(null)} onDeleted={onDeleted} />
     </div>
   );
 });
@@ -250,8 +322,7 @@ export const IssuePage = observer(() => {
   if (rec.status === "missing") return <ErrorNote message="This issue doesn't exist (any more)." />;
   if (!i) return <Loading label="Loading issue…" />;
   const unit = i["vehicle.meter_unit"];
-  const open = i.status === "open";
-  const mayEdit = open && (canResolve(user) || (user?.role === "driver" && i.reported_by.id === user.contact));
+  const mayEdit = mayEditIssue(i, user);
   return (
     <div className="p-4 md:p-6">
       <Link to="/issues" className="mb-3 inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
@@ -273,14 +344,7 @@ export const IssuePage = observer(() => {
             )}
           </div>
         </div>
-        <div className="flex flex-wrap gap-2">
-          {mayEdit && (
-            <Button size="sm" variant="outline" onClick={() => navigate(`/issues/${encodeURIComponent(id)}/edit`)}>
-              <Pencil /> Edit
-            </Button>
-          )}
-          <IssueActions i={i} onDeleted={() => navigate("/issues")} />
-        </div>
+        <IssueActions i={i} mayEdit={mayEdit} onDeleted={() => navigate("/issues")} />
       </div>
       <div className="grid gap-4 lg:grid-cols-[1fr_24rem]">
         <div className="grid content-start gap-4">
@@ -411,12 +475,15 @@ const Editor = observer(({ id, initial }: { id?: string; initial: IssueValues })
 
 const EditIssue = observer(({ id }: { id: string }) => {
   const db = useDb();
+  const navigate = useNavigate();
   const rec = useRecord(useMemo(() => db.issues.ref(id), [db, id]));
   if (rec.status === "error") return <ErrorNote message={rec.error ?? "This issue can't be opened"} />;
   if (!rec.value) return <Loading label="Loading issue…" />;
   return (
     <div>
-      <PageHeader title={`Edit issue #${rec.value.number}`} />
+      <PageHeader title={`Edit Issue #${rec.value.number}`}>
+        <FormHeaderButtons onCancel={() => navigate(`/issues/${encodeURIComponent(id)}`)} />
+      </PageHeader>
       <div className="px-4 pb-6 md:px-6">
         <Editor id={id} initial={valuesOf(rec.value)} />
       </div>
@@ -424,13 +491,30 @@ const EditIssue = observer(({ id }: { id: string }) => {
   );
 });
 
+/** Fleetio's form header: Cancel · Save Issue at the top right (the form keeps its own copy at the bottom). */
+function FormHeaderButtons({ onCancel }: { onCancel: () => void }) {
+  return (
+    <>
+      <Button size="sm" variant="outline" type="button" onClick={onCancel}>
+        Cancel
+      </Button>
+      <Button size="sm" type="submit" form={ISSUE_FORM_ID}>
+        Save Issue
+      </Button>
+    </>
+  );
+}
+
 export function IssueEdit() {
   const { id } = useParams();
   const [params] = useSearchParams();
+  const navigate = useNavigate();
   if (id) return <EditIssue id={id} />;
   return (
     <div>
-      <PageHeader title="Report issue" />
+      <PageHeader title="New Issue">
+        <FormHeaderButtons onCancel={() => navigate("/issues")} />
+      </PageHeader>
       <div className="px-4 pb-6 md:px-6">
         <Editor initial={emptyIssue(params.get("vehicle") ?? "")} />
       </div>

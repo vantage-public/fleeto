@@ -9,8 +9,9 @@ import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-r
 import { observer, useCollection, useCount, useRecord } from "@vantage-ui/client/react";
 import { DataTable, useServerList } from "@/components/DataTable";
 import { cn } from "@/lib/utils";
-import { ArrowLeft, ClipboardCheck, Copy, Archive, Plus, Printer, RotateCcw, Send, Trash2, CircleAlert } from "lucide-react";
-import { canManage, canResolve, isAdmin, useUser } from "@/auth";
+import { ArrowLeft, Check, ClipboardCheck, Copy, Archive, Eye, Plus, Printer, RotateCcw, Send, Trash2, CircleAlert } from "lucide-react";
+import { canManage, canResolve, isAdmin, useUser, type User } from "@/auth";
+import { ActionMenu, type MenuItems } from "@/components/ui/menu";
 import { failureRow, inspectionRow, scheduleRow, timelineItem, useDb } from "@/data";
 import { date, dateTime, meter as fmtMeter } from "@/lib/format";
 import { fullId } from "@/lib/fuel";
@@ -73,11 +74,12 @@ export const InspectionHistory = observer(() => {
   const vehicles = useVehicleOptions();
   const forms = useCollection(db.inspection_forms.all.sort("title", "asc")).items;
   const groups = useCollection(db.vehicle_groups.all).items;
+  const [deleting, setDeleting] = useState<Inspections | null>(null);
   return (
     <div>
       <PageHeader title={driver ? "My inspections" : "Inspection History"}>
         <Button size="sm" onClick={() => navigate("/inspections/start")}>
-          <ClipboardCheck /> Start inspection
+          <ClipboardCheck /> Start Inspection
         </Button>
       </PageHeader>
       <Drafts />
@@ -99,12 +101,50 @@ export const InspectionHistory = observer(() => {
       </div>
       <div className="border-y border-border bg-card md:mx-6 md:rounded-lg md:border">
         <DataTable list={list} noun="inspections" onOpen={(i) => navigate(`/inspections/${encodeURIComponent(i.id)}`)}>
-          <InspectionTable rows={rows} loading={!list.settled} error={list.error} onOpen={(r) => navigate(`/inspections/${encodeURIComponent(r.id)}`)} emptyText="No inspections in this period." />
+          <InspectionTable
+            rows={rows}
+            loading={!list.settled}
+            error={list.error}
+            onOpen={(r) => navigate(`/inspections/${encodeURIComponent(r.id)}`)}
+            menu={(r) => inspectionMenu(r, user, () => setDeleting(list.rows.find((m) => m.id === r.id) ?? null))}
+            emptyText="No inspections in this period."
+          />
         </DataTable>
       </div>
+      <DeleteInspection i={deleting} onClose={() => setDeleting(null)} />
     </div>
   );
 });
+
+/** Fleetio's row "…" on a submission: View, Print, Delete (admins). */
+export function inspectionMenu(r: { id: string }, user: User | null, onDelete: () => void): MenuItems {
+  const path = `/inspections/${encodeURIComponent(r.id)}`;
+  return [
+    { label: "View", icon: Eye, to: path },
+    { label: "Print", icon: Printer, to: `${path}?print=1` },
+    isAdmin(user) && { label: "Delete", icon: Trash2, danger: true, separator: true, onSelect: onDelete },
+  ];
+}
+
+/** Asks before deleting a submitted inspection; `onDone` after it went. */
+const DeleteInspection = observer(({ i, onClose, onDone }: { i: Inspections | null; onClose: () => void; onDone?: () => void }) => (
+  <ConfirmDialog
+    open={!!i}
+    title={i ? `Delete the ${i["form.title"] ?? "inspection"} of ${dateTime(i.submitted_at)} on ${i["vehicle.name"] ?? "this vehicle"}?` : ""}
+    confirmLabel="Delete inspection"
+    onClose={onClose}
+    onConfirm={async () => {
+      if (!i) return null;
+      const out = await i.delete_inspection();
+      if (!out.ok) return out.error?.message ?? "The inspection could not be deleted";
+      onClose();
+      onDone?.();
+      return null;
+    }}
+  >
+    Its answers, comments and meter reading go. The issues it opened stay.
+  </ConfirmDialog>
+));
 
 /**
  * The person's unfinished inspections, above the history, loaded as they scroll like any list.
@@ -137,20 +177,36 @@ const Drafts = observer(() => {
 /** The vehicle profile's Inspections tab: its schedules, then its history. */
 export const VehicleInspections = observer(({ vehicle }: { vehicle: string }) => {
   const db = useDb();
+  const user = useUser();
   const navigate = useNavigate();
+  const [deleting, setDeleting] = useState<Inspections | null>(null);
   const sch = useCollection(db.inspection_schedules.where({ vehicle, active: true }));
   const list = useServerList(db.inspections.where({ vehicle, status: "submitted" }), { column: "submitted_at", direction: "desc" });
   return (
     <div className="grid gap-2">
       {sch.items.length > 0 && (
-        <ScheduleTable rows={sch.items.map(scheduleRow)} showVehicle={false} onStart={(r) => navigate(`/inspections/start?vehicle=${encodeURIComponent(vehicle)}&form=${encodeURIComponent(r.formId ?? "")}`)} />
+        <ScheduleTable rows={sch.items.map(scheduleRow)} showVehicle={false} menu={scheduleMenu} />
       )}
       <DataTable list={list} noun="inspections">
-        <InspectionTable rows={list.rows.map(inspectionRow)} showVehicle={false} loading={!list.settled} error={list.error} onOpen={(r) => navigate(`/inspections/${encodeURIComponent(r.id)}`)} emptyText="No inspections of this vehicle yet." />
+        <InspectionTable
+          rows={list.rows.map(inspectionRow)}
+          showVehicle={false}
+          loading={!list.settled}
+          error={list.error}
+          onOpen={(r) => navigate(`/inspections/${encodeURIComponent(r.id)}`)}
+          menu={(r) => inspectionMenu(r, user, () => setDeleting(list.rows.find((m) => m.id === r.id) ?? null))}
+          emptyText="No inspections of this vehicle yet."
+        />
       </DataTable>
+      <DeleteInspection i={deleting} onClose={() => setDeleting(null)} />
     </div>
   );
 });
+
+/** Fleetio's row "…" on a schedule: Start Inspection (Skip, Update Schedule Manually and the rest aren't in Fleeto). */
+export function scheduleMenu(r: ScheduleRow): MenuItems {
+  return [{ label: "Start Inspection", icon: ClipboardCheck, to: `/inspections/start?vehicle=${encodeURIComponent(r.vehicleId ?? "")}&form=${encodeURIComponent(r.formId ?? "")}` }];
+}
 
 export const FailureBadge = observer(({ vehicle }: { vehicle: string }) => {
   const db = useDb();
@@ -198,6 +254,16 @@ export const InspectionPage = observer(() => {
   const comments = useCollection(db.comments.where({ inspection: id }).sort("created_at", "desc"));
   const [confirmDelete, setConfirmDelete] = useState(false);
   const i = rec.value;
+  // the row menu's "Print" opens the page and prints it once the answers are in
+  const printNow = params.get("print") === "1" && !!i && answers.loadState !== "loading";
+  useEffect(() => {
+    if (!printNow) return;
+    const t = setTimeout(() => {
+      window.print();
+      navigate(`/inspections/${encodeURIComponent(id)}`, { replace: true });
+    }, 300);
+    return () => clearTimeout(t);
+  }, [printNow, id, navigate]);
   if (rec.status === "error") return <ErrorNote message={rec.error ?? "This inspection can't be opened"} />;
   if (rec.status === "missing") return <ErrorNote message="This inspection doesn't exist (any more), or isn't yours to see." />;
   if (!i) return <Loading label="Loading inspection…" />;
@@ -216,20 +282,7 @@ export const InspectionPage = observer(() => {
           Inspection submitted{Number(done[0]) > 0 ? `: ${done[0]} failed item${done[0] === "1" ? "" : "s"}, ${done[1]} issue${done[1] === "1" ? "" : "s"} opened` : ", everything passed"}.
         </p>
       )}
-      <ConfirmDialog
-        open={confirmDelete}
-        title={`Delete the ${i["form.title"] ?? "inspection"} of ${dateTime(i.submitted_at)} on ${i["vehicle.name"] ?? "this vehicle"}?`}
-        confirmLabel="Delete inspection"
-        onClose={() => setConfirmDelete(false)}
-        onConfirm={async () => {
-          const out = await i.delete_inspection();
-          if (!out.ok) return out.error?.message ?? "The inspection could not be deleted";
-          navigate("/inspections");
-          return null;
-        }}
-      >
-        Its answers, comments and meter reading go. The issues it opened stay.
-      </ConfirmDialog>
+      <DeleteInspection i={confirmDelete ? i : null} onClose={() => setConfirmDelete(false)} onDone={() => navigate("/inspections")} />
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-xl font-semibold">
@@ -239,19 +292,12 @@ export const InspectionPage = observer(() => {
             Submitted {dateTime(i.submitted_at)} by {i.inspector_name || "—"}
           </div>
         </div>
-        <div className="flex gap-2 print:hidden">
+        {/* Fleetio: a Print link, then "…" with Delete */}
+        <div className="flex items-center gap-2 print:hidden">
           <Button size="sm" variant="outline" onClick={() => window.print()}>
             <Printer /> Print
           </Button>
-          {isAdmin(user) && (
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => setConfirmDelete(true)}
-            >
-              <Trash2 /> Delete
-            </Button>
-          )}
+          <ActionMenu label="More actions for this inspection" items={[isAdmin(user) && { label: "Delete", icon: Trash2, danger: true, onSelect: () => setConfirmDelete(true) }]} />
         </div>
       </div>
       <div className="grid gap-4 lg:grid-cols-[1fr_22rem]">
@@ -352,7 +398,11 @@ export const FailureList = observer(() => {
   const may = canResolve(user);
   return (
     <div>
-      <PageHeader title="Inspection Item Failures" />
+      <PageHeader title="Inspection Item Failures">
+        <Button size="sm" onClick={() => navigate("/inspections/start")}>
+          <ClipboardCheck /> Start Inspection
+        </Button>
+      </PageHeader>
       <div className="px-4 md:px-6">
         <Tabs value={tab} onValueChange={(v) => setParams(v === "all" ? {} : { tab: v }, { replace: true })}>
           <TabsList>
@@ -372,10 +422,15 @@ export const FailureList = observer(() => {
           loading={!list.settled}
           error={list.error}
           onOpen={(r) => r.inspectionId && navigate(`/inspections/${encodeURIComponent(r.inspectionId)}`)}
-          onAcknowledge={may ? setAck : undefined}
-          onCreateIssue={
-            may
-              ? async (r) => {
+          menu={(r) => [
+            !!r.inspectionId && { label: "View Inspection", icon: Eye, to: `/inspections/${encodeURIComponent(r.inspectionId)}` },
+            !!r.issueId && { label: `View Issue #${r.issueNumber ?? ""}`, icon: CircleAlert, to: `/issues/${encodeURIComponent(r.issueId)}` },
+            may && r.status === "needs_action" && { label: "Acknowledge", icon: Check, separator: true, onSelect: () => setAck(r) },
+            may &&
+              r.status === "needs_action" && {
+                label: "Create Issue",
+                icon: Plus,
+                onSelect: async () => {
                   setProblem(null);
                   // a run: its outcome carries the action's own answer ({ issue })
                   const out = await model(r)?.$run.create_issue_from_failure.start({}).done;
@@ -384,9 +439,9 @@ export const FailureList = observer(() => {
                     const v = out.value as unknown as { issue?: string } | null;
                     if (v?.issue) navigate(`/issues/${encodeURIComponent(fullId("issue", v.issue))}`);
                   }
-                }
-              : undefined
-          }
+                },
+              },
+          ]}
           emptyText={tab === "needs_action" ? "No failed item needs action." : "No failed items here."}
         />
         </DataTable>
@@ -432,10 +487,13 @@ export const ScheduleList = observer(() => {
     <div>
       <PageHeader title="Inspection Schedules">
         {canManage(user) && (
-          <Button size="sm" onClick={() => setOpen(true)}>
+          <Button size="sm" variant="outline" onClick={() => setOpen(true)}>
             <Plus /> Schedule vehicles
           </Button>
         )}
+        <Button size="sm" onClick={() => navigate("/inspections/start")}>
+          <ClipboardCheck /> Start Inspection
+        </Button>
       </PageHeader>
       <div className="px-4 md:px-6">
         <Tabs value={tab} onValueChange={(v) => setParams(v === "all" ? {} : { tab: v }, { replace: true })}>
@@ -456,7 +514,7 @@ export const ScheduleList = observer(() => {
             rows={list.rows.map(scheduleRow)}
             loading={!list.settled}
             error={list.error}
-            onStart={(r) => navigate(`/inspections/start?vehicle=${encodeURIComponent(r.vehicleId ?? "")}&form=${encodeURIComponent(r.formId ?? "")}`)}
+            menu={scheduleMenu}
             emptyText={tab === "overdue" ? "No inspection is overdue." : "No inspection schedules here."}
           />
         </DataTable>
@@ -583,6 +641,29 @@ function appliesTo(f: InspectionForms) {
   return parts.length ? parts.join(" · ") : "All vehicles";
 }
 
+/**
+ * Fleetio's "…" on an inspection form, in its order, kept to what Fleeto has: Start Inspection,
+ * Make a Copy, Archive (or Restore). Print, Share Submission Link and View History aren't built.
+ */
+function formMenu(f: InspectionForms, may: boolean, navigate: (to: string) => void, setProblem: (p: string | null) => void): MenuItems {
+  return [
+    !f.archived_at && { label: "Start Inspection", icon: ClipboardCheck, to: `/inspections/start?form=${encodeURIComponent(f.id)}` },
+    may && {
+      label: "Make a Copy",
+      icon: Copy,
+      onSelect: async () => {
+        const out = await f.$run.copy_inspection_form.start({}).done;
+        if (!out.ok) return setProblem(out.error?.message ?? "The form could not be copied");
+        navigate(`/inspection-forms/${encodeURIComponent(fullId("inspection_form", (out.value as unknown as { form?: string } | null)?.form))}`);
+      },
+    },
+    may &&
+      (f.archived_at
+        ? { label: "Restore", icon: RotateCcw, separator: true, onSelect: async () => setProblem(msg(await f.restore_inspection_form(), "The form could not be restored")) }
+        : { label: "Archive", icon: Archive, separator: true, onSelect: async () => setProblem(msg(await f.archive_inspection_form(), "The form could not be archived")) }),
+  ];
+}
+
 export const FormList = observer(() => {
   const db = useDb();
   const user = useUser();
@@ -590,11 +671,12 @@ export const FormList = observer(() => {
   const [tab, setTab] = useState("active");
   const list = useServerList(db.inspection_forms.where({ is_archived: tab === "archived" }), { column: "title", direction: "asc" });
   const rows = list.rows;
+  const [problem, setProblem] = useState<string | null>(null);
   return (
     <div>
       <PageHeader title="Inspection Forms">
         <Button size="sm" variant="outline" onClick={() => navigate("/inspections/start")}>
-          <ClipboardCheck /> Start inspection
+          <ClipboardCheck /> Start Inspection
         </Button>
         {canManage(user) && (
           <Button
@@ -604,10 +686,11 @@ export const FormList = observer(() => {
               if (out.ok) navigate(`/inspection-forms/${encodeURIComponent(fullId("inspection_form", (out.value as { form?: string } | null)?.form))}`);
             }}
           >
-            <Plus /> Add inspection form
+            <Plus /> Add Inspection Form
           </Button>
         )}
       </PageHeader>
+      {problem && <ErrorNote message={problem} />}
       <div className="px-4 pb-3 md:px-6">
         <Tabs value={tab} onValueChange={setTab}>
           <TabsList>
@@ -633,6 +716,10 @@ export const FormList = observer(() => {
           loading={!list.settled}
           error={list.error}
           onOpen={(r) => navigate(`/inspection-forms/${encodeURIComponent(r.id)}`)}
+          menu={(r) => {
+            const f = rows.find((x) => x.id === r.id);
+            return f ? [{ label: "View", icon: Eye, to: `/inspection-forms/${encodeURIComponent(f.id)}` }, ...formMenu(f, canManage(user), navigate, setProblem)] : [];
+          }}
           emptyText={tab === "archived" ? "No archived forms." : "Easily customise forms, and schedule recurring inspections."}
         />
         </DataTable>
@@ -712,22 +799,7 @@ export const FormBuilder = observer(() => {
         <h1 className="text-xl font-semibold">
           {f.title} {f.archived_at && <Badge>Archived</Badge>}
         </h1>
-        {may && (
-          <div className="flex gap-2">
-            <Button size="sm" variant="outline" onClick={async () => { const out = await f.$run.copy_inspection_form.start({}).done; if (out.ok) navigate(`/inspection-forms/${encodeURIComponent(fullId("inspection_form", (out.value as unknown as { form?: string } | null)?.form))}`); }}>
-              <Copy /> Duplicate
-            </Button>
-            {f.archived_at ? (
-              <Button size="sm" variant="outline" onClick={() => void f.restore_inspection_form()}>
-                <RotateCcw /> Restore
-              </Button>
-            ) : (
-              <Button size="sm" variant="outline" onClick={() => void f.archive_inspection_form()}>
-                <Archive /> Archive
-              </Button>
-            )}
-          </div>
-        )}
+        <ActionMenu label={`More actions for ${f.title ?? "this form"}`} items={formMenu(f, may, navigate, setProblem)} />
       </div>
       {problem && <ErrorNote message={problem} />}
       <Card className="mb-4">
@@ -853,9 +925,12 @@ export const StartInspection = observer(() => {
   fits.sort((a, b) => (due(b.id)?.days_left != null ? 1 : 0) - (due(a.id)?.days_left != null ? 1 : 0) || (due(a.id)?.days_left ?? 99) - (due(b.id)?.days_left ?? 99));
   return (
     <div className="mx-auto max-w-lg p-4">
-      <h1 className="mb-3 text-xl font-semibold">Start inspection</h1>
+      <h1 className="mb-3 text-xl font-semibold">Start Inspection</h1>
       <Label htmlFor="si-vehicle">Vehicle</Label>
-      <select id="si-vehicle" value={vehicle} onChange={(e) => setParams({ vehicle: e.target.value }, { replace: true })} className="mb-4 h-12 w-full rounded-lg border border-border bg-card px-3 text-[15px]">
+      {formParam && !vehicle && (
+        <p className="mb-2 text-[13px] text-muted-foreground">Form: {forms.find((f) => f.id === formParam)?.title ?? "…"}. Pick the vehicle to start.</p>
+      )}
+      <select id="si-vehicle" value={vehicle} onChange={(e) => setParams(formParam ? { vehicle: e.target.value, form: formParam } : { vehicle: e.target.value }, { replace: true })} className="mb-4 h-12 w-full rounded-lg border border-border bg-card px-3 text-[15px]">
         <option value="">Pick a vehicle…</option>
         {vehicles.map((o) => (
           <option key={o.value} value={o.value}>
@@ -890,7 +965,7 @@ export const StartInspection = observer(() => {
 });
 
 /** Driver home: "Start inspection" and the inspections due today on my vehicles. */
-export const DueInspections = observer(({ vehicles }: { vehicles: string[] }) => {
+export const DueInspections = observer(({ vehicles, start = true }: { vehicles: string[]; /** false on Home, whose tile already starts one */ start?: boolean }) => {
   const db = useDb();
   const navigate = useNavigate();
   // The server picks the due schedules of these vehicles; nothing is filtered here.
@@ -899,9 +974,11 @@ export const DueInspections = observer(({ vehicles }: { vehicles: string[] }) =>
   ).items;
   return (
     <div className="mx-4 mb-4 grid gap-2 md:mx-6">
-      <Button size="lg" className="h-12 text-[15px]" onClick={() => navigate("/inspections/start")}>
-        <ClipboardCheck /> Start inspection
-      </Button>
+      {start && (
+        <Button size="lg" className="h-12 text-[15px]" onClick={() => navigate("/inspections/start")}>
+          <ClipboardCheck /> Start inspection
+        </Button>
+      )}
       {sch.map((s) => (
         <button
           key={s.id}

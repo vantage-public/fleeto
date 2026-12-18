@@ -4,6 +4,7 @@ import { cn } from "@/lib/utils";
 import { Table, TBody, TD, TH, THead, TR } from "./ui/table";
 import { Chips, Empty, ErrorNote, Loading } from "./fleet";
 import { SortTH } from "./DataTable";
+import { RowMenu, RowMenuCell, type MenuItems } from "./ui/menu";
 
 export interface VendorRow {
   id: string;
@@ -24,6 +25,7 @@ export function VendorTable({
   selected,
   onSelect,
   onOpen,
+  menu,
   emptyText = "No vendors match.",
 }: {
   rows: VendorRow[];
@@ -32,6 +34,8 @@ export function VendorTable({
   selected?: number;
   onSelect?: (index: number) => void;
   onOpen?: (row: VendorRow) => void;
+  /** The row's "…" menu (Fleetio: View, Edit, Merge, Archive). */
+  menu?: (row: VendorRow) => MenuItems;
   emptyText?: string;
 }) {
   if (error) return <ErrorNote message={error} />;
@@ -53,6 +57,7 @@ export function VendorTable({
               <TH>Website</TH>
               <SortTH column="contact_name">Contact Name</SortTH>
               <SortTH column="contact_email">Contact Email</SortTH>
+              {menu && <TH className="w-10"><span className="sr-only">Actions</span></TH>}
             </TR>
           </THead>
           <TBody>
@@ -93,6 +98,7 @@ export function VendorTable({
                 </TD>
                 <TD className="max-w-40 truncate">{r.contactName ?? "—"}</TD>
                 <TD className="max-w-48 truncate">{r.contactEmail ?? "—"}</TD>
+                {menu && <RowMenuCell items={menu(r)} label={`Actions for ${r.name ?? "vendor"}`} />}
               </TR>
             ))}
           </TBody>
@@ -100,11 +106,11 @@ export function VendorTable({
       </div>
       <ul className="divide-y divide-border md:hidden">
         {rows.map((r, i) => (
-          <li key={r.id}>
+          <li key={r.id} className="flex items-center">
             <button
               type="button"
               onClick={() => open(r, i)}
-              className={cn("w-full px-4 py-3 text-left", selected === i && "bg-brand/5")}
+              className={cn("min-w-0 flex-1 px-4 py-3 text-left", selected === i && "bg-brand/5")}
             >
               <div className="truncate font-medium text-brand">{r.name ?? "—"}</div>
               <div className="truncate text-xs text-muted-foreground">{r.address || "No address"}</div>
@@ -113,6 +119,11 @@ export function VendorTable({
                 {r.phone && <span>{r.phone}</span>}
               </div>
             </button>
+            {menu && (
+              <span className="pr-2">
+                <RowMenu items={menu(r)} label={`Actions for ${r.name ?? "vendor"}`} />
+              </span>
+            )}
           </li>
         ))}
       </ul>

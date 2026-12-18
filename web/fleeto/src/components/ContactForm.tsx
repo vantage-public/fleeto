@@ -63,6 +63,9 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
+/** The form's id: the page header's Save button submits it (`form={CONTACT_FORM}`). */
+export const CONTACT_FORM = "contact-form";
+
 export function ContactForm({
   initial,
   groups,
@@ -98,6 +101,7 @@ export function ContactForm({
 
   async function submit(e: FormEvent) {
     e.preventDefault();
+    if (busy) return;
     if (!v.first_name.trim()) return setError("Enter a first name");
     if (v.hourly_labor_rate.trim() && Number.isNaN(Number(v.hourly_labor_rate.replace(",", "."))))
       return setError("Enter the hourly labour rate as a number");
@@ -109,7 +113,7 @@ export function ContactForm({
   }
 
   return (
-    <form onSubmit={submit} className="grid max-w-3xl gap-4">
+    <form id={CONTACT_FORM} onSubmit={submit} className="grid max-w-3xl gap-4">
       <Section title="Basic Details">
         {text("first_name", "First Name *")}
         {text("middle_name", "Middle Name")}

@@ -44,6 +44,8 @@ export function AssignVehicleDialog({
   contact: fixedContact,
   onSubmit,
   trigger,
+  open: openProp,
+  onOpenChange,
 }: {
   vehicles: VehicleOption[];
   contacts: Option[];
@@ -51,8 +53,13 @@ export function AssignVehicleDialog({
   contact?: string;
   onSubmit: (input: AssignInput) => Promise<string | null>;
   trigger?: ReactNode;
+  /** Controlled from outside (a menu item opens it): no trigger button is drawn. */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
 }) {
-  const [open, setOpen] = useState(false);
+  const [ownOpen, setOwnOpen] = useState(false);
+  const open = openProp ?? ownOpen;
+  const setOpen = (o: boolean) => (onOpenChange ? onOpenChange(o) : setOwnOpen(o));
   const [vehicle, setVehicle] = useState(fixedVehicle ?? "");
   const [contact, setContact] = useState(fixedContact ?? "");
   const [start, setStart] = useState("");
@@ -99,13 +106,15 @@ export function AssignVehicleDialog({
   const select = "h-8 w-full rounded-md border border-border bg-card px-2 text-[13px]";
   return (
     <Dialog open={open} onOpenChange={(o) => (setOpen(o), setError(null))}>
-      <DialogTrigger asChild>
-        {trigger ?? (
-          <Button size="sm">
-            <UserPlus /> Add Assignment
-          </Button>
-        )}
-      </DialogTrigger>
+      {openProp === undefined && (
+        <DialogTrigger asChild>
+          {trigger ?? (
+            <Button size="sm">
+              <UserPlus /> Add Assignment
+            </Button>
+          )}
+        </DialogTrigger>
+      )}
       <DialogContent title="Add Vehicle Assignment" className="max-h-[90vh] max-w-lg overflow-y-auto">
         <form onSubmit={submit} className="grid gap-3">
           <Field id="as-vehicle" label="Assigned Vehicle *">

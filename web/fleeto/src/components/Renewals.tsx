@@ -11,6 +11,7 @@ import { Button } from "./ui/button";
 import { Input, Label } from "./ui/input";
 import { Table, TBody, TD, TH, THead, TR } from "./ui/table";
 import { SortTH } from "./DataTable";
+import { RowMenuCell, type MenuItems } from "./ui/menu";
 
 export function RenewalStatusChip({ status }: { status: string | null | undefined }) {
   const s = RENEWAL_STATUS[status ?? ""];
@@ -46,15 +47,18 @@ export function RenewalTable({
   error,
   onOpen,
   onRenew,
+  menu,
   showSubject = true,
   emptyText = "No renewals here.",
 }: {
+  /** The row's "…" menu (Fleetio: View, Edit, …); Renew is added after these when `onRenew` is given. */
+  menu?: (r: RenewalRow) => MenuItems;
   rows: RenewalRow[];
   subjectLabel: string;
   loading?: boolean;
   error?: string | null;
   onOpen?: (r: RenewalRow) => void;
-  /** shown for people who may renew */
+  /** "Renew" in the row's "…" menu, for people who may renew */
   onRenew?: (r: RenewalRow) => void;
   showSubject?: boolean;
   emptyText?: string;
@@ -62,6 +66,8 @@ export function RenewalTable({
   if (error) return <ErrorNote message={error} />;
   if (loading && rows.length === 0) return <Loading label="Loading renewals…" />;
   if (rows.length === 0) return <Empty>{emptyText}</Empty>;
+  const hasMenu = !!menu || !!onRenew;
+  const items = (r: RenewalRow): MenuItems => [...(menu?.(r) ?? []), onRenew && r.status !== "inactive" && { label: "Renew", icon: RefreshCw, onSelect: () => onRenew(r) }];
   return (
     <Table>
       <THead>
@@ -71,7 +77,7 @@ export function RenewalTable({
           <SortTH column="status">Status</SortTH>
           <SortTH column="next_due_date">Due date</SortTH>
           <SortTH column="last_renewed_on">Last renewed</SortTH>
-          {onRenew && <TH className="w-24" />}
+          {hasMenu && <TH className="w-10" aria-label="Actions" />}
         </TR>
       </THead>
       <TBody>
@@ -84,22 +90,7 @@ export function RenewalTable({
             </TD>
             <TD>{r.status === "inactive" ? <span className="text-muted-foreground">{date(r.due)}</span> : <DueDate due={r.due} daysLeft={r.daysLeft} />}</TD>
             <TD className="whitespace-nowrap">{r.lastRenewed ? date(r.lastRenewed) : "—"}</TD>
-            {onRenew && (
-              <TD>
-                {r.status !== "inactive" && (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onRenew(r);
-                    }}
-                  >
-                    <RefreshCw /> Renew
-                  </Button>
-                )}
-              </TD>
-            )}
+            {hasMenu && <RowMenuCell items={items(r)} label={`Actions for ${r.type ?? "renewal"}${r.subject ? ` of ${r.subject}` : ""}`} />}
           </TR>
         ))}
       </TBody>
@@ -211,6 +202,9 @@ export interface TypeOption extends Option {
   intervalMonths: number | null;
 }
 
+/** The renewal form's id, for the page header's Save button. */
+export const RENEWAL_FORM = "renewal-form";
+
 /** Add / edit a renewal. Types the subject already has are greyed out with Fleetio's reason. */
 export function RenewalForm({
   initial,
@@ -243,12 +237,13 @@ export function RenewalForm({
   const subjectName = subjects.find((s) => s.value === v.subject)?.label ?? "";
   async function submit(e: FormEvent) {
     e.preventDefault();
+    if (busy) return;
     setBusy(true);
     setError(await onSubmit(v));
     setBusy(false);
   }
   return (
-    <form className="grid max-w-2xl gap-3" onSubmit={(e) => void submit(e)}>
+    <form id={RENEWAL_FORM} className="grid max-w-2xl gap-3" onSubmit={(e) => void submit(e)}>
       <div className="grid gap-1">
         <Label htmlFor="rf-subject">{subjectLabel} *</Label>
         <select id="rf-subject" disabled={editing} value={v.subject} onChange={(e) => setV({ ...v, subject: e.target.value })} className="h-9 rounded-md border border-border bg-card px-2">
@@ -314,7 +309,7 @@ export function RenewalForm({
           Cancel
         </Button>
         <Button type="submit" disabled={busy}>
-          {busy ? "Saving…" : "Save"}
+          {busy ? "Saving…" : "Save renewal reminder"}
         </Button>
       </div>
     </form>

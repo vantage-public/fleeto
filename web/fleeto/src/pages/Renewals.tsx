@@ -6,14 +6,15 @@ import { useMemo, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { observer, useCollection, useCount, useRecord } from "@vantage-ui/client/react";
 import { DataTable, useServerList } from "@/components/DataTable";
-import { ArrowLeft, Pencil, Plus, RefreshCw } from "lucide-react";
+import { ArrowLeft, Eye, Pencil, Plus, RefreshCw } from "lucide-react";
 import { canManage, useUser } from "@/auth";
 import { renewalRow, timelineItem, useDb } from "@/data";
 import { date } from "@/lib/format";
 import { fullId } from "@/lib/fuel";
 import { daysLeftText } from "@/lib/inspection";
 import { ErrorNote, Loading, PageHeader, QuickFilter } from "@/components/fleet";
-import { RenewForm, RenewalForm, RenewalStatusChip, RenewalTable, type RenewalRow, type RenewalValues, type TypeOption } from "@/components/Renewals";
+import { RENEWAL_FORM, RenewForm, RenewalForm, RenewalStatusChip, RenewalTable, type RenewalRow, type RenewalValues, type TypeOption } from "@/components/Renewals";
+import { HeaderSave } from "@/components/Service";
 import { Timeline } from "@/components/Timeline";
 import type { Renewals } from "@/vantage.gen";
 import { Badge, Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -95,6 +96,10 @@ const RenewalRows = observer(({ kind, where, showSubject = true, emptyText }: { 
           error={list.error}
           onOpen={(r) => navigate(`/renewals/${encodeURIComponent(r.id)}`)}
           onRenew={canManage(user) ? setRenewing : undefined}
+          menu={(r) => [
+            { label: "View", icon: Eye, to: `/renewals/${encodeURIComponent(r.id)}` },
+            canManage(user) && { label: "Edit", icon: Pencil, to: `${ROUTE[kind]}/${encodeURIComponent(r.id)}/edit` },
+          ]}
           emptyText={emptyText}
         />
       </DataTable>
@@ -226,15 +231,16 @@ export const RenewalPage = observer(() => {
           </div>
         </div>
         {canManage(user) && (
-          <div className="flex gap-2">
+          // Fleetio: "…" · Edit; Renew (ours) is the primary, rightmost
+          <div className="flex items-center gap-2">
+            <Button size="sm" variant="outline" onClick={() => navigate(`${ROUTE[kind]}/${encodeURIComponent(id)}/edit`)}>
+              <Pencil /> Edit
+            </Button>
             {r.active !== false && (
               <Button size="sm" onClick={() => setRenewing(true)}>
                 <RefreshCw /> Renew
               </Button>
             )}
-            <Button size="sm" variant="outline" onClick={() => navigate(`${ROUTE[kind]}/${encodeURIComponent(id)}/edit`)}>
-              <Pencil /> Edit
-            </Button>
           </div>
         )}
       </div>
@@ -311,7 +317,13 @@ const RenewalEditor = observer(({ kind, id, r }: { kind: Kind; id?: string; r?: 
     : { subject: params.get(kind) ?? "", renewal_type: "", next_due_date: "", due_soon: "3", due_soon_unit: "weeks", notify: true, active: true };
   return (
     <div>
-      <PageHeader title={r ? `Edit ${kind} renewal: ${r.subject_name} - ${r["renewal_type.name"]}` : `Add ${kind} renewal reminder`} />
+      <PageHeader title={r ? `Edit ${kind === "vehicle" ? "Vehicle" : "Contact"} Renewal Reminder: ${r.subject_name} - ${r["renewal_type.name"]}` : `New ${kind === "vehicle" ? "Vehicle" : "Contact"} Renewal Reminder`}>
+        <HeaderSave
+          form={RENEWAL_FORM}
+          label="Save renewal reminder"
+          onCancel={() => navigate(id ? `/renewals/${encodeURIComponent(id)}` : params.get(kind) ? `/${kind === "vehicle" ? "vehicles" : "contacts"}/${encodeURIComponent(params.get(kind)!)}` : ROUTE[kind])}
+        />
+      </PageHeader>
       <div className="px-4 pb-6 md:px-6">
         <RenewalForm
           initial={initial}

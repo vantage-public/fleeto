@@ -6,16 +6,20 @@ import { useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { observer, useAction, useCollection, useRecord } from "@vantage-ui/client/react";
 import { DataTable, useServerList } from "@/components/DataTable";
-import { ArrowLeft, Pencil, Plus, Printer, Search, Trash2 } from "lucide-react";
+import { ArrowLeft, Eye, Pencil, Plus, Printer, Search, Trash2 } from "lucide-react";
 import { canManage, canService, useUser } from "@/auth";
 import { timelineItem, useDb, workOrderRow } from "@/data";
 import { dateTime, duration, fromLocalInput, meter, toLocalInput } from "@/lib/format";
 import { fullId } from "@/lib/fuel";
 import type { WorkOrders } from "@/vantage.gen";
-import { ErrorNote, Loading, PageHeader, QuickFilter } from "@/components/fleet";
+import { ConfirmDialog, ErrorNote, Loading, PageHeader, QuickFilter } from "@/components/fleet";
 import {
   CompleteForm,
   CostSummary,
+  HeaderSave,
+  WORK_ORDER_FORM,
+  usePrintOnOpen,
+  type WorkOrderRow,
   LineItems,
   PriorityChip,
   WorkOrderForm,
@@ -33,6 +37,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { ActionMenu, DropdownButton } from "@/components/ui/menu";
 import { useVehicleOptions } from "./Fuel";
 import { usePartPicks, useStockPicks } from "./PurchaseOrders";
 import { AttachmentsPanel } from "@/components/AttachmentsPanel";
@@ -72,9 +77,23 @@ export const WorkOrderList = observer(({ mine = false }: { mine?: boolean }) => 
   const groups = useCollection(db.vehicle_groups.all).items;
   const people = useCollection(db.contacts.where({ is_archived: false }).sort("first_name", "asc")).items;
   const vendors = useCollection(db.vendors.where({ is_service: true, is_archived: false }).sort("name", "asc")).items;
+  const [deleting, setDeleting] = useState<WorkOrders | null>(null);
+  const path = (id: string) => `/work-orders/${encodeURIComponent(id)}`;
+  // Fleetio's row "…": View, Edit, Print, Make a Copy, Delete (Make a Copy isn't built)
+  const menu = (r: WorkOrderRow) => {
+    const m = list.rows.find((x) => x.id === r.id);
+    const open = !m?.is_completed;
+    return [
+      { label: "View", icon: Eye, to: path(r.id) },
+      open && canService(user) && { label: "Edit", icon: Pencil, to: `${path(r.id)}/edit` },
+      { label: "Print", icon: Printer, to: `${path(r.id)}?print=1` },
+      open && canManage(user) && m?.$actions.includes("delete_work_order") && { label: "Delete", icon: Trash2, danger: true, separator: true, onSelect: () => setDeleting(m) },
+    ];
+  };
 
   return (
     <div>
+      <DeleteWorkOrderDialog w={deleting} onClose={() => setDeleting(null)} />
       <PageHeader title={assignee === "me" ? "My Work Orders" : "Work Orders"}>
         {canService(user) && (
           <Button size="sm" onClick={() => navigate("/work-orders/new")}>
@@ -137,6 +156,7 @@ export const WorkOrderList = observer(({ mine = false }: { mine?: boolean }) => 
             error={list.error}
             onOpen={(r) => navigate(`/work-orders/${encodeURIComponent(r.id)}`)}
             emptyText="No work orders match these filters."
+            menu={menu}
           />
         </DataTable>
       </div>
@@ -187,7 +207,7 @@ export function useLines(woId: string): { lines: LineView[]; loading: boolean } 
   };
 }
 
-/** The status button: a menu of the statuses; a completed one opens the completion dialog. */
+/** Fleetio's "Status ▾": a menu of the statuses; a completed one opens the completion dialog. */
 const StatusMenu = observer(({ w }: { w: WorkOrders }) => {
   const db = useDb();
   const statuses = [...useCollection(db.work_order_statuses.all).items].sort((a, b) => (a.position ?? 0) - (b.position ?? 0));
@@ -197,26 +217,22 @@ const StatusMenu = observer(({ w }: { w: WorkOrders }) => {
   if (w.is_completed) return <WorkOrderStatusChip name={w["status.name"]} color={w["status.color"]} />;
   return (
     <>
-      <select
-        aria-label="Status"
-        value={w.status.id ?? ""}
+      <DropdownButton
+        label={w["status.name"] ?? "Status"}
+        variant="outline"
+        size="sm"
         disabled={change.pending}
-        onChange={async (e) => {
-          const s = statuses.find((x) => x.id === e.target.value);
-          if (!s) return;
-          if (s.is_completed) return setCompleting(s.id);
-          setError(null);
-          const r = await change.run(s.id);
-          if (!r.ok) setError(r.error?.message ?? "The status could not change");
-        }}
-        className="h-8 rounded-md border border-border bg-card px-2 text-[13px] font-medium"
-      >
-        {statuses.map((s) => (
-          <option key={s.id} value={s.id}>
-            {s.name}
-          </option>
-        ))}
-      </select>
+        items={statuses.map((s) => ({
+          label: s.name ?? s.id,
+          disabled: s.id === w.status.id,
+          onSelect: async () => {
+            if (s.is_completed) return setCompleting(s.id);
+            setError(null);
+            const r = await change.run(s.id);
+            if (!r.ok) setError(r.error?.message ?? "The status could not change");
+          },
+        }))}
+      />
       {error && <span className="text-xs text-red-700">{error}</span>}
       <Dialog open={!!completing} onOpenChange={(o) => !o && setCompleting(null)}>
         <DialogContent title={`Complete work order #${w.number}`}>
@@ -241,6 +257,26 @@ const StatusMenu = observer(({ w }: { w: WorkOrders }) => {
     </>
   );
 });
+
+/** "Delete work order #N with its lines?" in red, from the page's "…" or a list row's "…". */
+function DeleteWorkOrderDialog({ w, onClose, onDeleted }: { w: WorkOrders | null; onClose: () => void; onDeleted?: () => void }) {
+  return (
+    <ConfirmDialog
+      open={!!w}
+      title={`Delete work order #${w?.number ?? ""} with its lines?`}
+      confirmLabel="Delete work order"
+      onClose={onClose}
+      onConfirm={async () => {
+        if (!w) return null;
+        const out = await w.delete_work_order();
+        if (!out.ok) return out.error?.message ?? "The work order could not be deleted";
+        onClose();
+        onDeleted?.();
+        return null;
+      }}
+    />
+  );
+}
 
 const ResolvedIssues = observer(({ id }: { id: string }) => {
   const db = useDb();
@@ -278,8 +314,8 @@ export const WorkOrderPage = observer(() => {
   const comments = useCollection(db.comments.where({ work_order: id }).sort("created_at", "desc"));
   const { lines, loading } = useLines(id);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const del = useAction(() => rec.value!.delete_work_order());
   const w = rec.value;
+  usePrintOnOpen(!!w && !loading);
   if (rec.status === "error") return <ErrorNote message={rec.error ?? "This work order can't be opened"} />;
   if (rec.status === "missing") return <ErrorNote message="This work order doesn't exist (any more)." />;
   if (!w) return <Loading label="Loading work order…" />;
@@ -306,37 +342,23 @@ export const WorkOrderPage = observer(() => {
             <PriorityChip value={w.repair_priority} />
           </div>
         </div>
+        {/* Fleetio's header, left to right: "…" (Print, Make a Copy, Delete) · Status ▾ · Edit */}
         <div className="flex flex-wrap items-center gap-2 print:hidden">
+          <ActionMenu
+            items={[
+              { label: "Print", icon: Printer, onSelect: () => window.print() },
+              open && canManage(user) && w.$actions.includes("delete_work_order") && { label: "Delete", icon: Trash2, danger: true, separator: true, onSelect: () => setConfirmDelete(true) },
+            ]}
+          />
           {canService(user) && <StatusMenu w={w} />}
           {open && canService(user) && (
             <Button size="sm" variant="outline" onClick={() => navigate(`/work-orders/${encodeURIComponent(id)}/edit`)}>
               <Pencil /> Edit
             </Button>
           )}
-          <Button size="sm" variant="outline" onClick={() => window.print()}>
-            <Printer /> Print
-          </Button>
-          {open && canManage(user) && w.$actions.includes("delete_work_order") && (
-            <Button size="sm" variant="ghost" onClick={() => setConfirmDelete(true)}>
-              <Trash2 /> Delete
-            </Button>
-          )}
         </div>
       </div>
-      {confirmDelete && (
-        <div className="mb-4 grid max-w-md gap-2 rounded-md border border-border bg-card p-3">
-          <div className="font-medium">Delete work order #{w.number} with its lines?</div>
-          {del.error && <p className="text-xs text-red-700">{del.error.message}</p>}
-          <div className="flex justify-end gap-2">
-            <Button size="sm" variant="ghost" onClick={() => setConfirmDelete(false)}>
-              Cancel
-            </Button>
-            <Button size="sm" variant="danger" disabled={del.pending} onClick={async () => (await del.run()).ok && navigate("/work-orders")}>
-              Delete work order
-            </Button>
-          </div>
-        </div>
-      )}
+      <DeleteWorkOrderDialog w={confirmDelete ? w : null} onClose={() => setConfirmDelete(false)} onDeleted={() => navigate("/work-orders")} />
       <div className="grid gap-4 lg:grid-cols-[1fr_22rem] print:block">
         <div className="grid content-start gap-4">
           <Card>
@@ -486,6 +508,7 @@ const Editor = observer(({ id, initial, extraIssues = [] }: { id?: string; initi
 
 const EditWorkOrder = observer(({ id }: { id: string }) => {
   const db = useDb();
+  const navigate = useNavigate();
   const rec = useRecord(useMemo(() => db.work_orders.ref(id), [db, id]));
   const lines = useCollection(db.work_order_lines.where({ work_order: id }).sort("position", "asc"));
   const items = useCollection(db.work_order_items.where({ work_order: id }));
@@ -531,7 +554,9 @@ const EditWorkOrder = observer(({ id }: { id: string }) => {
   };
   return (
     <div>
-      <PageHeader title={`Edit work order #${w.number}`} />
+      <PageHeader title={`Edit Work Order #${w.number}`}>
+        <HeaderSave form={WORK_ORDER_FORM} label="Save work order" onCancel={() => navigate(`/work-orders/${encodeURIComponent(id)}`)} />
+      </PageHeader>
       <div className="px-4 pb-6 md:px-6">
         <Editor id={id} initial={initial} extraIssues={links.items.map((l) => ({ value: l.issue.id ?? "", label: `#${l["issue.number"]} ${l["issue.summary"] ?? ""}` }))} />
       </div>
@@ -542,6 +567,7 @@ const EditWorkOrder = observer(({ id }: { id: string }) => {
 export function WorkOrderEdit() {
   const { id } = useParams();
   const [params] = useSearchParams();
+  const navigate = useNavigate();
   if (id) return <EditWorkOrder id={id} />;
   const start = emptyWorkOrder(params.get("vehicle") ?? "");
   const issue = params.get("issue");
@@ -550,7 +576,9 @@ export function WorkOrderEdit() {
   if (task) start.lines = [{ service_task: task, description: "", service_reminder: params.get("reminder") ?? "", items: [] }];
   return (
     <div>
-      <PageHeader title="New work order" />
+      <PageHeader title="New Work Order">
+        <HeaderSave form={WORK_ORDER_FORM} label="Save work order" onCancel={() => navigate(params.get("vehicle") ? `/vehicles/${encodeURIComponent(params.get("vehicle")!)}` : "/work-orders")} />
+      </PageHeader>
       <div className="px-4 pb-6 md:px-6">
         <Editor initial={start} />
       </div>

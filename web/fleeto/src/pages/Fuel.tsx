@@ -3,18 +3,19 @@
 // delete_fuel_entry, add_comment; the server checks every role.
 import { useMemo, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
-import { observer, useAction, useCollection, useRecord } from "@vantage-ui/client/react";
+import { observer, useCollection, useRecord } from "@vantage-ui/client/react";
 import { DataTable, sumNote, useServerList } from "@/components/DataTable";
-import { ArrowLeft, Pencil, Plus, Trash2 } from "lucide-react";
-import { canLogFuel, canManage, useUser } from "@/auth";
+import { ArrowLeft, Eye, Pencil, Plus, Trash2 } from "lucide-react";
+import { canLogFuel, canManage, useUser, type User } from "@/auth";
+import { ActionMenu, type MenuItems } from "@/components/ui/menu";
 import { fuelRow, timelineItem, useDb, vehicleOption } from "@/data";
 import { dateTime, meter, toLocalInput } from "@/lib/format";
 import { costPer, economy, eur2, eur3, fullId, litres, offAverage, vendorLabel } from "@/lib/fuel";
 import { cn } from "@/lib/utils";
 import type { FuelEntries } from "@/vantage.gen";
-import { ErrorNote, Loading, PageHeader, QuickFilter } from "@/components/fleet";
+import { ConfirmDialog, ErrorNote, Loading, PageHeader, QuickFilter } from "@/components/fleet";
 import { FuelTable, fuelTotals } from "@/components/FuelTable";
-import { FuelEntryForm, emptyFuel, fuelArgs, type FuelValues, type VehicleOption } from "@/components/FuelEntryForm";
+import { FUEL_FORM, FuelEntryForm, emptyFuel, fuelArgs, type FuelValues, type VehicleOption } from "@/components/FuelEntryForm";
 import { Timeline } from "@/components/Timeline";
 import { AttachmentsPanel } from "@/components/AttachmentsPanel";
 import { Button } from "@/components/ui/button";
@@ -75,6 +76,7 @@ export const FuelList = observer(() => {
   const groups = useCollection(db.vehicle_groups.all).items;
   const vendors = useCollection(db.vendors.where({ is_fuel: true }).sort("name", "asc")).items;
   const types = useCollection(db.fuel_types.all).items;
+  const fuelMenu = useFuelMenu();
 
   return (
     <div>
@@ -131,8 +133,9 @@ export const FuelList = observer(() => {
       </div>
       <div className="border-y border-border bg-card md:mx-6 md:rounded-lg md:border">
         <DataTable list={list} noun="fuel entries" onOpen={(f) => navigate(`/fuel/${encodeURIComponent(f.id)}`)}>
-          <FuelTable rows={rows} loading={!list.settled} error={list.error} onOpen={(r) => navigate(`/fuel/${encodeURIComponent(r.id)}`)} />
+          <FuelTable rows={rows} loading={!list.settled} error={list.error} onOpen={(r) => navigate(`/fuel/${encodeURIComponent(r.id)}`)} menu={(r) => fuelMenu.menu(list.rows.find((f) => f.id === r.id))} />
         </DataTable>
+        {fuelMenu.dialog}
       </div>
     </div>
   );
@@ -148,27 +151,51 @@ function Figure({ label, value, sub, warn }: { label: string; value: string; sub
   );
 }
 
-const DeleteFuel = observer(({ f, onDone }: { f: FuelEntries; onDone: () => void }) => {
-  const del = useAction(() => f.delete_fuel_entry());
-  const [confirm, setConfirm] = useState(false);
-  if (!f.$actions.includes("delete_fuel_entry")) return null;
-  return confirm ? (
-    <span className="inline-flex flex-wrap items-center gap-2">
-      <span className="text-xs text-muted-foreground">Delete the fuel entry of {dateTime(f.date)} on {f["vehicle.name"] ?? "this vehicle"}? Its meter reading goes too.</span>
-      <Button size="sm" variant="danger" disabled={del.pending} onClick={() => void del.run().then((r) => r.ok && onDone())}>
-        Delete entry
-      </Button>
-      <Button size="sm" variant="ghost" onClick={() => setConfirm(false)}>
-        Cancel
-      </Button>
-      {del.error && <span className="text-xs text-red-700">{del.error.message}</span>}
-    </span>
-  ) : (
-    <Button size="sm" variant="outline" onClick={() => setConfirm(true)}>
-      <Trash2 /> Delete
-    </Button>
+/** Who may edit a fuel entry: the office, or the driver who logged it, within a day. */
+export function mayEditFuel(user: User | null, f: FuelEntries): boolean {
+  return (
+    canManage(user) ||
+    (user?.role === "driver" && f.recorded_by.id === user.contact && f.created_at != null && Date.now() - new Date(f.created_at).getTime() < 86400000)
   );
-});
+}
+const mayDeleteFuel = (user: User | null, f: FuelEntries) => canManage(user) && f.$actions.includes("delete_fuel_entry");
+
+/**
+ * Fleetio's fuel row "…" (View, Edit, Delete) and its delete confirmation, for the Fuel History
+ * list and the vehicle's Fuel History tab. `menu` takes the row's model.
+ */
+export function useFuelMenu(onDeleted?: () => void) {
+  const user = useUser();
+  const [del, setDel] = useState<FuelEntries | null>(null);
+  const path = (f: FuelEntries) => `/fuel/${encodeURIComponent(f.id)}`;
+  const menu = (f: FuelEntries | undefined): MenuItems =>
+    !f
+      ? []
+      : [
+          { label: "View", icon: Eye, to: path(f) },
+          mayEditFuel(user, f) && { label: "Edit", icon: Pencil, to: `${path(f)}/edit` },
+          mayDeleteFuel(user, f) && { label: "Delete", icon: Trash2, danger: true, separator: true, onSelect: () => setDel(f) },
+        ];
+  const dialog = (
+    <ConfirmDialog
+      open={!!del}
+      title={`Delete the fuel entry of ${dateTime(del?.date)}?`}
+      confirmLabel="Delete fuel entry"
+      onClose={() => setDel(null)}
+      onConfirm={async () => {
+        if (!del) return null;
+        const r = await del.delete_fuel_entry();
+        if (!r.ok) return r.error.message;
+        setDel(null);
+        onDeleted?.();
+        return null;
+      }}
+    >
+      The entry on {del?.["vehicle.name"] ?? "this vehicle"} and its meter reading are removed.
+    </ConfirmDialog>
+  );
+  return { menu, dialog };
+}
 
 export const FuelEntryPage = observer(() => {
   const { id = "" } = useParams();
@@ -180,14 +207,13 @@ export const FuelEntryPage = observer(() => {
   // the vehicle's averages, for "vs. vehicle average" (a missing id just reads nothing)
   const vehicle = useRecord(useMemo(() => db.vehicles.ref(f?.vehicle.id ?? "vehicle:none"), [db, f?.vehicle.id])).value;
   const comments = useCollection(db.comments.where({ fuel_entry: id }).sort("created_at", "desc"));
+  const [deleting, setDeleting] = useState(false);
   if (rec.status === "error") return <ErrorNote message={rec.error ?? "This fuel entry can't be opened"} />;
   if (rec.status === "missing") return <ErrorNote message="This fuel entry doesn't exist (any more)." />;
   if (!f) return <Loading label="Loading fuel entry…" />;
   const unit = f["vehicle.meter_unit"];
   const avg = vehicle?.avg_economy ?? null;
-  const mayEdit =
-    canManage(user) ||
-    (user?.role === "driver" && f.recorded_by.id === user.contact && f.created_at != null && Date.now() - new Date(f.created_at).getTime() < 86400000);
+  const mayEdit = mayEditFuel(user, f);
   return (
     <div className="p-4 md:p-6">
       <Link to="/fuel" className="mb-3 inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
@@ -203,14 +229,29 @@ export const FuelEntryPage = observer(() => {
             {f.is_personal && <Badge>Personal</Badge>}
           </div>
         </div>
+        {/* Fleetio: "…" (View Record History, Delete) · Edit */}
         <div className="flex flex-wrap gap-2">
+          <ActionMenu items={[mayDeleteFuel(user, f) && { label: "Delete", icon: Trash2, danger: true, onSelect: () => setDeleting(true) }]} />
           {mayEdit && (
-            <Button size="sm" variant="outline" onClick={() => navigate(`/fuel/${encodeURIComponent(id)}/edit`)}>
+            <Button size="sm" variant="outline" className="max-md:h-11" onClick={() => navigate(`/fuel/${encodeURIComponent(id)}/edit`)}>
               <Pencil /> Edit
             </Button>
           )}
-          {canManage(user) && <DeleteFuel f={f} onDone={() => navigate("/fuel")} />}
         </div>
+        <ConfirmDialog
+          open={deleting}
+          title={`Delete the fuel entry of ${dateTime(f.date)}?`}
+          confirmLabel="Delete fuel entry"
+          onClose={() => setDeleting(false)}
+          onConfirm={async () => {
+            const r = await f.delete_fuel_entry();
+            if (!r.ok) return r.error.message;
+            navigate("/fuel");
+            return null;
+          }}
+        >
+          The entry on {f["vehicle.name"] ?? "this vehicle"} and its meter reading are removed.
+        </ConfirmDialog>
       </div>
       <div className="grid gap-4 lg:grid-cols-[1fr_22rem]">
         <div className="grid content-start gap-4">
@@ -344,7 +385,9 @@ const EditFuel = observer(({ id }: { id: string }) => {
   if (!rec.value) return <Loading label="Loading fuel entry…" />;
   return (
     <div>
-      <PageHeader title="Edit fuel entry" />
+      <PageHeader title="Edit Fuel Entry">
+        <FormHeaderButtons cancel={`/fuel/${encodeURIComponent(id)}`} />
+      </PageHeader>
       <div className="px-4 pb-6 md:px-6">
         <FuelEditor id={id} initial={valuesOf(rec.value)} />
       </div>
@@ -352,13 +395,32 @@ const EditFuel = observer(({ id }: { id: string }) => {
   );
 });
 
+// Fleetio's form header: Cancel · Save Fuel Entry at the top right (the form keeps its own copy
+// at the bottom).
+function FormHeaderButtons({ cancel }: { cancel: string }) {
+  const navigate = useNavigate();
+  return (
+    <>
+      <Button type="button" variant="outline" className="max-md:h-11" onClick={() => navigate(cancel)}>
+        Cancel
+      </Button>
+      <Button type="submit" form={FUEL_FORM} className="max-md:h-11">
+        Save Fuel Entry
+      </Button>
+    </>
+  );
+}
+
 export function FuelEntryEdit() {
   const { id } = useParams();
   const [params] = useSearchParams();
   if (id) return <EditFuel id={id} />;
+  const vehicle = params.get("vehicle") ?? "";
   return (
     <div>
-      <PageHeader title="New fuel entry" />
+      <PageHeader title="New Fuel Entry">
+        <FormHeaderButtons cancel={vehicle ? `/vehicles/${encodeURIComponent(vehicle)}` : "/fuel"} />
+      </PageHeader>
       <div className="px-4 pb-6 md:px-6">
         <FuelEditor initial={emptyFuel(params.get("vehicle") ?? "")} />
       </div>

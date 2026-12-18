@@ -6,6 +6,10 @@ import { completeAmounts, economy, fullId, offAverage, seriesDates } from "@/lib
 import { FuelTable, fuelTotals, type FuelRow } from "@/components/FuelTable";
 import { IssueTable } from "@/components/Issues";
 import { Timeline } from "@/components/Timeline";
+import { issueMenus } from "@/pages/Issues";
+import type { User } from "@/auth";
+
+const as = (role: User["role"]) => ({ role, name: role, email: `${role}@x`, contact: "" }) as unknown as User;
 
 const row = (over: Partial<FuelRow> = {}): FuelRow => ({
   id: "f1", vehicleId: "vehicle:v", vehicleName: "VAN-01", unit: "km", date: "2026-11-08T08:00:00Z", vendorName: null,
@@ -54,6 +58,42 @@ describe("chunk 05", () => {
     );
     expect(screen.getAllByText("Overdue")[0]).toBeInTheDocument();
     expect(screen.getByText("#30")).toBeInTheDocument();
+  });
+
+  it("issue menus follow Fleetio's order and the role", () => {
+    const all = ["resolve_issue", "close_issue", "delete_issue"];
+    const issue = { id: "issue:1", number: 30, vehicleId: "vehicle:v", open: true, mayEdit: true };
+    const labels = (items: ReturnType<typeof issueMenus>["row"]) => items.filter((i): i is Exclude<typeof i, false | null | undefined> => !!i).map((i) => i.label);
+    const admin = issueMenus(issue, as("admin"), all, () => undefined);
+    expect(labels(admin.row)).toEqual(["View", "Edit", "Add to Service Entry", "Draft Work Order", "Resolve with Note", "Check Service History", "Close", "Delete"]);
+    expect(labels(admin.resolve)).toEqual(["Add to Service Entry", "Draft Work Order", "Resolve with Note"]);
+    expect(labels(admin.more)).toEqual(["Close", "Delete"]);
+    // technicians resolve and close but don't delete
+    expect(labels(issueMenus(issue, as("technician"), all, () => undefined).more)).toEqual(["Close"]);
+    // a driver who didn't report it only views it
+    expect(labels(issueMenus({ ...issue, mayEdit: false }, as("driver"), all, () => undefined).row)).toEqual(["View"]);
+    // a resolved issue reopens; the server no longer offers resolve
+    const done = issueMenus({ ...issue, open: false, mayEdit: false }, as("manager"), ["reopen_issue", "close_issue"], () => undefined);
+    expect(labels(done.resolve)).toEqual([]);
+    expect(labels(done.more)).toEqual(["Close", "Reopen"]);
+  });
+
+  it("issue rows carry one … menu each", () => {
+    globalThis.ResizeObserver ??= class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    } as unknown as typeof ResizeObserver;
+    render(
+      <MemoryRouter>
+        <IssueTable
+          rows={[{ id: "issue:1", number: 30, priorityName: null, priorityColor: null, vehicleId: null, vehicleName: "VAN-01", unit: "km", summary: "Wipers", status: "open", origin: "manual", reportedAt: null, reportedBy: null, assigned: null, dueDate: null, dueMeter: null, overdue: false, labels: null }]}
+          menu={() => [{ label: "View", to: "/issues/issue:1" }]}
+        />
+      </MemoryRouter>,
+    );
+    // phone card and table row each have one; the table's is the row-menu trigger the keys open
+    expect(screen.getAllByRole("button", { name: "Actions for issue #30" }).length).toBe(2);
   });
 
   it("timeline shows events and comments", () => {

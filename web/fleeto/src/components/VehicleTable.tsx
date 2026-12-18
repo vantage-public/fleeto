@@ -5,6 +5,7 @@ import { meter, vehicleLine } from "@/lib/format";
 import { Table, TBody, TD, TH, THead, TR } from "./ui/table";
 import { Empty, ErrorNote, Loading, StatusDot, VehicleMark } from "./fleet";
 import { SortTH } from "./DataTable";
+import { RowMenu, RowMenuCell, type MenuItems } from "./ui/menu";
 
 export interface VehicleRow {
   id: string;
@@ -35,6 +36,8 @@ export function VehicleTable({
   selected,
   onSelect,
   onOpen,
+  menu,
+  onAssign,
   emptyText = "No vehicles match.",
 }: {
   rows: VehicleRow[];
@@ -43,8 +46,27 @@ export function VehicleTable({
   selected?: number;
   onSelect?: (index: number) => void;
   onOpen?: (row: VehicleRow) => void;
+  /** Fleetio's row "…" items for a vehicle (View, …). */
+  menu?: (row: VehicleRow) => MenuItems;
+  /** Fleetio's "Unassigned" operator cell is a button that opens Add Vehicle Assignment. */
+  onAssign?: (row: VehicleRow) => void;
   emptyText?: string;
 }) {
+  const unassigned = (r: VehicleRow) =>
+    onAssign && !r.archived ? (
+      <button
+        type="button"
+        className="text-brand hover:underline"
+        onClick={(e) => {
+          e.stopPropagation();
+          onAssign(r);
+        }}
+      >
+        Unassigned
+      </button>
+    ) : (
+      <span className="text-muted-foreground">Unassigned</span>
+    );
   if (error) return <ErrorNote message={error} />;
   if (loading && rows.length === 0) return <Loading label="Loading vehicles…" />;
   if (rows.length === 0) return <Empty>{emptyText}</Empty>;
@@ -62,6 +84,7 @@ export function VehicleTable({
               <SortTH column="group.path">Group</SortTH>
               <SortTH column="current_operator_name">Operator</SortTH>
               <SortTH column="current_meter" className="text-right">Current meter</SortTH>
+              {menu && <TH />}
             </TR>
           </THead>
           <TBody>
@@ -98,8 +121,9 @@ export function VehicleTable({
                 <TD className="max-w-48 truncate" title={r.groupPath ?? undefined}>
                   {r.groupPath ?? "—"}
                 </TD>
-                <TD className="max-w-40 truncate">{r.operator || <span className="text-muted-foreground">Unassigned</span>}</TD>
+                <TD className="max-w-40 truncate">{r.operator || unassigned(r)}</TD>
                 <TD className="text-right whitespace-nowrap tabular-nums">{meter(r.meter, r.meterUnit)}</TD>
+                {menu && <RowMenuCell items={menu(r)} label={`Actions for ${r.name ?? "vehicle"}`} />}
               </TR>
             ))}
           </TBody>
@@ -108,14 +132,14 @@ export function VehicleTable({
 
       <ul className="divide-y divide-border md:hidden">
         {rows.map((r, i) => (
-          <li key={r.id}>
+          <li key={r.id} className="flex items-start">
             <button
               type="button"
               onClick={() => {
                 onSelect?.(i);
                 onOpen?.(r);
               }}
-              className={cn("flex w-full items-start gap-3 px-4 py-3 text-left", selected === i && "bg-brand/5")}
+              className={cn("flex min-w-0 flex-1 items-start gap-3 px-4 py-3 text-left", selected === i && "bg-brand/5")}
             >
               <VehicleMark name={r.name} photo={r.photo} />
               <div className="min-w-0 flex-1">
@@ -132,6 +156,11 @@ export function VehicleTable({
                 </div>
               </div>
             </button>
+            {menu && (
+              <span className="py-1.5 pr-1">
+                <RowMenu items={menu(r)} label={`Actions for ${r.name ?? "vehicle"}`} />
+              </span>
+            )}
           </li>
         ))}
       </ul>

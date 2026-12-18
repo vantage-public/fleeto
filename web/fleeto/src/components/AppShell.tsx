@@ -3,12 +3,13 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, NavLink, useNavigate } from "react-router";
 import { observer, useCollection } from "@vantage-ui/client/react";
-import { Bell, ChevronDown, CircleAlert, ClipboardCheck, Database, FileText, Fuel, Gauge, LayoutDashboard, LogOut, MapPin, Menu, Package, Search, Settings, Store, Truck, Users, Wrench, X } from "lucide-react";
+import { BarChart3, Bell, ChevronDown, CircleAlert, ClipboardCheck, Database, FileText, Fuel, LayoutDashboard, LogOut, MapPin, Menu, Package, Plus, Search, Settings, Store, Truck, Upload, Users, Wrench, X } from "lucide-react";
+import { DropdownButton, type MenuItems } from "./ui/menu";
 import { BellButton, NotificationList } from "./Reminders";
 import { useMyNotifications, useOpenNotification } from "@/pages/Reminders";
 import { cn } from "@/lib/utils";
 import { dateTime, vehicleLine } from "@/lib/format";
-import { isAdmin, signOut, useUser } from "@/auth";
+import { canLogFuel, canManage, canService, isAdmin, signOut, useUser, type User } from "@/auth";
 import { useDb, vehicleRow } from "@/data";
 import { StatusDot } from "./fleet";
 import {
@@ -37,16 +38,12 @@ interface NavSection {
 
 const SERVICE_ROLES = ["admin", "manager", "technician"];
 
+// Fleetio's sidebar order (UI parity part 1): Dashboard, Vehicles, Inspections, Issues,
+// Reminders, Service, Contacts, Vendors, Parts & Inventory, Fuel & Energy, Places, Documents,
+// then Reports and Settings at the foot. Migration is ours (admins), above Reports.
 export const NAV: NavSection[] = [
-  // chunks 12/13: the role's home, and the reports for the office
-  {
-    label: "Overview",
-    icon: LayoutDashboard,
-    items: [
-      { to: "/", label: "Home" },
-      { to: "/reports", label: "Reports", roles: ["admin", "manager"] },
-    ],
-  },
+  // chunk 12: the role's home
+  { label: "Overview", icon: LayoutDashboard, items: [{ to: "/", label: "Home" }] },
   {
     label: "Vehicles",
     icon: Truck,
@@ -100,22 +97,33 @@ export const NAV: NavSection[] = [
       { to: "/service-programs", label: "Service Programs", roles: ["admin", "manager"] },
     ],
   },
+  { label: "Contacts", icon: Users, items: [{ to: "/contacts", label: "Contacts" }] },
+  { label: "Vendors", icon: Store, items: [{ to: "/vendors", label: "Vendors" }] },
   // chunk 10: drivers see no parts at all
   {
-    label: "Parts",
+    label: "Parts & Inventory",
     icon: Package,
     items: [
-      { to: "/parts", label: "Parts", roles: SERVICE_ROLES },
+      { to: "/parts", label: "Parts List", roles: SERVICE_ROLES },
       { to: "/part-locations", label: "Part Locations", roles: SERVICE_ROLES },
       { to: "/purchase-orders", label: "Purchase Orders", roles: SERVICE_ROLES },
     ],
   },
-  { label: "Vendors", icon: Store, items: [{ to: "/vendors", label: "Vendors" }] },
   { label: "Fuel & Energy", icon: Fuel, items: [{ to: "/fuel", label: "Fuel History" }] },
   { label: "Places", icon: MapPin, items: [{ to: "/places", label: "Places" }] },
-  { label: "Contacts", icon: Users, items: [{ to: "/contacts", label: "Contacts" }] },
-  // chunk 11: every file across records (Fleetio's place, after Contacts)
+  // chunk 11: every file across records
   { label: "Documents", icon: FileText, items: [{ to: "/documents", label: "Documents" }] },
+  {
+    label: "Migration",
+    icon: Database,
+    adminOnly: true,
+    items: [
+      { to: "/migration", label: "Import from Fleetio" },
+      { to: "/cutover", label: "Cut-over Check" },
+    ],
+  },
+  // chunk 13: Fleetio's "Reports ▸ Standard Reports", near the foot
+  { label: "Reports", icon: BarChart3, items: [{ to: "/reports", label: "Standard Reports", roles: ["admin", "manager"] }] },
   {
     label: "Settings",
     icon: Settings,
@@ -126,15 +134,8 @@ export const NAV: NavSection[] = [
       { to: "/settings/fuel-types", label: "Fuel Types" },
       { to: "/settings/part-categories", label: "Part Categories", roles: SERVICE_ROLES },
       { to: "/settings/part-manufacturers", label: "Part Manufacturers", roles: SERVICE_ROLES },
-    ],
-  },
-  {
-    label: "Migration",
-    icon: Database,
-    adminOnly: true,
-    items: [
-      { to: "/migration", label: "Import from Fleetio" },
-      { to: "/cutover", label: "Cut-over Check" },
+      // Fleetio keeps Part Locations under Settings ▸ Parts & Inventory
+      { to: "/part-locations", label: "Part Locations", roles: SERVICE_ROLES },
     ],
   },
 ];
@@ -363,6 +364,24 @@ const NotificationBell = observer(() => {
   );
 });
 
+// Fleetio's top-bar "+" quick add, its items in its order (Add to Work Order, Find a shop,
+// Vehicle, Service Entry, Fuel Entry, Issue, Contact, Meter Entry, Import Data), keeping the ones
+// Fleeto has a create screen for and the role may use.
+export function quickAddItems(user: User | null): MenuItems {
+  return [
+    canService(user) && { label: "Service Entry", icon: Wrench, to: "/service-history/new" },
+    canLogFuel(user) && { label: "Fuel Entry", icon: Fuel, to: "/fuel/new" },
+    !!user && { label: "Issue", icon: CircleAlert, to: "/issues/new" },
+    canManage(user) && { label: "Contact", icon: Users, to: "/contacts/new" },
+    isAdmin(user) && { label: "Import Data", icon: Upload, to: "/migration", separator: true },
+  ];
+}
+
+function QuickAdd() {
+  const user = useUser();
+  return <DropdownButton iconOnly icon={Plus} label="Quick add" items={quickAddItems(user)} />;
+}
+
 function UserMenu() {
   const user = useUser();
   const db = useDb();
@@ -384,9 +403,6 @@ function UserMenu() {
           <span className="capitalize">{user.role}</span>
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
-        <DropdownMenuItem onSelect={() => navigate("/meter-history")}>
-          <Gauge /> Meter History
-        </DropdownMenuItem>
         <DropdownMenuItem onSelect={() => void signOut(db).then(() => navigate("/"))}>
           <LogOut /> Sign out
         </DropdownMenuItem>
@@ -422,6 +438,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </button>
           <GlobalSearch />
           <div className="ml-auto flex items-center gap-1">
+            <QuickAdd />
             <NotificationBell />
             <UserMenu />
           </div>
